@@ -99,8 +99,11 @@ const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_ROWS_BY_FACING := {"down": 0, "left": 1, "right": 2, "up": 3}
 var field_operator_motion := CampusNpcMotion.new()
 var field_operator_frame_drawn := Vector2i(-1, -1)
+var juno_motion := CampusNpcMotion.new()
+var juno_frame_drawn := Vector2i(-1, -1)
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
+const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CampusAtmosphere = preload("res://scripts/campus_atmosphere.gd")
@@ -1856,6 +1859,8 @@ func _update_campus_role_motion(delta: float) -> void:
             motion = campus_role_motion[role]
         elif _is_utility_field_operator(entity):
             motion = field_operator_motion
+        elif JunoArt.matches(entity):
+            motion = juno_motion
         else:
             continue
         var position_on_map: Vector2 = entity["pos"]
@@ -1908,6 +1913,15 @@ func _campus_role_for(entity: Dictionary) -> int:
     return int(CAMPUS_ROLES_BY_PARTNER.get(String(PARTNERS[index]["id"]), -1))
 
 func _draw_stationary_rep(entity: Dictionary) -> void:
+    if JunoArt.matches(entity):
+        var anchor: Vector2 = entity["pos"]
+        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
+        var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
+        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
+        draw_texture_rect_region(JunoArt.SHEET, Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
+        _draw_neon_character_name(anchor, String(entity["name"]))
+        juno_frame_drawn = cell
+        return
     var role := _campus_role_for(entity)
     if campus_role_textures.has(role):
         var position_on_map: Vector2 = entity["pos"]
