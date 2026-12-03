@@ -76,7 +76,9 @@ const V165_WHOLE_MAP_RENDER_REVISION := 1
 const V165_FIELD_OPERATOR_SHEET: Texture2D = preload("res://art/sprites/hashrace_field_operator_16frame.png")
 const V165_FIELD_OPERATOR_COLUMNS := 4
 const V165_FIELD_OPERATOR_ROWS := 4
-const V165_FIELD_OPERATOR_PARTNER_IDX := 0
+const V165_FIELD_OPERATOR_ROWS_BY_FACING := {"down": 0, "left": 1, "right": 2, "up": 3}
+var field_operator_motion := CampusNpcMotion.new()
+var field_operator_frame_drawn := Vector2i(-1, -1)
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
@@ -1609,9 +1611,13 @@ func _update_campus_role_motion(delta: float) -> void:
     for raw_entity in entities:
         var entity: Dictionary = raw_entity
         var role := _campus_role_for(entity)
-        if not campus_role_motion.has(role):
+        var motion: CampusNpcMotion
+        if campus_role_motion.has(role):
+            motion = campus_role_motion[role]
+        elif _is_utility_field_operator(entity):
+            motion = field_operator_motion
+        else:
             continue
-        var motion: CampusNpcMotion = campus_role_motion[role]
         var position_on_map: Vector2 = entity["pos"]
         var toward_player := rep_pos - position_on_map
         # Do not shift the silhouette through new equipment, buildings, or water
@@ -1679,41 +1685,41 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         _draw_neon_character_name(position_on_map, String(entity["name"]))
         campus_roles_drawn[role] = facing
         return
-    # Give the lead infrastructure partner an authored, directionally readable
-    # field operator. Other representatives retain their existing distinct
-    # procedural silhouettes until they receive their own role-specific sheets.
-    if String(entity.get("kind", "")) == "partner_rep"         and int(entity.get("partner_idx", -1)) == V165_FIELD_OPERATOR_PARTNER_IDX:
-        var pos: Vector2 = entity.get("pos", Vector2.ZERO)
-        var scanner := String(entity.get("scanner", "left"))
-        var accent: Color = entity.get("accent", CYAN)
-        _v165_draw_field_operator(pos, scanner)
-        draw_string(ThemeDB.fallback_font, pos + Vector2(-80.0, 50.0), String(entity.get("name", "Field Operator")), HORIZONTAL_ALIGNMENT_CENTER, 160.0, 11, WHITE)
-        draw_string(ThemeDB.fallback_font, pos + Vector2(-90.0, 66.0), String(entity.get("subtitle", "INFRASTRUCTURE REP")), HORIZONTAL_ALIGNMENT_CENTER, 180.0, 9, accent)
+    # The utility operator uses its own authored sheet, now with the same
+    # obstacle-aware greeting movement as the other campus representatives.
+    if _is_utility_field_operator(entity):
+        var pos: Vector2 = entity["pos"]
+        _v165_draw_field_operator(pos, field_operator_motion)
+        _draw_neon_character_name(pos, String(entity["name"]))
         return
     npc_visual_seed_anchor = entity.get("npc_visual_seed_anchor", Vector2.INF)
     super._draw_stationary_rep(entity)
     npc_visual_seed_anchor = Vector2.INF
 
-func _v165_draw_field_operator(pos: Vector2, scanner: String) -> void:
-    if V165_FIELD_OPERATOR_SHEET == null:
-        return
+func _is_utility_field_operator(entity: Dictionary) -> bool:
+    if String(entity.get("kind", "")) != "partner_rep":
+        return false
+    var index := int(entity.get("partner_idx", -1))
+    return index >= 0 and index < PARTNERS.size() and String(PARTNERS[index]["id"]) == "utility"
+
+func _field_operator_frame(motion: CampusNpcMotion) -> Vector2i:
+    var row: int = V165_FIELD_OPERATOR_ROWS_BY_FACING.get(motion.draw_facing, 0)
+    # In this sheet columns 1–3 are walking poses; column 0 is a true idle.
+    var column: int = [2, 1, 2, 3][motion.walk_pose()] if motion.walking else 0
+    return Vector2i(column, row)
+
+func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
     var frame_size := Vector2(
-        float(V165_FIELD_OPERATOR_SHEET.get_width()) / float(V165_FIELD_OPERATOR_COLUMNS),
-        float(V165_FIELD_OPERATOR_SHEET.get_height()) / float(V165_FIELD_OPERATOR_ROWS)
+        float(V165_FIELD_OPERATOR_SHEET.get_width()) / V165_FIELD_OPERATOR_COLUMNS,
+        float(V165_FIELD_OPERATOR_SHEET.get_height()) / V165_FIELD_OPERATOR_ROWS
     )
-    if frame_size.x <= 0.0 or frame_size.y <= 0.0:
-        return
-    # Sheet rows are down, left, right, up. Reps keep their established scanner
-    # direction, while the idle column prevents a stationary character from
-    # appearing to walk in place.
-    var direction_row := 1 if scanner == "left" else 2
-    var source := Rect2(Vector2(0.0, frame_size.y * float(direction_row)), frame_size)
-    var destination := Rect2(
-        VisualStack.snap_to_pixel(pos + Vector2(-40.0, -37.0)),
-        Vector2(80.0, 80.0)
-    )
-    draw_ellipse_shadow(pos + Vector2(0.0, 44.0), 18.0, 5.0)
+    var frame := _field_operator_frame(motion)
+    var source := Rect2(Vector2(frame) * frame_size, frame_size)
+    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0) + motion.offset)
+    var destination := Rect2(foot - Vector2(40.0, 80.0), Vector2(80.0, 80.0))
+    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 18.0, 5.0)
     draw_texture_rect_region(V165_FIELD_OPERATOR_SHEET, destination, source, Color.WHITE, false, true)
+    field_operator_frame_drawn = frame
 
 func debug_v165_field_operator_ready() -> bool:
     return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 256         and V165_FIELD_OPERATOR_SHEET.get_height() == 256         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))

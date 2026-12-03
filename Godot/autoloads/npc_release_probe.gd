@@ -38,6 +38,7 @@ func _run() -> void:
     var world := tree.current_scene as Node2D
     if not _check(world != null and world.scene_file_path == WORLD and bool(world.call("debug_v165_runtime_ready")), "campaign did not start the actual gameplay world"):
         return
+    world.set("computer_offer_next_seconds", 3600.0)
     var before: Vector2 = world.get("rep_pos")
     for key in [KEY_S, KEY_A, KEY_W, KEY_D]:
         var pressed := InputEventKey.new()
@@ -118,6 +119,8 @@ func _run() -> void:
                 return
     if not await _check_npc_access(world, before):
         return
+    if not await _check_utility_operator(world, before):
+        return
     print("NPC RELEASE PROOF PASS: default campaign, movement, six distinct portraits, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
 
@@ -185,3 +188,76 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
         up.pressed = false
         Input.parse_input_event(up)
     return _check(checked_roles.size() == shots.size(), "the energy, treasury, and finance representatives were not all exercised")
+
+func _check_utility_operator(world: Node2D, from: Vector2) -> bool:
+    var list: Array = world.get("entities")
+    var grid: Variant = world.get("grid_nav")
+    var operator_idx := -1
+    for i in range(list.size()):
+        if world.call("_is_utility_field_operator", list[i]):
+            operator_idx = i
+            break
+    if not _check(operator_idx >= 0, "utility operator missing from default world"):
+        return false
+    var npc: Dictionary = list[operator_idx]
+    var anchor: Vector2 = npc.pos
+    var motion: RefCounted = world.get("field_operator_motion")
+    for facing in {"down": 0, "left": 1, "right": 2, "up": 3}:
+        motion.draw_facing = facing
+        motion.walking = false
+        var row: int = {"down": 0, "left": 1, "right": 2, "up": 3}[facing]
+        if not _check(world.call("_field_operator_frame", motion) == Vector2i(0, row), "utility idle facing maps to the wrong sprite row"):
+            return false
+        motion.walking = true
+        motion.distance_walked = 2.0
+        if not _check(world.call("_field_operator_frame", motion) == Vector2i(1, row), "utility walk phase did not use authored pose"):
+            return false
+    var panel := world.get("dialog_panel") as Control
+    panel.hide()
+    world.set("selected_entity_idx", -1)
+    world.call("_activate_workspace", "world")
+    var stand := Vector2.INF
+    for step in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN, Vector2.UP]:
+        var candidate: Vector2 = anchor + step * 65.0
+        var step_foot: Vector2 = anchor + Vector2(0.0, 43.0) + step * Motion.REACH
+        if not grid.world_is_walkable(step_foot) or not grid.world_is_walkable(candidate) or grid.find_path(from, candidate).is_empty():
+            continue
+        world.set("rep_pos", candidate)
+        if world.call("_nearest_entity") == operator_idx and world.call("_entity_in_interact_range", operator_idx):
+            stand = candidate
+            break
+    if not _check(stand != Vector2.INF, "utility operator cannot be approached through walkable terrain"):
+        return false
+    var actor := Motion.new()
+    world.set("field_operator_motion", actor)
+    world.call("_update_campus_role_motion", 0.10)
+    var walking_frame: Vector2i = world.call("_field_operator_frame", actor)
+    if not _check(actor.walking and actor.offset.length() > 0 and walking_frame.x > 0 and grid.world_is_walkable(anchor + Vector2(0, 43) + actor.offset), "utility sprite did not walk on clear ground"):
+        return false
+    if DisplayServer.get_name() != "headless":
+        world.set_meta("hashrace_whole_map_capture_camera", true)
+        world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0, -14))
+        world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+        world.queue_redraw()
+        for _frame in range(8):
+            await _frames(1)
+            var drawn: Vector2i = world.get("field_operator_frame_drawn")
+            if drawn.x > 0 and drawn.y == walking_frame.y:
+                break
+        var drawn_frame: Vector2i = world.get("field_operator_frame_drawn")
+        if not _check(drawn_frame.x > 0 and drawn_frame.y == walking_frame.y, "authored utility walk frame was not rendered"):
+            return false
+        var shot := get_tree().root.get_texture().get_image()
+        if not _check(shot != null and not shot.is_empty() and shot.save_png("user://npc-release-proof/utility-operator-approach.png") == OK, "utility operator gameplay capture failed"):
+            return false
+    var key := InputEventKey.new()
+    key.keycode = KEY_E
+    key.pressed = true
+    Input.parse_input_event(key)
+    await _frames(2)
+    var title := world.get("dialog_title") as Label
+    var released := InputEventKey.new()
+    released.keycode = KEY_E
+    released.pressed = false
+    Input.parse_input_event(released)
+    return _check(int(world.get("selected_entity_idx")) == operator_idx and title.text.to_lower().contains(String(npc.name).to_lower()), "walking sprite must preserve E and the original utility dialogue")
