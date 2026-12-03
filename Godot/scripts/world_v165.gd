@@ -13,12 +13,19 @@ const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
 const GeothermalPlant = preload("res://scripts/geothermal_plant.gd")
 const LpgGeneratorArt = preload("res://scripts/lpg_generator_art.gd")
 const MethaneGeneratorArt = preload("res://scripts/methane_generator_art.gd")
+const CoalPlantArt = preload("res://scripts/coal_plant_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
     LpgGeneratorArt.ITEM_ID: LpgGeneratorArt,
     MethaneGeneratorArt.ITEM_ID: MethaneGeneratorArt,
+    CoalPlantArt.ITEM_ID: CoalPlantArt,
 }
+var coal_facing := 0
+var coal_pad := Vector2.ZERO
+var coal_rect := Rect2()
+var coal_owned_cells: Array[Vector2i] = []
+
 var methane_facing := 0
 var methane_pad := Vector2.ZERO
 var methane_rect := Rect2()
@@ -401,7 +408,7 @@ func _open_energy_market() -> void:
     _fit_energy_action_row()
 
 func _open_energy_market_more() -> void:
-    _open_energy_page(["hydro_turbine", "oil_field", "coal_plant", "nuclear_smr", GeothermalPlant.ITEM_ID], false)
+    _open_energy_page(["hydro_turbine", "oil_field", CoalPlantArt.ITEM_ID, "nuclear_smr", GeothermalPlant.ITEM_ID], false)
     _fit_energy_action_row()
 
 func _fit_energy_action_row() -> void:
@@ -457,7 +464,12 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
             actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
         if deployed > 0:
             actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
-    actions.append({"label":"BACK", "call":Callable(self, "_open_energy_market" if item_id == LpgGeneratorArt.ITEM_ID else "_open_campus_power_shop")})
+    var previous_menu := "_open_campus_power_shop"
+    if item_id == LpgGeneratorArt.ITEM_ID:
+        previous_menu = "_open_energy_market"
+    elif item_id == CoalPlantArt.ITEM_ID:
+        previous_menu = "_open_energy_market_more"
+    actions.append({"label":"BACK", "call":Callable(self, previous_menu)})
     _set_actions(actions)
 
 func _dedicated_power_facing(item_id: String) -> int:
@@ -465,6 +477,7 @@ func _dedicated_power_facing(item_id: String) -> int:
         GeothermalPlant.ITEM_ID: return geothermal_facing
         LpgGeneratorArt.ITEM_ID: return lpg_facing
         MethaneGeneratorArt.ITEM_ID: return methane_facing
+        CoalPlantArt.ITEM_ID: return coal_facing
         _: return pumpjack_facing
 
 func _turn_dedicated_power(item_id: String) -> void:
@@ -473,6 +486,7 @@ func _turn_dedicated_power(item_id: String) -> void:
         GeothermalPlant.ITEM_ID: geothermal_facing = facing
         LpgGeneratorArt.ITEM_ID: lpg_facing = facing
         MethaneGeneratorArt.ITEM_ID: methane_facing = facing
+        CoalPlantArt.ITEM_ID: coal_facing = facing
         OilPumpjack.ITEM_ID: pumpjack_facing = facing
     queue_redraw()
     _open_campus_power_item(item_id)
@@ -506,6 +520,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_geothermal_pad()
     _sync_lpg_pad()
     _sync_methane_pad()
+    _sync_coal_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -526,7 +541,22 @@ func _v114_primary_energy_id(center: Vector2) -> String:
         and infrastructure_inventory != null \
         and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
         return HYDROGEN_ASSET_ID
-    return super._v114_primary_energy_id(center)
+    var primary := super._v114_primary_energy_id(center)
+    if center.distance_to(_player_hq_center()) <= 8.0 and primary == CoalPlantArt.ITEM_ID:
+        # The Coal Power Block already has its own pad; do not draw it twice.
+        for id in ["solar_array", "wind_farm", OilPumpjack.ITEM_ID, "battery"]:
+            if infrastructure_inventory.deployed_quantity(id) > 0:
+                return id
+        var contract := String(ENERGIES[int(player.get("energy_idx", 0))]["name"])
+        return {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+    return primary
+
+func _v117_deployed_energy_ids() -> Array[String]:
+    var ids := super._v117_deployed_energy_ids()
+    ids.erase(CoalPlantArt.ITEM_ID)
+    if ids.is_empty():
+        ids.append(_v114_primary_energy_id(_player_hq_center()))
+    return ids
 
 func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float, orientation: String = "up") -> void:
     # Oil uses its own pad so it never hides the main contracted power visual.
@@ -649,6 +679,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(LpgGeneratorArt.destination(lpg_pad).grow(10.0))
     if item_id != MethaneGeneratorArt.ITEM_ID and methane_pad != Vector2.ZERO:
         campus_exclusions.append(MethaneGeneratorArt.destination(methane_pad).grow(10.0))
+    if item_id != CoalPlantArt.ITEM_ID and coal_pad != Vector2.ZERO:
+        campus_exclusions.append(CoalPlantArt.destination(coal_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -821,6 +853,36 @@ func _draw_methane_plant() -> void:
     draw_ellipse_shadow(methane_pad, 41.0, 7.0)
     _draw_grounded_approved_energy(frame, methane_rect, MethaneGeneratorArt.ground(methane_pad))
 
+func _sync_coal_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(CoalPlantArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in coal_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        coal_owned_cells.clear()
+        coal_pad = Vector2.ZERO
+        coal_rect = Rect2()
+        return
+    if coal_pad != Vector2.ZERO:
+        return
+    coal_pad = _find_dedicated_power_pad(CoalPlantArt.ITEM_ID)
+    if coal_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(CoalPlantArt.ground(coal_pad)):
+        if grid_nav.is_walkable(cell):
+            coal_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_coal_plant() -> void:
+    coal_rect = Rect2()
+    if coal_pad == Vector2.ZERO or rep_pos.distance_to(coal_pad) > 560.0:
+        return
+    var frame := CoalPlantArt.texture(coal_facing)
+    if frame == null:
+        return
+    coal_rect = CoalPlantArt.destination(coal_pad)
+    draw_ellipse_shadow(coal_pad, 46.0, 8.0)
+    _draw_grounded_approved_energy(frame, coal_rect, CoalPlantArt.ground(coal_pad))
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     _draw_campus_ground_scenery()
@@ -828,6 +890,7 @@ func _draw_world_props_pixel() -> void:
     _draw_geothermal_plant()
     _draw_lpg_plant()
     _draw_methane_plant()
+    _draw_coal_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return

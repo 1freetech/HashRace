@@ -10,6 +10,8 @@ const LpgArt = preload("res://scripts/lpg_generator_art.gd")
 const LPG := LpgArt.ITEM_ID
 const MethaneArt = preload("res://scripts/methane_generator_art.gd")
 const METHANE := MethaneArt.ITEM_ID
+const CoalArt = preload("res://scripts/coal_plant_art.gd")
+const COAL := CoalArt.ITEM_ID
 const HallArt = preload("res://scripts/modular_mining_hall.gd")
 const GeothermalArt = preload("res://scripts/geothermal_plant.gd")
 const Placement = preload("res://scripts/campus_npc_placement.gd")
@@ -42,12 +44,13 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     world.call("_activate_workspace", "infrastructure")
     await _frames(2)
     var row := world.get("action_row") as HBoxContainer
-    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW"}
-    for label in ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]:
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW", COAL:"COAL 40 MW"}
+    var route := ["ENERGY MARKET", "MORE SOURCES", names[COAL]] if item == COAL else ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]
+    for label in route:
         var listing := _button(row, label)
         if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
             return false
-        if item in [LPG, METHANE] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
+        if item in [LPG, METHANE, COAL] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
             return false
         listing.pressed.emit()
         await _frames(2)
@@ -166,7 +169,9 @@ func _run() -> void:
         return
     if not await _dedicated_source(world, inventory, company, graphical, MethaneArt, "methane", 8.0, 7.36):
         return
-    print("CAMPUS ASSET PROOF PASS: methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    if not await _dedicated_source(world, inventory, company, graphical, CoalArt, "coal", 40.0, 34.4):
+        return
+    print("CAMPUS ASSET PROOF PASS: coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -392,15 +397,21 @@ func _dedicated_source(world: Node2D, inventory: InfrastructureInventory, compan
     var oil_pad: Vector2 = world.get("pumpjack_pad")
     var neighbors: Array = world.get("geothermal_owned_cells") + world.get("pumpjack_owned_cells")
     var previous_lpg_pad: Vector2 = world.get("lpg_pad")
-    if item == METHANE:
+    var previous_methane_pad: Vector2 = world.get("methane_pad")
+    var preceding_main_source: String = world.call("_v114_primary_energy_id", world.call("_player_hq_center"))
+    if item == COAL:
+        neighbors.append_array(world.get("methane_owned_cells"))
+    if item in [METHANE, COAL]:
         neighbors.append_array(world.get("lpg_owned_cells"))
     var origin: Vector2 = world.call("_energy_campus_origin")
     var hall_center: Vector2 = world.call("_v168_container_position", origin)
     var capacity: float = world.call("_v114_capacity_mw_for_site", world.call("_player_hq_center"))
     var hall_size: Vector2 = world.call("_v128_container_size", capacity)
     var fixed_bounds: Array[Rect2] = [GeothermalArt.destination(geo_pad), PumpArt.destination(oil_pad), HallArt.destination(hall_center, hall_size)]
-    if item == METHANE:
+    if item in [METHANE, COAL]:
         fixed_bounds.append(LpgArt.destination(previous_lpg_pad))
+    if item == COAL:
+        fixed_bounds.append(MethaneArt.destination(previous_methane_pad))
     for bounds in world.call("_archive_prop_visual_bounds"):
         fixed_bounds.append(bounds)
     if not _check(geo_pad != Vector2.ZERO and oil_pad != Vector2.ZERO and inventory.deployed_quantity(HallArt.ITEM_ID) == 1, "preceding installs missing"):
@@ -424,6 +435,8 @@ func _dedicated_source(world: Node2D, inventory: InfrastructureInventory, compan
     var anchor: Vector2 = world.get(key + "_pad")
     var cells: Array = (world.get(key + "_owned_cells") as Array).duplicate()
     if not _check(inventory.deployed_quantity(item) == 1 and anchor != Vector2.ZERO and not cells.is_empty() and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + nameplate_delta) and is_equal_approx(inventory.current_energy_output_mw() - average, average_delta), key + ": did not charge list price or supply expected nameplate/average output"):
+        return false
+    if item == COAL and not _check(previous_methane_pad != Vector2.ZERO and preceding_main_source == world.call("_v114_primary_energy_id", world.call("_player_hq_center")) and COAL not in world.call("_v117_deployed_energy_ids"), "Coal duplicated or replaced the contracted power visual"):
         return false
     var rect: Rect2 = module.destination(anchor)
     for bounds in fixed_bounds:
@@ -477,7 +490,7 @@ func _dedicated_source(world: Node2D, inventory: InfrastructureInventory, compan
             return false
     if not await _use_inventory(world, inventory, item, "DEPLOY STORED"):
         return false
-    return _check(inventory.deployed_quantity(item) == 1 and world.get(key + "_pad") != Vector2.ZERO and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + nameplate_delta) and world.get("pumpjack_pad") == oil_pad and world.get("geothermal_pad") == geo_pad and (item != METHANE or world.get("lpg_pad") == previous_lpg_pad), key + ": redeployment repurchased equipment or disturbed other pads")
+    return _check(inventory.deployed_quantity(item) == 1 and world.get(key + "_pad") != Vector2.ZERO and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + nameplate_delta) and world.get("pumpjack_pad") == oil_pad and world.get("geothermal_pad") == geo_pad and (item not in [METHANE, COAL] or world.get("lpg_pad") == previous_lpg_pad) and (item != COAL or world.get("methane_pad") == previous_methane_pad), key + ": redeployment repurchased equipment or disturbed other pads")
 
 
 func _find_power_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:
