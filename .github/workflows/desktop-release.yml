@@ -381,8 +381,29 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "Release $VERSION is already published. Existing download bytes will not be replaced."
+          SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/hashrace-screenshot.png"
+          SCREENSHOT_MARKDOWN="![Hash Race $VERSION gameplay screenshot]($SCREENSHOT_URL)"
+          verify_screenshot() {
+            jq -e --arg image "$SCREENSHOT_MARKDOWN" '
+              (.isDraft | not) and
+              (.body | contains($image)) and
+              any(.assets[]; .name == "hashrace-screenshot.png" and .size > 0)
+            ' >/dev/null
+          }
+          if gh release view "$VERSION" --json body,assets,isDraft > published-release.json; then
+            # Backfill the image using the already-published screenshot, never
+            # by replacing an existing version's packages or image.
+            jq -e '
+              (.isDraft | not) and
+              any(.assets[]; .name == "hashrace-screenshot.png" and .size > 0)
+            ' published-release.json >/dev/null
+            if ! verify_screenshot < published-release.json; then
+              jq -r '.body' published-release.json > RELEASE_NOTES.md
+              printf '\n### Gameplay screenshot\n\n%s\n' "$SCREENSHOT_MARKDOWN" >> RELEASE_NOTES.md
+              gh release edit "$VERSION" --notes-file RELEASE_NOTES.md
+            fi
+            gh release view "$VERSION" --json body,assets,isDraft | verify_screenshot
+            echo "Release $VERSION displays its gameplay screenshot. Existing downloads were not replaced."
             exit 0
           fi
           cat > RELEASE_NOTES.md <<NOTES
@@ -392,6 +413,10 @@ jobs:
 
           The six campus representatives now have four-direction walk frames. Representatives on clear ground can take a short step toward the player while their interaction anchors stay in place. The v0.167 diesel and hydrogen systems remain playable.
 
+          ### Gameplay screenshot
+
+          $SCREENSHOT_MARKDOWN
+
           - [Windows x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$WINDOWS)
           - [Linux x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$LINUX)
           - [SHA-256 checksums](https://github.com/${{ github.repository }}/releases/download/$VERSION/SHA256SUMS.txt)
@@ -399,3 +424,4 @@ jobs:
           The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled, six NPC captures and live campus equipment screenshots. Both builds passed the in-game power and facility purchase/storage checks. Linux additionally rendered four hall views and representative motion.
           NOTES
           gh release create "$VERSION" release/* --target "$GITHUB_SHA" --title "Hash Race $VERSION" --notes-file RELEASE_NOTES.md --latest
+          gh release view "$VERSION" --json body,assets,isDraft | verify_screenshot
