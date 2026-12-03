@@ -88,3 +88,9 @@ v0.171 adds the original four-view **Geothermal Power Block** to the playable
 2D campaign. Open **NAV → Infrastructure → Energy Market → More Sources →
 Geothermal 25 MW**. It costs $5.5M and provides 25 MW nameplate (23.25 MW average).
 Turn it, store it, or redeploy it alongside the existing oil unit and mining hall.
+
+v0.173 updates the playable 2D campus with the supplied art-direction patch:
+new facility artwork, authored vegetation and shoreline scenery, and layered
+terrain and atmosphere rendering. Existing character interactions and buyable
+energy systems remain part of the campaign. The release page embeds a current
+gameplay frame from the exact tested build.

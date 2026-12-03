@@ -121,6 +121,16 @@ jobs:
           fi
           test -s visual-proof/hashrace-2d-detail.png
 
+      - name: Render the refreshed 2D campus map
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_whole_map.gd 2>&1 | tee /tmp/hashrace-release-campus-map.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|WHOLE MAP PROOF FAIL" /tmp/hashrace-release-campus-map.log; then exit 1; fi
+          grep -Fq "HASH RACE WHOLE MAP PROOF PASS" /tmp/hashrace-release-campus-map.log
+          cp visual-proof/hashrace-whole-map.png visual-proof/hashrace-campus-art-v0173.png
+
       - name: Render and validate live Mining Ops widget proof
         if: matrix.platform == 'linux-x64'
         shell: bash
@@ -280,6 +290,7 @@ jobs:
           name: HashRace-${{ steps.version.outputs.value }}-screenshots
           path: |
             visual-proof/hashrace-2d-detail.png
+            visual-proof/hashrace-campus-art-v0173.png
             visual-proof/hashrace-mining-ops-widget.png
             visual-proof/hashrace-negotiation-scene.png
             visual-proof/hashrace-energy-site.png
@@ -395,7 +406,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-lpg-up.png"
+          SCREENSHOT="hashrace-campus-art-v0173.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -423,6 +434,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.173 updates the playable 2D campus with the supplied art-direction patch: new facility sprites, shoreline scenery, layered terrain, and lighting. Existing buyable equipment and character interactions remain in the campaign.
 
           v0.172 puts the original four-view LPG / Propane Generator on a dedicated campus pad. Open NAV → Infrastructure → Energy Market → LPG 6 MW. It costs \$640,000, supplies 6 MW nameplate (5.7 MW average), and can be turned, stored, or redeployed without buying it again. Oil and geothermal power keep independent pads.
 

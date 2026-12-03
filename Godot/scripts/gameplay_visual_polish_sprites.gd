@@ -14,7 +14,11 @@ func _draw() -> void:
     var world := get_parent()
     if world == null:
         return
-    _draw_road_readability(world)
+    # The campus terrain shader paints curbs and lane markings beneath the
+    # world. This overlay canvas sits above characters and labels, so only fall
+    # back to its road edges when that terrain layer is unavailable.
+    if not bool(world.get_meta("hashrace_campus_terrain_shader", false)):
+        _draw_road_readability(world)
     _draw_interaction_feedback(world)
     _draw_click_target(world)
 

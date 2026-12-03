@@ -51,6 +51,17 @@ const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_PARTNER_IDX := 0
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
+const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
+const CampusScenery = preload("res://scripts/campus_scenery.gd")
+const CampusAtmosphere = preload("res://scripts/campus_atmosphere.gd")
+var campus_atmosphere: CanvasLayer
+const SCENERY_CAMPUS_CLEARANCE := 700.0
+var campus_terrain_layer: Node2D
+var campus_scenery_built := false
+# Each item: {"kind": int, "base": Vector2, "texture": Texture2D}
+var campus_trees: Array[Dictionary] = []
+var campus_ground_scenery: Array[Dictionary] = []
+var campus_tree_blocked_cells: Array[Vector2i] = []
 const CampusNpcMotion = preload("res://scripts/campus_npc_motion.gd")
 const CampusNpcPlacement = preload("res://scripts/campus_npc_placement.gd")
 var relocated_npc_anchors: Dictionary = {}
@@ -110,6 +121,249 @@ func _ready() -> void:
     texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     set_meta("hashrace_v165_whole_map_camera_aware", true)
     set_meta("hashrace_v165_field_operator_sheet", V165_FIELD_OPERATOR_SHEET != null)
+    _build_campus_terrain_layer()
+    call_deferred("_build_campus_terrain_layer")
+
+# The shader terrain reads the same logical tile map as navigation. It is built
+# after every inherited layer has finished authoring art_cells.
+func _build_campus_terrain_layer() -> void:
+    if not gbc_map_ready or art_columns <= 0 or art_rows <= 0:
+        return
+    if campus_terrain_layer == null or not is_instance_valid(campus_terrain_layer):
+        campus_terrain_layer = CampusTerrainLayer.new()
+        campus_terrain_layer.name = "CampusTerrain"
+        add_child(campus_terrain_layer)
+        move_child(campus_terrain_layer, 0)
+    campus_terrain_layer.call("setup", art_cells, art_columns, art_rows, ART_TILE_SIZE)
+    if (campus_atmosphere == null or not is_instance_valid(campus_atmosphere)) and is_instance_valid(camera):
+        campus_atmosphere = CampusAtmosphere.new()
+        campus_atmosphere.name = "CampusAtmosphere"
+        add_child(campus_atmosphere)
+        move_child(campus_atmosphere, 0)
+        campus_atmosphere.call("setup", camera)
+    set_meta("hashrace_campus_terrain_shader", true)
+    queue_redraw()
+
+# Trees, shrubs and rocks fill the open lawn between facilities. Placement is
+# deterministic, keeps clear of roads, water, facilities, representatives,
+# equipment and the player's energy campus (where deployable pads are searched),
+# and only blocks the trunk cell of each tree.
+func _build_campus_scenery() -> void:
+    if campus_scenery_built or grid_nav == null or not gbc_map_ready:
+        return
+    campus_scenery_built = true
+    var textures := {}
+    for kind in [CampusScenery.KIND_OAK, CampusScenery.KIND_PINE, CampusScenery.KIND_BIRCH, CampusScenery.KIND_SHRUB, CampusScenery.KIND_ROCK]:
+        var variants: Array[Texture2D] = []
+        for v in range(3):
+            variants.append(CampusScenery.make_texture(kind, 7919 * (kind + 1) + v * 104729))
+        textures[kind] = variants
+    var groves := FastNoiseLite.new()
+    groves.seed = 1337
+    groves.frequency = 0.0022
+    var avoid: Array[Vector3] = []  # x, y, radius
+    for raw in entities:
+        var entity: Dictionary = raw
+        var kind := String(entity.get("kind", ""))
+        var epos := Vector2(entity.get("pos", Vector2.ZERO))
+        if kind == "partner_rep" or kind == "rival_rep":
+            avoid.append(Vector3(epos.x, epos.y + 30.0, 90.0))
+        else:
+            avoid.append(Vector3(epos.x, epos.y - 30.0, 175.0))
+            avoid.append(Vector3(epos.x, epos.y + 70.0, 120.0))
+    var origin := _energy_campus_origin()
+    avoid.append(Vector3(origin.x, origin.y, SCENERY_CAMPUS_CLEARANCE))
+    var hq := _player_hq_center()
+    avoid.append(Vector3(hq.x, hq.y, 420.0))
+    avoid.append(Vector3(rep_pos.x, rep_pos.y, 160.0))
+    var props := get_node_or_null("ArchiveSpriteProps")
+    if props != null:
+        for raw_sprite in Array(props.get("live_sprites")):
+            var sprite := raw_sprite as Sprite2D
+            if sprite != null:
+                var sp := to_local(sprite.global_position)
+                avoid.append(Vector3(sp.x, sp.y - 20.0, 110.0))
+    var cell_size: float = float(grid_nav.cell_size)
+    for cy in range(art_rows):
+        for cx in range(art_columns):
+            var cell := Vector2i(cx, cy)
+            var clear_ground := true
+            for dy in range(-1, 2):
+                for dx in range(-1, 2):
+                    var tile := int(art_cells.get(cell + Vector2i(dx, dy), TILE_GRASS))
+                    if tile != TILE_GRASS and tile != TILE_GRASS_DARK:
+                        clear_ground = false
+            if not clear_ground:
+                continue
+            var center := Vector2((float(cx) + 0.5) * ART_TILE_SIZE, (float(cy) + 0.5) * ART_TILE_SIZE)
+            if not grid_nav.world_is_walkable(center):
+                continue
+            var blocked := false
+            for a in avoid:
+                if center.distance_to(Vector2(a.x, a.y)) < a.z:
+                    blocked = true
+                    break
+            if blocked:
+                continue
+            var h := absi(cx * 73856093 ^ cy * 19349663) % 1000
+            var grove := groves.get_noise_2d(center.x, center.y)
+            var edge := minf(minf(center.x, WORLD_SIZE.x - center.x), minf(center.y, WORLD_SIZE.y - center.y))
+            var tree_chance := 0.10 + maxf(grove, 0.0) * 0.9
+            if edge < 140.0:
+                tree_chance += 0.35
+            var jitter := Vector2(float(h % 17) - 8.0, float((h / 17) % 13) - 6.0)
+            var base := (center + jitter + Vector2(0.0, cell_size * 0.25)).round()
+            if float(h) / 1000.0 < tree_chance * 0.55:
+                var tree_kind := CampusScenery.KIND_OAK
+                if grove > 0.35 or edge < 140.0:
+                    tree_kind = CampusScenery.KIND_PINE if h % 3 != 0 else CampusScenery.KIND_OAK
+                elif h % 5 == 0:
+                    tree_kind = CampusScenery.KIND_BIRCH
+                var tex_list: Array = textures[tree_kind]
+                campus_trees.append({"kind": tree_kind, "base": base, "texture": tex_list[h % tex_list.size()]})
+                var trunk: Vector2i = grid_nav.world_to_cell(base - Vector2(0.0, 6.0))
+                if grid_nav.is_walkable(trunk):
+                    grid_nav.set_blocked(trunk, true)
+                    campus_tree_blocked_cells.append(trunk)
+            elif float(h % 97) / 97.0 < 0.16:
+                var small_kind := CampusScenery.KIND_SHRUB if h % 4 != 0 else CampusScenery.KIND_ROCK
+                var small_list: Array = textures[small_kind]
+                campus_ground_scenery.append({"kind": small_kind, "base": base, "texture": small_list[h % small_list.size()]})
+    campus_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Vector2(a["base"]).y < Vector2(b["base"]).y)
+    set_meta("hashrace_campus_scenery_trees", campus_trees.size())
+    queue_redraw()
+
+func _campus_player_foot_y() -> float:
+    return rep_pos.y + 43.0
+
+func _campus_scenery_visible(base: Vector2) -> bool:
+    var focus := rep_pos
+    var half := get_viewport_rect().size * 0.5
+    if is_instance_valid(camera):
+        focus = to_local(camera.get_screen_center_position())
+        half /= Vector2(maxf(camera.zoom.x, 0.01), maxf(camera.zoom.y, 0.01))
+    return absf(base.x - focus.x) < half.x + 80.0 and absf(base.y - focus.y) < half.y + 120.0
+
+func _draw_campus_ground_scenery() -> void:
+    # Fenced gravel yards under each cluster of promoted equipment.
+    var props := get_node_or_null("ArchiveSpriteProps")
+    if props != null:
+        var rects: Array[Rect2] = []
+        for raw_sprite in Array(props.get("live_sprites")):
+            var sprite := raw_sprite as Sprite2D
+            if sprite == null or sprite.texture == null:
+                continue
+            var size := sprite.texture.get_size() * sprite.scale
+            var foot := to_local(sprite.global_position)
+            rects.append(Rect2(foot - Vector2(size.x * 0.5, 22.0), Vector2(size.x, 30.0)))
+        rects.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.y < b.position.y or (is_equal_approx(a.position.y, b.position.y) and a.position.x < b.position.x))
+        var yards: Array[Rect2] = []
+        for r in rects:
+            if not yards.is_empty():
+                var last: Rect2 = yards[yards.size() - 1]
+                if absf(last.position.y - r.position.y) < 24.0 and r.position.x - last.end.x < 40.0:
+                    yards[yards.size() - 1] = last.merge(r)
+                    continue
+            yards.append(r)
+        for i in range(yards.size()):
+            var yard: Rect2 = yards[i].grow_individual(12.0, 6.0, 12.0, 6.0)
+            if _campus_scenery_visible(yard.get_center()):
+                CampusScenery.draw_equipment_yard(self, yard, 4099 + i)
+    # Docks under representatives whose post is out over the water.
+    for raw in entities:
+        var entity: Dictionary = raw
+        var kind := String(entity.get("kind", ""))
+        if kind != "partner_rep" and kind != "rival_rep":
+            continue
+        var foot := Vector2(entity.get("pos", Vector2.ZERO)) + Vector2(0.0, 43.0)
+        var cell := Vector2i(int(foot.x / ART_TILE_SIZE), int(foot.y / ART_TILE_SIZE))
+        if int(art_cells.get(cell, TILE_GRASS)) != TILE_WATER:
+            continue
+        var shore_y := float(cell.y) * ART_TILE_SIZE
+        while shore_y > 0.0 and int(art_cells.get(Vector2i(cell.x, int(shore_y / ART_TILE_SIZE) - 1), TILE_GRASS)) == TILE_WATER:
+            shore_y -= ART_TILE_SIZE
+        CampusScenery.draw_dock(self, Vector2(foot.x, shore_y - 6.0), foot.y - shore_y + 22.0)
+    for item in campus_ground_scenery:
+        var base: Vector2 = item["base"]
+        if _campus_scenery_visible(base):
+            CampusScenery.draw_tree(self, item["texture"], base)
+    var foot_y := _campus_player_foot_y()
+    for item in campus_trees:
+        var base: Vector2 = item["base"]
+        if _campus_scenery_visible(base):
+            CampusScenery.draw_tree_shadow(self, item["texture"], base)
+    for item in campus_trees:
+        var base: Vector2 = item["base"]
+        if base.y <= foot_y and _campus_scenery_visible(base):
+            CampusScenery.draw_tree(self, item["texture"], base)
+
+func _draw_campus_front_trees() -> void:
+    var foot_y := _campus_player_foot_y()
+    for item in campus_trees:
+        var base: Vector2 = item["base"]
+        if base.y > foot_y and _campus_scenery_visible(base):
+            CampusScenery.draw_tree(self, item["texture"], base)
+
+# The starter container slot can land on top of a neighbouring facility when
+# the energy campus is squeezed between partner lots. Slide it sideways off the
+# facility's footprint (never onto a road or water); otherwise keep the slot.
+func _v168_container_position(origin: Vector2) -> Vector2:
+    var base := super._v168_container_position(origin)
+    var size_value := _v128_container_size(_v114_capacity_mw_for_site(_player_hq_center()))
+    var candidate := base
+    for _attempt in range(3):
+        var box := Rect2(candidate - size_value * Vector2(0.5, 0.55), size_value).grow(10.0)
+        var moved := false
+        for raw in entities:
+            var entity: Dictionary = raw
+            var kind := String(entity.get("kind", ""))
+            if not WorldScale.is_building_kind(kind) or kind == "hq":
+                continue
+            var epos := Vector2(entity.get("pos", Vector2.ZERO))
+            var footprint := WorldScale.size_for_kind(kind)
+            var ground_y := epos.y + footprint.y * 0.38
+            var width := footprint.x * 0.92
+            var building := Rect2(Vector2(epos.x - width * 0.5, ground_y - width * 0.8), Vector2(width, width * 0.8 + 18.0))
+            if not box.intersects(building):
+                continue
+            if epos.x >= candidate.x:
+                candidate.x -= box.end.x - building.position.x + 4.0
+            else:
+                candidate.x += building.end.x - box.position.x + 4.0
+            moved = true
+            break
+        if not moved:
+            break
+    if candidate == base:
+        return base
+    var final_box := Rect2(candidate - size_value * Vector2(0.5, 0.55), size_value)
+    for sample in [final_box.position, final_box.end, Vector2(final_box.position.x, final_box.end.y), Vector2(final_box.end.x, final_box.position.y), final_box.get_center()]:
+        var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
+        if tile == TILE_WATER or tile == TILE_ROAD or sample.x < 48.0 or sample.x > WORLD_SIZE.x - 48.0:
+            return base
+    return VisualStack.snap_to_pixel(candidate)
+
+# The v0.157 campus anchor drew a short orphan road strip that led nowhere.
+# Facilities already sit on aprons and the terrain shader draws real roads.
+func _v157_draw_campus_ground(_origin: Vector2) -> void:
+    pass
+
+# Command Center: the authored ops-center frame at kiosk scale instead of a
+# dark rectangle with a text label.
+func _v128_draw_command_hut(pos: Vector2, accent: Color) -> void:
+    var source := FacilityBuildingSheet.frame_rect(FacilityBuildingSheet.FRAME_COMMAND_CENTER)
+    var size_value := Vector2(130.0, 104.0)
+    var ground := pos.y + 34.0
+    var dest := Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, ground - size_value.y)), size_value)
+    draw_ellipse_shadow(Vector2(pos.x + 6.0, ground), 54.0, 7.0)
+    draw_rect(Rect2(Vector2(dest.position.x + 8.0, ground - 6.0), Vector2(size_value.x - 16.0, 9.0)), Color("8d918a"), true)
+    draw_rect(Rect2(Vector2(dest.position.x + 8.0, ground - 6.0), Vector2(size_value.x - 16.0, 2.0)), Color("b4b8ae"), true)
+    draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
+    draw_rect(Rect2(Vector2(dest.position.x + 20.0, ground + 3.0), Vector2(size_value.x - 40.0, 3.0)), accent, true)
+
+func _campus_terrain_live() -> bool:
+    return campus_terrain_layer != null and is_instance_valid(campus_terrain_layer) \
+        and bool(campus_terrain_layer.call("ready_for_render"))
 
 func _settle_blocked_npcs() -> void:
     # Inherited terrain and deferred campus collisions must be registered first.
@@ -525,6 +779,7 @@ func _draw_lpg_plant() -> void:
 
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
+    _draw_campus_ground_scenery()
     super._draw_world_props_pixel()
     _draw_geothermal_plant()
     _draw_lpg_plant()
@@ -543,6 +798,7 @@ func _draw_rep() -> void:
     super._draw_rep()
     for part in approved_energy_late:
         draw_texture_rect(part["texture"], part["dest"], false)
+    _draw_campus_front_trees()
 
 func _v165_legacy_energy_footprint(asset_id: String, pos: Vector2, capacity_mw: float) -> Rect2:
     if asset_id == "solar_array" and V161Solar.valid_texture(v161_solar_texture):
@@ -681,15 +937,7 @@ func _draw_neon_character_name(pos: Vector2, character_name: String) -> void:
         return
     if entity_idx != selected_entity_idx and rep_pos.distance_to(pos) > V165_NPC_LABEL_DISTANCE:
         return
-    var width := 170.0
-    var base := VisualStack.snap_to_pixel(pos + Vector2(-width * 0.5, -92.0))
-    var text_width := ThemeDB.fallback_font.get_string_size(character_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-    var plate_width := clampf(ceilf(text_width) + 22.0, 66.0, width - 36.0)
-    var plate := Rect2(base + Vector2((width - plate_width) * 0.5, -14.0), Vector2(plate_width, 20.0))
-    draw_rect(plate, Color("020609d8"), true)
-    draw_line(Vector2(plate.position.x + 7.0, plate.end.y - 2.0), Vector2(plate.end.x - 7.0, plate.end.y - 2.0), accent, 1.0)
-    draw_string(ThemeDB.fallback_font, base + Vector2(1.0, 1.0), character_name, HORIZONTAL_ALIGNMENT_CENTER, width, 12, Color("020609"))
-    draw_string(ThemeDB.fallback_font, base, character_name, HORIZONTAL_ALIGNMENT_CENTER, width, 12, Color("eaffef"))
+    _draw_world_nameplate(VisualStack.snap_to_pixel(pos + Vector2(0.0, -88.0)), character_name, accent, 12, 200.0)
 
 # Partner representatives now use the same live negotiation economy as rival and
 # computer-company deals. Relationship persists on the player company and feeds
@@ -1062,6 +1310,8 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    if not campus_scenery_built:
+        _build_campus_scenery()
     _update_campus_role_motion(delta)
     if not bool(get_meta("hashrace_whole_map_capture_camera", false)):
         return
@@ -1093,6 +1343,8 @@ func _update_campus_role_motion(delta: float) -> void:
         motion.step(delta, toward_player, String(entity.get("scanner", "left")), can_step)
 
 func _draw_pixel_tile_world() -> void:
+    if _campus_terrain_live():
+        return
     if not gbc_map_ready:
         draw_rect(Rect2(Vector2.ZERO, WORLD_SIZE), GBC_GRASS_1, true)
         return
