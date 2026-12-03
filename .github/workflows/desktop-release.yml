@@ -226,6 +226,22 @@ jobs:
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
           done
 
+      - name: Render the purchased hall and moving NPC in the exported Linux game
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/hashrace-facility-data"
+          timeout 120s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --facility-release-proof 2>&1 | tee /tmp/hashrace-facility-linux.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FACILITY RELEASE PROOF FAIL" /tmp/hashrace-facility-linux.log; then exit 1; fi
+          grep -Fq "FACILITY RELEASE PROOF PASS" /tmp/hashrace-facility-linux.log
+          mkdir -p visual-proof/facility
+          for name in hall-up hall-down hall-left hall-right npc-approach; do
+            screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/facility-release-proof/$name.png"
+            test -s "$screenshot"
+            cp "$screenshot" "visual-proof/facility/hashrace-$name.png"
+          done
+
       - name: Package Windows build
         if: matrix.platform == 'windows-x64'
         shell: bash
@@ -264,6 +280,7 @@ jobs:
             visual-proof/hashrace-semiconductor-fab.png
             visual-proof/npc/*.png
             visual-proof/campus/*.png
+            visual-proof/facility/*.png
           if-no-files-found: warn
 
   windows-gameplay:
@@ -308,6 +325,16 @@ jobs:
           if ($campus.ExitCode -ne 0 -or (Select-String -Path $campusLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $campusLog -Pattern 'CAMPUS ASSET PROOF PASS')) {
             throw "Windows infrastructure proof failed"
           }
+          $buildingLog = Join-Path $env:RUNNER_TEMP 'hashrace-facility-windows.log'
+          $facility = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$buildingLog`" -- --facility-release-proof" -PassThru
+          if (-not $facility.WaitForExit(120000)) {
+            Stop-Process -Id $facility.Id -Force
+            throw "Windows hall and NPC playthrough timed out"
+          }
+          Get-Content $buildingLog
+          if ($facility.ExitCode -ne 0 -or (Select-String -Path $buildingLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|FACILITY RELEASE PROOF FAIL') -or -not (Select-String -Path $buildingLog -Pattern 'FACILITY RELEASE PROOF PASS')) {
+            throw "Windows hall and NPC proof failed"
+          }
 
   release:
     needs: [build, windows-gameplay]
@@ -348,6 +375,11 @@ jobs:
             mv "release/campus/hashrace-$name.png" release/
           done
           rmdir release/campus
+          for name in hall-up hall-down hall-left hall-right npc-approach; do
+            test -s "release/facility/hashrace-$name.png"
+            mv "release/facility/hashrace-$name.png" release/
+          done
+          rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release $VERSION is already published. Existing download bytes will not be replaced."
@@ -356,12 +388,14 @@ jobs:
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
 
-          v0.167 adds the approved diesel and hydrogen sprites to the real campus. Open NAV, then Infrastructure, then Diesel / Hydrogen to buy, deploy or store them. Deployments change site power and occupy the map; storage returns the footprint. Both systems can be seen together.
+          v0.168 adds the deployable Modular Mining Hall with four views from the original factory artwork. Purchase, rotate, or store it under NAV → Infrastructure → Facilities. The hall adds 1,200 usable miner slots; energy is still required.
+
+          The six campus representatives now have four-direction walk frames. Representatives on clear ground can take a short step toward the player while their interaction anchors stay in place. The v0.167 diesel and hydrogen systems remain playable.
 
           - [Windows x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$WINDOWS)
           - [Linux x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$LINUX)
           - [SHA-256 checksums](https://github.com/${{ github.repository }}/releases/download/$VERSION/SHA256SUMS.txt)
 
-          The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled, six NPC captures and live campus equipment screenshots. Both builds passed the in-game equipment purchasing and storage checks.
+          The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled, six NPC captures and live campus equipment screenshots. Both builds passed the in-game power and facility purchase/storage checks. Linux additionally rendered four hall views and representative motion.
           NOTES
           gh release create "$VERSION" release/* --target "$GITHUB_SHA" --title "Hash Race $VERSION" --notes-file RELEASE_NOTES.md --latest

@@ -19,6 +19,7 @@ var command_owned_cells: Array[Vector2i] = []
 var last_capacity_tiles := -1
 var campus_origin := Vector2.ZERO
 var campus_origin_cached := false
+var last_container_center := Vector2.INF
 
 func _ready() -> void:
     world = get_parent()
@@ -52,18 +53,19 @@ func _sync_collision() -> void:
     var hq_center: Vector2 = world.call("_player_hq_center")
     var capacity_mw: float = float(world.call("_v114_capacity_mw_for_site", hq_center))
     var capacity_tiles: int = int(world.call("_v114_footprint_tiles", capacity_mw))
-    if campus_origin_cached \
-        and capacity_tiles == last_capacity_tiles \
-        and container_rect.size != Vector2.ZERO \
-        and command_rect.size != Vector2.ZERO:
-        return
-
     if not campus_origin_cached:
         campus_origin = world.call("_energy_campus_origin")
         campus_origin_cached = true
 
-    var size_value: Vector2 = world.call("_v128_container_size", capacity_mw)
     var container_center := campus_origin + CONTAINER_OFFSET
+    if world.has_method("_v168_container_position"):
+        container_center = world.call("_v168_container_position", campus_origin)
+    if capacity_tiles == last_capacity_tiles and container_center == last_container_center \
+        and container_rect.size != Vector2.ZERO and command_rect.size != Vector2.ZERO:
+        return
+    last_container_center = container_center
+
+    var size_value: Vector2 = world.call("_v128_container_size", capacity_mw)
     var container_dest := Rect2(container_center - size_value * Vector2(0.5, 0.55), size_value)
     var new_container_rect := Rect2(
         container_dest.position + Vector2(container_dest.size.x * 0.10, container_dest.size.y * 0.68),

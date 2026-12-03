@@ -1,5 +1,9 @@
 extends "res://scripts/world_company_ai.gd"
 
+const ModularMiningHall = preload("res://scripts/modular_mining_hall.gd")
+var modular_hall_facing: int = 1
+
+
 # v0.021: company ratings now change actual player economics instead of being
 # mostly descriptive. Effects are deliberately modest so culture matters
 # without replacing the player's strategic choices.
@@ -63,6 +67,9 @@ func _loan_rate(offer: Dictionary) -> float:
     return clampf(base + _financing_rate_adjustment(), 0.02, 0.30)
 
 func _buy_machines() -> void:
+    if int(player["machines"]) + 10 > ModularMiningHall.machine_slots(player):
+        _feedback("Not enough machine slots. Deploy additional space from Infrastructure.")
+        return
     if player_personality.is_empty():
         super._buy_machines()
         return
@@ -216,6 +223,7 @@ func _open_hq(entity: Dictionary) -> void:
 
 func _open_machine_shop(entity: Dictionary) -> void:
     super._open_machine_shop(entity)
+    dialog_text.text += "\nMachine slots: %d / %d installed." % [int(player["machines"]), ModularMiningHall.machine_slots(player)]
     if not player_personality.is_empty():
         var machine: Dictionary = MACHINES[int(player["machine_tier"])]
         var discount: float = clampf(float(player["machine_discount"]), 0.0, 0.25)

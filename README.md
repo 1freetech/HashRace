@@ -49,6 +49,12 @@ These purchases use company cash and change site MW. The equipment appears
 on the campus only while deployed, and storing a unit clears the footprint.
 Run `-- --campus-asset-proof` to test the exact desktop executable.
 
+v0.168 adds the Modular Mining Hall under NAV → Infrastructure → Facilities.
+Its four directional views come from the original factory sheet. It adds
+usable miner slots without bypassing the energy requirement. Campus
+representatives now step toward the player on navigable ground; their
+dialogue targets stay fixed. Run `-- --facility-release-proof` for verification.
+
 ## Current and historical validation
 
 The current campaign world has direct wind/solar/transformer/container/ASIC

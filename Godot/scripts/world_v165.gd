@@ -30,6 +30,7 @@ const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_PARTNER_IDX := 0
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
+const CampusNpcMotion = preload("res://scripts/campus_npc_motion.gd")
 # Stable identities, not screen position or an array offset. The utility field
 # operator keeps its authored sheet; NPC appearance cannot change contract data.
 const CAMPUS_ROLES_BY_PARTNER := {
@@ -38,6 +39,8 @@ const CAMPUS_ROLES_BY_PARTNER := {
 }
 var campus_role_textures: Dictionary = {}
 var campus_roles_drawn: Dictionary = {}
+var campus_walk_textures: Dictionary = {}
+var campus_role_motion: Dictionary = {}
 
 var v165_diesel_drawn := false
 var v165_diesel_rect := Rect2()
@@ -58,9 +61,20 @@ func _ready() -> void:
     super._ready()
     for role in range(CampusNpcArt.ROLE_COUNT):
         var directions := {}
-        for facing in ["down", "up", "left", "right"]:
+        var walk_directions := {}
+        for facing in CampusNpcMotion.DIRECTIONS:
             directions[facing] = CampusNpcArt.make_texture(role, facing)
+            # Both passing phases share the same artwork in the source sheet.
+            var poses: Array[Texture2D] = [
+                directions[facing],
+                CampusNpcArt.make_texture(role, facing, 1),
+                directions[facing],
+                CampusNpcArt.make_texture(role, facing, 3),
+            ]
+            walk_directions[facing] = poses
         campus_role_textures[role] = directions
+        campus_walk_textures[role] = walk_directions
+        campus_role_motion[role] = CampusNpcMotion.new()
     if infrastructure_inventory != null \
         and not infrastructure_inventory.deployment_changed.is_connected(_v165_on_deployment_changed):
         infrastructure_inventory.deployment_changed.connect(_v165_on_deployment_changed)
@@ -760,6 +774,7 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    _update_campus_role_motion(delta)
     if not bool(get_meta("hashrace_whole_map_capture_camera", false)):
         return
     if not is_instance_valid(camera):
@@ -771,6 +786,23 @@ func _process(delta: float) -> void:
     if zoom_value is Vector2:
         camera.zoom = zoom_value
     camera.force_update_scroll()
+
+func _update_campus_role_motion(delta: float) -> void:
+    for raw_entity in entities:
+        var entity: Dictionary = raw_entity
+        var role := _campus_role_for(entity)
+        if not campus_role_motion.has(role):
+            continue
+        var motion: CampusNpcMotion = campus_role_motion[role]
+        var position_on_map: Vector2 = entity["pos"]
+        var toward_player := rep_pos - position_on_map
+        # Do not shift the silhouette through new equipment, buildings, or water
+        # when the intended front of its interaction anchor is obstructed.
+        var facing := CampusNpcMotion.face(toward_player, String(entity.get("scanner", "left")))
+        var foot := position_on_map + Vector2(0, 43)
+        var step_direction := motion.direction if motion.greeted else facing
+        var can_step: bool = grid_nav != null and grid_nav.world_is_walkable(foot + CampusNpcMotion.unit(step_direction) * CampusNpcMotion.REACH)
+        motion.step(delta, toward_player, String(entity.get("scanner", "left")), can_step)
 
 func _draw_pixel_tile_world() -> void:
     if not gbc_map_ready:
@@ -813,18 +845,14 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
     var role := _campus_role_for(entity)
     if campus_role_textures.has(role):
         var position_on_map: Vector2 = entity["pos"]
-        var facing := String(entity.get("scanner", "left"))
-        var toward_player := rep_pos - position_on_map
-        if toward_player.length_squared() <= 160.0 * 160.0 and toward_player.length_squared() > 1.0:
-            if absf(toward_player.x) > absf(toward_player.y):
-                facing = "right" if toward_player.x > 0.0 else "left"
-            else:
-                facing = "down" if toward_player.y > 0.0 else "up"
+        var motion: CampusNpcMotion = campus_role_motion[role]
+        var facing := motion.draw_facing
         var role_frames: Dictionary = campus_role_textures[role]
         var texture: Texture2D = role_frames.get(facing, role_frames["down"])
-        # Draw through the existing sorted entity pass; no overlay sprites, changes
-        # to collision, or moving interaction targets. Keep the prior ground point.
-        var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0))
+        if motion.walking:
+            texture = campus_walk_textures[role][facing][motion.walk_pose()]
+        # Keep the existing sorted entity pass and the original hit target.
+        var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0) + motion.offset)
         var size := Vector2(60.0, 90.0)
         draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
         draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)

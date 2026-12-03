@@ -145,7 +145,53 @@ func _open_infrastructure_inventory() -> void:
             lines.append("%s  O:%d D:%d W:%d  |  $%d  |  %s %s" % [String(prototype["name"]), owned_count, deployed_count, stored_count, int(prototype["price"]), String(prototype["effect"]), String(prototype["unit"])])
     dialog_title.text = "INFRASTRUCTURE // WAREHOUSE VS DEPLOYED"
     dialog_text.text = "Only deployed equipment changes live hashrate, MW, cooling, uptime, or operating cost. W = warehouse stock. D = deployed.\n" + "\n".join(lines)
-    _set_actions([{"label":"ENERGY MARKET", "call":Callable(self, "_open_energy_market")}])
+    _set_actions([
+        {"label":"ENERGY MARKET", "call":Callable(self, "_open_energy_market")},
+        {"label":"FACILITIES", "call":Callable(self, "_open_facilities_market")}
+    ])
+
+func _open_facilities_market() -> void:
+    var item: Dictionary = infrastructure_inventory.item(ModularMiningHall.ITEM_ID)
+    var active: bool = infrastructure_inventory.deployed_quantity(ModularMiningHall.ITEM_ID) > 0
+    var stored: int = infrastructure_inventory.stored_quantity(ModularMiningHall.ITEM_ID)
+    dialog_title.text = "INFRASTRUCTURE // FACILITIES"
+    dialog_text.text = "%s  |  $%d  |  +%d machine slots\nCash: $%d  |  Installed: %d / %d\nWarehouse: %d  |  Deployed: %d\n\nDeploy the hall on the C-01 pad. Power is still required for every miner." % [
+        item["name"], int(item["price"]), int(item["amount"]), int(player["cash"]),
+        int(player["machines"]), ModularMiningHall.machine_slots(player), stored, int(active)
+    ]
+    var actions: Array = []
+    if active:
+        actions.append({"label":"TURN " + ModularMiningHall.FACINGS[(modular_hall_facing + 1) % 4], "call":Callable(self, "_turn_modular_hall")})
+        actions.append({"label":"STORE HALL", "call":Callable(self, "_manage_modular_hall").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY HALL", "call":Callable(self, "_manage_modular_hall").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY HALL", "call":Callable(self, "_manage_modular_hall").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_infrastructure_inventory")})
+    _set_actions(actions)
+
+func _turn_modular_hall() -> void:
+    modular_hall_facing = (modular_hall_facing + 1) % 4
+    queue_redraw()
+    _open_facilities_market()
+
+func _manage_modular_hall(action: String) -> void:
+    var changed := false
+    match action:
+        "buy":
+            changed = infrastructure_inventory.purchase_and_deploy(ModularMiningHall.ITEM_ID, player)
+            if not changed:
+                _feedback("Need $850,000 cash and an empty hall pad.")
+        "deploy":
+            changed = infrastructure_inventory.deploy(ModularMiningHall.ITEM_ID, player)
+        "store":
+            changed = infrastructure_inventory.undeploy(ModularMiningHall.ITEM_ID, player)
+            if not changed:
+                _feedback("Cannot store the hall while installed miners need its slots.")
+    if changed:
+        queue_redraw()
+        _refresh_ui()
+        _open_facilities_market()
 
 func _open_energy_market() -> void:
     _open_energy_page(["solar_array", "wind_farm", "gas_turbine"], true)

@@ -66,12 +66,18 @@ func _v128_draw_container_sprite(center: Vector2, capacity_mw: float, accent: Co
     )
     return size_value
 
+# A larger hall needs a clear frontage. Leave the starter C-01 map slot
+# unchanged; the upgraded footprint sits west of the prior overlapping pad.
+func _v168_container_position(origin: Vector2) -> Vector2:
+    var shift := Vector2(-82.0, -30.0) if infrastructure_inventory.deployed_quantity(ModularMiningHall.ITEM_ID) > 0 else Vector2.ZERO
+    return origin + Vector2(-170.0, -165.0) + shift
+
 func _v115_draw_live_site(origin: Vector2) -> void:
     var capacity_mw := _v114_capacity_mw_for_site(_player_hq_center())
     var accent: Color = COMPANY_ACCENTS[company_idx]
     var container_size := _v128_container_size(capacity_mw)
     _v157_draw_campus_ground(origin)
-    var container_pos := origin + Vector2(-170.0, -165.0)
+    var container_pos := _v168_container_position(origin)
     var energy_pos := origin + Vector2(205.0, -165.0)
     var transformer_pos := origin + Vector2(205.0, 215.0)
     var command_pos := origin + Vector2(-205.0, 215.0)
@@ -79,7 +85,14 @@ func _v115_draw_live_site(origin: Vector2) -> void:
     _v157_draw_foundation(energy_pos, Vector2(170.0, 106.0))
     _v157_draw_foundation(transformer_pos, Vector2(170.0, 104.0))
     _v157_draw_foundation(command_pos, Vector2(136.0, 92.0))
-    _v128_draw_container_sprite(container_pos, capacity_mw, accent)
+    if infrastructure_inventory.deployed_quantity(ModularMiningHall.ITEM_ID) > 0 and ModularMiningHall.atlas() != null:
+        draw_ellipse_shadow(container_pos + Vector2(0.0, container_size.y * 0.42), container_size.x * 0.40, maxf(8.0, container_size.y * 0.07))
+        draw_texture_rect_region(ModularMiningHall.atlas(), ModularMiningHall.destination(container_pos, container_size), ModularMiningHall.frame(modular_hall_facing))
+        set_meta("hashrace_modular_hall_rendered_facing", modular_hall_facing)
+    else:
+        _v128_draw_container_sprite(container_pos, capacity_mw, accent)
+        if has_meta("hashrace_modular_hall_rendered_facing"):
+            remove_meta("hashrace_modular_hall_rendered_facing")
     _v114_draw_energy_source(_v114_primary_energy_id(_player_hq_center()), energy_pos, capacity_mw, "up")
     _v114_draw_transformer(transformer_pos, capacity_mw)
     _v128_draw_command_hut(command_pos, accent)
