@@ -938,6 +938,10 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     var service_radii := [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]
     if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID]:
         service_radii.append_array([672, 720, 768, 816, 864])
+    if item_id == TransformerArt.ITEM_ID:
+        # A full campus can exhaust the compact inner pads; reserve a reachable
+        # outer pad without moving equipment already purchased.
+        service_radii.append_array([672, 720, 768, 816, 864, 912, 960, 1008, 1056])
     for radius in service_radii:
         for shift in range(-radius, radius + 1, 48):
             offsets.append_array([Vector2(shift, radius), Vector2(shift, -radius), Vector2(radius, shift), Vector2(-radius, shift)])
@@ -1015,7 +1019,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
 

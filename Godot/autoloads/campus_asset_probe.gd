@@ -1236,7 +1236,7 @@ func _run_kva_proof() -> void:
         if not _check(not nav.is_walkable(cell) and not neighbor.has(cell), "transformer overlaps neighbor or is walk-through"):
             return
     var footprint: Array[Rect2] = [Kva.ground(pad)]
-    var reached: Vector2 = world.call("_substation_approach", pad, footprint)
+    var reached: Vector2 = world.call("_dedicated_equipment_approach", Kva.destination(pad), pad, footprint)
     if not _check(reached != Vector2.INF and not nav.find_path(world.get("rep_pos"), reached).is_empty(), "transformer pad has no reachable approach"):
         return
     world.set("rep_pos", reached)
