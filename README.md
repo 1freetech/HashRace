@@ -89,6 +89,8 @@ v0.171 adds the original four-view **Geothermal Power Block** to the playable
 Geothermal 25 MW**. It costs $5.5M and provides 25 MW nameplate (23.25 MW average).
 Turn it, store it, or redeploy it alongside the existing oil unit and mining hall.
 
+v0.177 adds a buyable AI Operations Rack with four original brand-neutral views. Open NAV → Infrastructure → Facilities → AI Operations Rack. It costs $165,000 and adds 35 kW of electrical load and 30 kW of heat, with a small uptime bonus. It can be turned, stored or redeployed on its own pad.
+
 v0.176 puts the original C-01 cooling container in the playable campus. Open NAV → Infrastructure → Facilities → C-01 Dry Cooler. It costs $72,000 and adds 450 kW of cooling, not electrical generation. The cooler has four views and can be stored or redeployed on its own service pad.
 
 v0.175 adds the four-view Coal Power Block as a buyable, deployable system on its own 2D campus pad. Open NAV → Infrastructure → Energy Market → More Sources → Coal 40 MW. The block costs $4,000,000, adds 40 MW nameplate (34.4 MW average), and can be turned, stored or redeployed.

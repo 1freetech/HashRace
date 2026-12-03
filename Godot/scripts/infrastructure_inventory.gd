@@ -18,7 +18,8 @@ const LpgAsset = preload("res://scripts/lpg_generator_art.gd")
 const MethaneAsset = preload("res://scripts/methane_generator_art.gd")
 const CoalAsset = preload("res://scripts/coal_plant_art.gd")
 const DryCoolerAsset = preload("res://scripts/dry_cooler_art.gd")
-const ONE_PAD_ITEMS := [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID]
+const AiRackAsset = preload("res://scripts/ai_operations_rack_art.gd")
+const ONE_PAD_ITEMS := [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID]
 const EXPECTED_CATALOG_SIZE: int = 40
 
 var owned: Dictionary = {}
@@ -112,7 +113,7 @@ func purchase(item_id: String, company: Dictionary, count: int = 1) -> bool:
 func _can_add_deployment(item_id: String, count: int) -> bool:
     if item_id in ONE_PAD_ITEMS and deployed_quantity(item_id) + count > 1:
         return false
-    if item_id in [PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID] and campus_pad_available.is_valid():
+    if item_id in [PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID] and campus_pad_available.is_valid():
         return bool(campus_pad_available.call(item_id))
     return true
 

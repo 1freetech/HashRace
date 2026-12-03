@@ -18,4 +18,4 @@ effect_unit = "uptime"
 visual = "ai_rack"
 tier = 2
 maintenance = 1800.0
-description = "Rack-mounted automation, telemetry and site-control compute. While deployed it improves operational uptime and appears as one separate rack beside the player's home."
+description = "Rack-mounted automation, telemetry and site-control compute. While deployed it improves operational uptime and appears on a dedicated campus pad. It draws 35 kW and adds 30 kW to the thermal load."

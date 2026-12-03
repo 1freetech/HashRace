@@ -232,11 +232,11 @@ jobs:
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$RUNNER_TEMP/hashrace-campus-data"
-          timeout 120s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --campus-asset-proof 2>&1 | tee /tmp/hashrace-campus-linux.log
+          timeout 180s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --campus-asset-proof 2>&1 | tee /tmp/hashrace-campus-linux.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
           grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
           mkdir -p visual-proof/campus
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
@@ -394,7 +394,7 @@ jobs:
             mv "release/npc/hashrace-$name.png" release/
           done
           rmdir release/npc
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored; do
             test -s "release/campus/hashrace-$name.png"
             mv "release/campus/hashrace-$name.png" release/
           done
@@ -405,7 +405,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-dry-cooler-left.png"
+          SCREENSHOT="hashrace-ai-rack-up.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -433,6 +433,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.177 adds a buyable AI Operations Rack with four original brand-neutral views. Open NAV → Infrastructure → Facilities → AI Operations Rack. It costs \$165,000 and adds 35 kW of electrical load and 30 kW of heat, with a small uptime bonus. It can be turned, stored or redeployed on its own pad.
 
           v0.176 puts the original C-01 cooling container in the playable campus. Open NAV → Infrastructure → Facilities → C-01 Dry Cooler. It costs \$72,000 and adds 450 kW of cooling, not electrical generation. The cooler has four views and can be stored or redeployed on its own service pad.
 
