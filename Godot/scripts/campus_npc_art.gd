@@ -1,5 +1,5 @@
 extends RefCounted
-## Six original occupational silhouettes from PR #126. Pixel frames stay
+## Original occupational silhouettes. Pixel frames stay
 ## 160 × 240 with a shared 232 px foot anchor, just like the player sheet.
 
 const ROLE_PALETTES := [
@@ -9,8 +9,10 @@ const ROLE_PALETTES := [
     {"skin": Color("e0ad83"), "suit": Color("9b3b31")},
     {"skin": Color("a76d48"), "suit": Color("344252")},
     {"skin": Color("d4a47e"), "suit": Color("687b56")},
+    {"skin": Color("a96845"), "suit": Color("be4e24")},
+    {"skin": Color("70452f"), "suit": Color("24737e")},
 ]
-const ROLE_COUNT := 6
+const ROLE_COUNT := 8
 
 static func make_texture(index: int, facing: String, pose: int = 0) -> ImageTexture:
     var spec: Dictionary = ROLE_PALETTES[index]
@@ -18,7 +20,7 @@ static func make_texture(index: int, facing: String, pose: int = 0) -> ImageText
     var ink := Color("252936")
     var suit: Color = spec.suit
     var skin: Color = spec.skin
-    var width: int = [18, 22, 16, 20, 24, 17][index]
+    var width: int = [18, 22, 16, 20, 24, 17, 20, 19][index]
     var left := 20 - int(width / 2)
     var stride: int = [0, 3, 0, -3][pose]
     # Boots and separate trouser legs, animated in every direction.
@@ -84,6 +86,26 @@ static func make_texture(index: int, facing: String, pose: int = 0) -> ImageText
                 img.fill_rect(Rect2i(14, 15, 12, 3), Color("9bd2dc"))
             img.fill_rect(Rect2i(26, 29, 9, 12), ink)
             img.fill_rect(Rect2i(27, 30, 7, 9), Color("7eb4bd"))
+        6: # Catering coordinator: white cap, orange sleeves, insulated carrier.
+            img.fill_rect(Rect2i(11, 7, 17, 5), ink)
+            img.fill_rect(Rect2i(12, 7, 15, 4), Color("f3e8d0"))
+            img.fill_rect(Rect2i(9, 11, 21, 2), Color("d6cdaf"))
+            if facing != "up":
+                img.fill_rect(Rect2i(16, 25, 8, 3), Color("f3e8d0"))
+                img.fill_rect(Rect2i(25, 39, 13, 11), ink)
+                img.fill_rect(Rect2i(26, 40, 11, 8), Color("c58a37"))
+                img.fill_rect(Rect2i(27, 41, 9, 2), Color("f4c054"))
+                img.fill_rect(Rect2i(29, 37, 5, 3), ink)
+        7: # Event coordinator: turquoise track jacket, sash, handheld radio.
+            img.fill_rect(Rect2i(12, 7, 16, 5), ink)
+            img.fill_rect(Rect2i(11, 10, 18, 3), Color("298993"))
+            if facing != "up":
+                for x in range(0, 8):
+                    img.fill_rect(Rect2i(16 + x, 23 + x, 2, 3), Color("f0e8df"))
+                img.fill_rect(Rect2i(21, 32, 6, 7), ink)
+                img.fill_rect(Rect2i(22, 33, 4, 2), Color("cbd4d1"))
+                img.fill_rect(Rect2i(26, 29, 1, 4), ink)
+            img.fill_rect(Rect2i(10, 26 + stride, 3, 5), Color("b6e3df"))
     # Recompose side views around the ground anchor. Compress the
     # frontal silhouette, mirror the complete role kit for left/right,
     # and draw a directional nose and forward boot highlight.
@@ -108,6 +130,12 @@ static func make_texture(index: int, facing: String, pose: int = 0) -> ImageText
         elif index == 2 or index == 5:
             img.fill_rect(Rect2i(15, 25, 10, 13), ink)
             img.fill_rect(Rect2i(16, 26, 8, 10), Color("536b78"))
+        elif index == 6:
+            img.fill_rect(Rect2i(14, 25, 12, 7), Color("d9c6a7"))
+            img.fill_rect(Rect2i(16, 28, 8, 2), Color("a35a26"))
+        elif index == 7:
+            img.fill_rect(Rect2i(13, 26, 14, 2), Color("b6e3df"))
+            img.fill_rect(Rect2i(13, 30, 14, 2), Color("b6e3df"))
         elif index == 4:
             img.fill_rect(Rect2i(14, 27, 12, 8), Color("202c39"))
     img.resize(160, 240, Image.INTERPOLATE_NEAREST)

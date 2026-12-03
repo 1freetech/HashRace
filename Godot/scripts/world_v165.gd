@@ -107,7 +107,8 @@ var npc_visual_seed_anchor := Vector2.INF
 # operator keeps its authored sheet; NPC appearance cannot change contract data.
 const CAMPUS_ROLES_BY_PARTNER := {
     "energy": 0, "infra": 1, "treasury": 2,
-    "land": 3, "finance": 4, "semi": 5
+    "land": 3, "finance": 4, "semi": 5,
+    "food": 6, "sports": 7
 }
 var campus_role_textures: Dictionary = {}
 var campus_roles_drawn: Dictionary = {}
