@@ -118,3 +118,5 @@ new facility artwork, authored vegetation and shoreline scenery, and layered
 terrain and atmosphere rendering. Existing character interactions and buyable
 energy systems remain part of the campaign. The release page embeds a current
 gameplay frame from the exact tested build.
+
+v0.186 adds the uploaded four-direction kVA Transformer. Open Infrastructure → Facilities → Electrical Substation → kVA Transformer. It reduces a bounded portion of modeled contracted energy costs without adding generation.

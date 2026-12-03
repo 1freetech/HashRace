@@ -2,6 +2,9 @@ extends Node
 ## Makes real in-game purchases on the actual desktop executable.
 
 const ARG := "--campus-asset-proof"
+const KVA_ARG := "--kva-transformer-proof"
+const Kva = preload("res://scripts/kva_transformer_art.gd")
+const KVA := Kva.ITEM_ID
 const FUEL_ARG := "--fuel-reserve-proof"
 const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
@@ -32,7 +35,9 @@ const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
-    if OS.get_cmdline_user_args().has(FUEL_ARG):
+    if OS.get_cmdline_user_args().has(KVA_ARG):
+        call_deferred("_run_kva_proof")
+    elif OS.get_cmdline_user_args().has(FUEL_ARG):
         call_deferred("_run_fuel_proof")
     elif OS.get_cmdline_user_args().has(ARG):
         call_deferred("_run")
@@ -63,6 +68,8 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     var route := ["ENERGY MARKET", "MORE SOURCES", names[COAL]] if item == COAL else ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]
     if item in [COOLER, RACK, LOOP, SUBSTATION]:
         route = ["FACILITIES", names[item]]
+    elif item == KVA:
+        route = ["FACILITIES", names[SUBSTATION], "KVA TRANSFORMER"]
     elif item == TANK:
         route = ["DIESEL / HYDROGEN", names[DIESEL], "FUEL RESERVE"]
     elif item == BACKUP:
@@ -71,7 +78,7 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
         var listing := _button(row, label)
         if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
             return false
-        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION, BACKUP, TANK] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
+        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION, BACKUP, TANK, KVA] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
             return false
         listing.pressed.emit()
         await _frames(2)
@@ -1178,3 +1185,116 @@ func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dict
         return false
     world.call("_end_quarter")
     return _check(world.get("elapsed_campaign_days") > elapsed and float(world.call("_reserved_fuel_mwh")) < 6.0 and float(world.call("_reserved_fuel_mwh")) >= 0.0, "confirmed turn did not consume finite stock")
+
+func _run_kva_proof() -> void:
+    var tree := get_tree()
+    await _frames(5)
+    var start := _button(tree.current_scene, "START MINING RACE")
+    if not _check(start != null, "no campaign menu"):
+        return
+    start.pressed.emit()
+    await _frames(15)
+    var world := tree.current_scene as Node2D
+    if not _check(world != null and world.scene_file_path == "res://scenes/world.tscn", "wrong KVA world"):
+        return
+    var inventory := world.get("infrastructure_inventory") as InfrastructureInventory
+    var company: Dictionary = world.get("player")
+    var nav = world.get("grid_nav")
+    var cash := 50_000_000.0
+    company["cash"] = cash
+    world.set("computer_offer_next_seconds", 3600.0)
+    var origin: Vector2 = world.call("_energy_campus_origin")
+    world.set("rep_pos", origin + Vector2(0, 65))
+    world.set_meta("hashrace_whole_map_capture_camera", true)
+    world.set_meta("hashrace_whole_map_camera_target", origin)
+    if not await _use_inventory(world, inventory, SUBSTATION, "BUY + DEPLOY"):
+        return
+    cash = float(company["cash"])
+    var neighbor: Array = world.get("substation_owned_cells").duplicate()
+    var mw := float(company["mw"])
+    var supply: float = world.call("_generation_without_storage_mw")
+    var baseline: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    var price := float(inventory.item(KVA)["price"])
+    company["cash"] = price - 1.0
+    if not await _use_inventory(world, inventory, KVA, "BUY + DEPLOY"):
+        return
+    if not _check(inventory.quantity(KVA) == 0 and is_equal_approx(company["cash"], price - 1.0), "unaffordable purchase changed state"):
+        return
+    company["cash"] = cash
+    if not await _use_inventory(world, inventory, KVA, "BUY + DEPLOY"):
+        return
+    var active: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    var rate: float = world.call("_effective_power_cost")
+    var credit := float(active["feeder_saving"])
+    if not _check(inventory.deployed_quantity(KVA) == 1 and is_equal_approx(company["cash"], cash - price) and is_equal_approx(company["mw"], mw) and is_equal_approx(world.call("_generation_without_storage_mw"), supply) and credit > 0.0 and credit <= 2.0 * 24.0 * 1000.0 * rate * 0.02 + 0.001 and is_equal_approx(float(baseline["power_cost"]) - float(active["power_cost"]), credit) and is_equal_approx(baseline["mined_btc"], active["mined_btc"]), "wrong transformer cash, feeder cap, or unchanged generation"):
+        return
+    var pad: Vector2 = world.get("kva_transformer_pad")
+    var cells: Array = world.get("kva_transformer_owned_cells").duplicate()
+    if not _check(pad != Vector2.ZERO and not cells.is_empty() and not neighbor.is_empty(), "missing independent transformer footprint"):
+        return
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and not neighbor.has(cell), "transformer overlaps neighbor or is walk-through"):
+            return
+    var footprint: Array[Rect2] = [Kva.ground(pad)]
+    var reached: Vector2 = world.call("_dedicated_equipment_approach", Kva.destination(pad), pad, footprint)
+    if not _check(reached != Vector2.INF and not nav.find_path(world.get("rep_pos"), reached).is_empty(), "transformer pad has no reachable approach"):
+        return
+    world.set("rep_pos", reached)
+    world.set_meta("hashrace_whole_map_camera_target", pad + Vector2(0.0, -36.0))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.04)
+    var graphical := DisplayServer.get_name() != "headless"
+    var panel := world.get("dialog_panel") as Control
+    var poses := {}
+    for step in range(4):
+        var i := (step + 2) % 4
+        var facing := String(Kva.FACINGS[i])
+        if step > 0 and not await _use_inventory(world, inventory, KVA, "TURN " + facing):
+            return
+        var art := Kva.texture(i)
+        if not _check(art != null and world.get("kva_transformer_facing") == i and world.get("kva_transformer_pad") == pad and world.get("kva_transformer_owned_cells") == cells, "rotating transformer moved collision"):
+            return
+        poses[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(5)
+            if not _check(world.get("kva_transformer_rect") == Kva.destination(pad), "transformer was not drawn") or not _capture("kva-transformer-" + facing.to_lower()):
+                return
+    if not _check(poses.size() == 4, "four transformer frames not distinct"):
+        return
+    company["mw"] = 0.0
+    var off_grid: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    company["mw"] = mw
+    if not _check(is_zero_approx(off_grid["feeder_saving"]), "no grid purchase but feeder credited"):
+        return
+    if not await _use_inventory(world, inventory, KVA, "STORE 1"):
+        return
+    var stored: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    if not _check(inventory.stored_quantity(KVA) == 1 and world.get("kva_transformer_pad") == Vector2.ZERO and world.get("kva_transformer_rect") == Rect2() and is_zero_approx(stored["feeder_saving"]), "storage left render or saving"):
+        return
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "storing transformer left a blocked cell"):
+            return
+    for cell in neighbor:
+        if not _check(not nav.is_walkable(cell), "storing transformer cleared the substation"):
+            return
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(5)
+        if not _capture("kva-transformer-stored"):
+            return
+    if not await _use_inventory(world, inventory, KVA, "DEPLOY STORED"):
+        return
+    if not _check(is_equal_approx(company["cash"], cash - price), "redeployment charged a second purchase"):
+        return
+    var days: float = world.call("turn_length_days")
+    var forecast: Dictionary = world.call("_scaled_financial_preview", days)
+    world.call("_end_quarter")
+    if not _check(is_equal_approx(company["cash"], cash - price), "advance preview changed cash"):
+        return
+    world.call("_end_quarter")
+    if not _check(forecast["feeder_saving"] > 0 and is_equal_approx(company["cash"], cash - price + float(forecast["profit"])), "confirmed turn did not apply the feeder savings"):
+        return
+    print("KVA TRANSFORMER PROOF PASS: paid deployment, four facings, grid-only bounded saving and owned collision; display=", DisplayServer.get_name())
+    tree.quit(0)

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "kva_transformer"
+display_name = "kVA Transformer"
+category = "POWER"
+slot_type = "POWER"
+price = 68000.0
+deployable = true
+effect = "distribution"
+effect_amount = 2.0
+effect_unit = "percent"
+visual = "kva_transformer"
+description = "Modeled feeder-loss saving on the first 2 MW of identifiable contracted power. No nameplate capacity or tariff change."

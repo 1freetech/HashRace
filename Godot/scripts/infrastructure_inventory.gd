@@ -23,8 +23,9 @@ const HydroLoopAsset = preload("res://scripts/hydro_loop_art.gd")
 const SubstationAsset = preload("res://scripts/electrical_substation_art.gd")
 const BackupAsset = preload("res://scripts/backup_generator_art.gd")
 const FuelTankAsset = preload("res://scripts/fuel_tank_art.gd")
-const ONE_PAD_ITEMS := [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID, HydroLoopAsset.ITEM_ID, SubstationAsset.ITEM_ID, BackupAsset.ITEM_ID, FuelTankAsset.ITEM_ID]
-const EXPECTED_CATALOG_SIZE: int = 40
+const TransformerAsset = preload("res://scripts/kva_transformer_art.gd")
+const ONE_PAD_ITEMS := [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID, HydroLoopAsset.ITEM_ID, SubstationAsset.ITEM_ID, BackupAsset.ITEM_ID, FuelTankAsset.ITEM_ID, TransformerAsset.ITEM_ID]
+const EXPECTED_CATALOG_SIZE: int = 41
 
 var owned: Dictionary = {}
 var deployed: Dictionary = {}
@@ -117,7 +118,7 @@ func purchase(item_id: String, company: Dictionary, count: int = 1) -> bool:
 func _can_add_deployment(item_id: String, count: int) -> bool:
     if item_id in ONE_PAD_ITEMS and deployed_quantity(item_id) + count > 1:
         return false
-    if item_id in [PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID, HydroLoopAsset.ITEM_ID, SubstationAsset.ITEM_ID, BackupAsset.ITEM_ID, FuelTankAsset.ITEM_ID] and campus_pad_available.is_valid():
+    if item_id in [PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID, LpgAsset.ITEM_ID, MethaneAsset.ITEM_ID, CoalAsset.ITEM_ID, DryCoolerAsset.ITEM_ID, AiRackAsset.ITEM_ID, HydroLoopAsset.ITEM_ID, SubstationAsset.ITEM_ID, BackupAsset.ITEM_ID, FuelTankAsset.ITEM_ID, TransformerAsset.ITEM_ID] and campus_pad_available.is_valid():
         return bool(campus_pad_available.call(item_id))
     return true
 
