@@ -68,3 +68,9 @@ preserved numbered world layers. Historical widget, energy-library and fab
 captures are labeled historical and do not establish integration in the current
 campaign. Detailed repair scope and acceptance gates are in
 [the v0.165 source report](docs/v165-source-code-readme.md).
+
+v0.169 brings the four original pumpjack views into the buyable **Oil Field + Generator**.
+Use **NAV → Infrastructure → Energy Market → More Sources → Oil 25 MW**. The $3.2M
+system adds 25 MW of nameplate capacity at an 80% capacity factor. Rotate it,
+store it, or redeploy the same unit without paying again. The pumpjack occupies
+one dedicated pad and does not replace the campus’s existing power equipment.
