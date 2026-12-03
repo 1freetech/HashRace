@@ -4,6 +4,7 @@ extends Node2D
 const WORLD_SIZE := Vector2(1800, 1120)
 const PLAYER_SPEED := 144.0
 const GridNavigation = preload("res://scripts/grid_navigation.gd")
+const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
 const Inventory = preload("res://scripts/infrastructure_inventory.gd")
 const PlayerSheet = preload("res://scripts/default_player_sprite_sheet.gd")
 const EnergyVisualCatalog = preload("res://systems/energy_visual_catalog.gd")
@@ -47,6 +48,8 @@ const NPCS := [
     {"pos": Vector2(760, 545), "scale": 0.24, "skin": Color("c98b62"), "suit": Color("7b2d8e"), "scouter": Color("4fd7ff"), "facing": "left", "patrol": Vector2(-48, 0), "phase": 1.4},
     {"pos": Vector2(1030, 500), "scale": 0.27, "skin": Color("8b5a3c"), "suit": Color("16705a"), "scouter": Color("ffd35a"), "facing": "down", "patrol": Vector2(0, 44), "phase": 2.8},
     {"pos": Vector2(1370, 520), "scale": 0.23, "skin": Color("e0ad83"), "suit": Color("9b3b31"), "scouter": Color("b783ff"), "facing": "up", "patrol": Vector2(0, -40), "phase": 4.2},
+    {"pos": Vector2(560, 620), "scale": 0.25, "skin": Color("a76d48"), "suit": Color("344252"), "scouter": Color("c5d8eb"), "facing": "right", "patrol": Vector2(32, 0), "phase": 0.8},
+    {"pos": Vector2(1170, 620), "scale": 0.24, "skin": Color("d4a47e"), "suit": Color("687b56"), "scouter": Color("f0b25c"), "facing": "left", "patrol": Vector2(30, 0), "phase": 3.5},
 ]
 
 const CAMPUS := {
@@ -168,13 +171,27 @@ func _build_player_sprite() -> void:
     player_sprite.y_sort_enabled = false
     add_child(player_sprite)
 
+
+# Original pixel silhouettes, drawn on a 40x60 logical canvas and expanded to
+# the existing 160x240 frame contract. Feet remain at the shared y=232 anchor.
+func _role_frames(index: int) -> SpriteFrames:
+    var frames := SpriteFrames.new()
+    frames.remove_animation(&"default")
+    for facing in ["down", "up", "left", "right"]:
+        for moving in [false, true]:
+            var anim := StringName(("walk_" if moving else "idle_") + facing)
+            frames.add_animation(anim)
+            frames.set_animation_speed(anim, 8.0)
+            frames.set_animation_loop(anim, true)
+            for pose in range(4 if moving else 1):
+                frames.add_frame(anim, CampusNpcArt.make_texture(index, facing, pose))
+    return frames
+
 func _build_npc_population() -> void:
-    # Every NPC uses the exact validated player-sheet regions, but gets a
-    # deterministic palette and patrol so the campus is visibly populated by
-    # distinct people rather than uniform-grid crops of the same character.
+    # Original role silhouettes replace palette-only copies of the player.
     for index in range(NPCS.size()):
         var spec: Dictionary = NPCS[index]
-        var frames := PlayerSheet.build_customized_frames(spec.skin, spec.suit, spec.scouter)
+        var frames := _role_frames(index)
         if frames == null:
             continue
         var sprite := AnimatedSprite2D.new()

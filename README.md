@@ -10,7 +10,7 @@ Core systems include ASIC deployment, air/hydro/immersion cooling, energy genera
 
 ## Source architecture
 
-`Godot/scenes/world.tscn` loads `Godot/scripts/world.gd`, the stable runtime entry point. Runtime source uses purpose-based names rather than release-number inheritance. Git commits and GitHub Releases carry release history.
+`Godot/scenes/campaign_setup.tscn` starts the live `Godot/scenes/world.tscn` campaign. The world currently loads `Godot/scripts/world_v165.gd` and its gameplay inheritance chain; `Godot/scripts/world.gd` is a separate compatibility renderer, not the campaign. Git commits and GitHub Releases carry release history.
 
 Reusable systems such as `grid_navigation.gd` and `infrastructure_inventory.gd` remain independent modules. Rendering and simulation should stay separated where practical so changing an asset does not require creating another world layer.
 
@@ -35,6 +35,14 @@ Gameplay or visual changes require a fresh Godot import, actual runtime executio
 Downloads, release numbers and release notes are maintained on the GitHub Releases page:
 
 https://github.com/1freetech/HashRace/releases
+
+The v0.166 source target integrates six occupational portraits into existing
+partner representatives in the live 2D campaign. The portraits turn toward an
+approaching player without changing collision or contract behavior. A release is
+only available once that tag has both verified desktop downloads. For an
+opt-in check of the exported game, pass `-- --npc-release-proof` after the usual
+Godot options. The probe exercises the default menu, movement and dialogue;
+the Linux render lane also captures all six portraits.
 
 ## Current and historical validation
 
