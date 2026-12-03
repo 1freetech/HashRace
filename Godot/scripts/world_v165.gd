@@ -17,6 +17,7 @@ const CoalPlantArt = preload("res://scripts/coal_plant_art.gd")
 const DryCoolerArt = preload("res://scripts/dry_cooler_art.gd")
 const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
+const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
@@ -26,6 +27,7 @@ const DEDICATED_POWER_ART := {
     DryCoolerArt.ITEM_ID: DryCoolerArt,
     AiRackArt.ITEM_ID: AiRackArt,
     HydroLoopArt.ITEM_ID: HydroLoopArt,
+    SubstationArt.ITEM_ID: SubstationArt,
 }
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
@@ -36,6 +38,11 @@ var hydro_loop_facing := 2
 var hydro_loop_pad := Vector2.ZERO
 var hydro_loop_rect := Rect2()
 var hydro_loop_owned_cells: Array[Vector2i] = []
+
+var substation_facing := 2
+var substation_pad := Vector2.ZERO
+var substation_rect := Rect2()
+var substation_owned_cells: Array[Vector2i] = []
 
 var cooler_facing := 2
 var cooler_pad := Vector2.ZERO
@@ -419,6 +426,7 @@ func _open_facilities_market() -> void:
     _append_dialog_action("C-01 DRY COOLER", Callable(self, "_open_dry_cooler"), 186.0)
     _append_dialog_action("AI OPERATIONS RACK", Callable(self, "_open_ai_rack"), 180.0)
     _append_dialog_action("HYDRO COOLING LOOP", Callable(self, "_open_hydro_loop"), 190.0)
+    _append_dialog_action("ELECTRICAL SUBSTATION", Callable(self, "_open_substation"), 190.0)
 
 func _open_dry_cooler(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(DryCoolerArt.ITEM_ID)
@@ -493,6 +501,43 @@ func _manage_hydro_loop(action: String) -> void:
     _refresh_energy_status()
     queue_redraw()
     _open_hydro_loop("Updated the hydro cooling loop." if ok else "Need enough cash and a clear equipment pad. No charge.")
+
+func _open_substation(note: String = "") -> void:
+    var item = infrastructure_inventory.item_resource(SubstationArt.ITEM_ID)
+    var deployed := infrastructure_inventory.deployed_quantity(SubstationArt.ITEM_ID)
+    var stored := infrastructure_inventory.stored_quantity(SubstationArt.ITEM_ID)
+    dialog_title.text = "ELECTRICAL SUBSTATION // DISTRIBUTION"
+    dialog_text.text = "$%d per unit  |  up to +%.1f percentage points uptime\nCash $%d  |  Deployed %d  |  Stored %d\nModeled uptime %.1f%%  |  Facing %s\n" % [
+        int(item.price), item.uptime_bonus * 100.0, int(player["cash"]), deployed, stored,
+        _uptime() * 100.0, SubstationArt.FACINGS[substation_facing]
+    ]
+    dialog_text.text += "The switchgear improves modeled reliability while deployed. It does not create electricity or increase available MW.\n" + note
+    var actions: Array = []
+    if deployed > 0:
+        actions.append({"label":"TURN " + SubstationArt.FACINGS[(substation_facing + 1) % 4], "call":Callable(self, "_turn_substation")})
+        actions.append({"label":"STORE 1", "call":Callable(self, "_manage_substation").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_substation").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_substation").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_facilities_market")})
+    _set_actions(actions)
+
+func _turn_substation() -> void:
+    substation_facing = (substation_facing + 1) % 4
+    queue_redraw()
+    _open_substation()
+
+func _manage_substation(action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(SubstationArt.ITEM_ID, player)
+        "deploy": ok = infrastructure_inventory.deploy(SubstationArt.ITEM_ID, player)
+        "store": ok = infrastructure_inventory.undeploy(SubstationArt.ITEM_ID, player)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_substation("Updated the electrical substation." if ok else "Need enough cash and a clear equipment pad. No charge.")
 
 func _open_ai_rack(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(AiRackArt.ITEM_ID)
@@ -665,6 +710,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_cooler_pad()
     _sync_ai_rack_pad()
     _sync_hydro_loop_pad()
+    _sync_substation_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -807,7 +853,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     # Building positions and 48 px roads vary by starting company. Expand
     # locally, rather than forcing a single coordinate or placing on a road.
     var service_radii := [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]
-    if item_id == HydroLoopArt.ITEM_ID:
+    if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID]:
         service_radii.append_array([672, 720, 768, 816, 864])
     for radius in service_radii:
         for shift in range(-radius, radius + 1, 48):
@@ -834,6 +880,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(AiRackArt.destination(ai_rack_pad).grow(10.0))
     if item_id != HydroLoopArt.ITEM_ID and hydro_loop_pad != Vector2.ZERO:
         campus_exclusions.append(HydroLoopArt.destination(hydro_loop_pad).grow(10.0))
+    if item_id != SubstationArt.ITEM_ID and substation_pad != Vector2.ZERO:
+        campus_exclusions.append(SubstationArt.destination(substation_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -878,13 +926,19 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id != HydroLoopArt.ITEM_ID or _hydro_loop_approach(base, campus_exclusions) != Vector2.INF):
+        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
 
 func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
+    return _dedicated_equipment_approach(HydroLoopArt.destination(base), base, existing)
+
+func _substation_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
+    return _dedicated_equipment_approach(SubstationArt.destination(base), base, existing)
+
+func _dedicated_equipment_approach(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> Vector2:
     var bounds: Array[Rect2] = existing.duplicate()
-    bounds.append(HydroLoopArt.destination(base))
+    bounds.append(destination)
     for nearby in entities:
         if WorldScale.is_building_kind(nearby["kind"]):
             bounds.append(WorldScale.visual_rect(nearby["kind"], nearby["pos"]))
@@ -1120,6 +1174,39 @@ func _draw_hydro_loop_plant() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, hydro_loop_rect, HydroLoopArt.ground(hydro_loop_pad))
 
+func _sync_substation_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(SubstationArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in substation_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        substation_owned_cells.clear()
+        substation_pad = Vector2.ZERO
+        substation_rect = Rect2()
+        return
+    if substation_pad != Vector2.ZERO:
+        return
+    substation_pad = _find_dedicated_power_pad(SubstationArt.ITEM_ID)
+    if substation_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(SubstationArt.ground(substation_pad)):
+        if grid_nav.is_walkable(cell):
+            substation_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_substation_equipment() -> void:
+    substation_rect = Rect2()
+    if substation_pad == Vector2.ZERO or rep_pos.distance_to(substation_pad) > 560.0:
+        return
+    var foot := SubstationArt.ground(substation_pad)
+    var frame := SubstationArt.texture(substation_facing)
+    if frame == null:
+        return
+    substation_rect = SubstationArt.destination(substation_pad)
+    draw_ellipse_shadow(substation_pad, 74.0, 9.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, substation_rect, SubstationArt.ground(substation_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1169,6 +1256,7 @@ func _draw_world_props_pixel() -> void:
     _draw_cooler_plant()
     _draw_ai_rack_plant()
     _draw_hydro_loop_plant()
+    _draw_substation_equipment()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return

@@ -28,6 +28,7 @@ const ITEM_FILES := [
     "geothermal_generator.tres",
     "hydrogen_fuel_cell.tres",
     "hydro_loop.tres",
+    "electrical_substation.tres",
     "hydro_turbine.tres",
     "immersion_tank.tres",
     "lpg_generator.tres",
