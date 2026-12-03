@@ -25,6 +25,7 @@ const ITEM_FILES := [
     "fiber.tres",
     "fire_system.tres",
     "fuel_tank.tres",
+    "kva_transformer.tres",
     "gas_turbine.tres",
     "geothermal_generator.tres",
     "hydrogen_fuel_cell.tres",

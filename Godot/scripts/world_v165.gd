@@ -19,6 +19,9 @@ const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const BackupArt = preload("res://scripts/backup_generator_art.gd")
+const TransformerArt = preload("res://scripts/kva_transformer_art.gd")
+const FEEDER_LOSS_SAVING := 0.02
+const FEEDER_LIMIT_MW := 2.0
 const FuelTankArt = preload("res://scripts/fuel_tank_art.gd")
 # Fictional campaign price per MWh delivered by an existing diesel module.
 const RESERVED_FUEL_PRICE_PER_MWH := 110.0
@@ -34,6 +37,7 @@ const DEDICATED_POWER_ART := {
     SubstationArt.ITEM_ID: SubstationArt,
     BackupArt.ITEM_ID: BackupArt,
     FuelTankArt.ITEM_ID: FuelTankArt,
+    TransformerArt.ITEM_ID: TransformerArt,
 }
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
@@ -53,6 +57,11 @@ var backup_facing := 2
 var backup_pad := Vector2.ZERO
 var backup_rect := Rect2()
 var backup_owned_cells: Array[Vector2i] = []
+
+var kva_transformer_facing := 2
+var kva_transformer_pad := Vector2.ZERO
+var kva_transformer_rect := Rect2()
+var kva_transformer_owned_cells: Array[Vector2i] = []
 
 var fuel_tank_facing := 2
 var fuel_tank_pad := Vector2.ZERO
@@ -542,6 +551,7 @@ func _open_substation(note: String = "") -> void:
         actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_substation").bind("deploy")})
     else:
         actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_substation").bind("buy")})
+    actions.append({"label":"KVA TRANSFORMER", "call":Callable(self, "_open_kva_transformer")})
     actions.append({"label":"BACK", "call":Callable(self, "_open_facilities_market")})
     _set_actions(actions)
 
@@ -597,6 +607,43 @@ func _manage_ai_rack(action: String) -> void:
     _refresh_energy_status()
     queue_redraw()
     _open_ai_rack("Updated the AI operations rack." if ok else "Need enough cash and a clear equipment pad. No charge.")
+
+func _open_kva_transformer(note: String = "") -> void:
+    var item = infrastructure_inventory.item_resource(TransformerArt.ITEM_ID)
+    var deployed := infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID)
+    var stored := infrastructure_inventory.stored_quantity(TransformerArt.ITEM_ID)
+    dialog_title.text = "KVA TRANSFORMER // FEEDER LOSSES"
+    dialog_text.text = "$%d per unit  |  up to %.1f%% modeled loss savings\nCash $%d  |  Deployed %d  |  Stored %d\nSavings preview / day: $%.2f  |  Facing %s\n" % [
+        int(item.price), FEEDER_LOSS_SAVING * 100.0, int(player["cash"]), deployed, stored,
+        float(_scaled_financial_preview(1.0)["feeder_saving"]), TransformerArt.FACINGS[kva_transformer_facing]
+    ]
+    dialog_text.text += "Only the first 2 MW of identifiable contracted load qualify. No generation, uptime, or tariff increase.\n" + note
+    var actions: Array = []
+    if deployed > 0:
+        actions.append({"label":"TURN " + TransformerArt.FACINGS[(kva_transformer_facing + 1) % 4], "call":Callable(self, "_turn_kva_transformer")})
+        actions.append({"label":"STORE 1", "call":Callable(self, "_manage_kva_transformer").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_kva_transformer").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_kva_transformer").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_substation")})
+    _set_actions(actions)
+
+func _turn_kva_transformer() -> void:
+    kva_transformer_facing = (kva_transformer_facing + 1) % 4
+    queue_redraw()
+    _open_kva_transformer()
+
+func _manage_kva_transformer(action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(TransformerArt.ITEM_ID, player)
+        "deploy": ok = infrastructure_inventory.deploy(TransformerArt.ITEM_ID, player)
+        "store": ok = infrastructure_inventory.undeploy(TransformerArt.ITEM_ID, player)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_kva_transformer("Updated the kVA transformer." if ok else "Need enough cash and a clear equipment pad. No charge.")
 
 func _open_campus_power_shop() -> void:
     dialog_title.text = "CAMPUS POWER // BUY, DEPLOY, STORE"
@@ -746,6 +793,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_substation_pad()
     _sync_backup_pad()
     _sync_fuel_tank_pad()
+    _sync_kva_transformer_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -919,6 +967,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(SubstationArt.destination(substation_pad).grow(10.0))
     if item_id != BackupArt.ITEM_ID and backup_pad != Vector2.ZERO:
         campus_exclusions.append(BackupArt.destination(backup_pad).grow(10.0))
+    if item_id != TransformerArt.ITEM_ID and kva_transformer_pad != Vector2.ZERO:
+        campus_exclusions.append(TransformerArt.destination(kva_transformer_pad).grow(10.0))
     if item_id != FuelTankArt.ITEM_ID and fuel_tank_pad != Vector2.ZERO:
         campus_exclusions.append(FuelTankArt.destination(fuel_tank_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
@@ -1312,6 +1362,39 @@ func _draw_fuel_tank_equipment() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, fuel_tank_rect, FuelTankArt.ground(fuel_tank_pad))
 
+func _sync_kva_transformer_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in kva_transformer_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        kva_transformer_owned_cells.clear()
+        kva_transformer_pad = Vector2.ZERO
+        kva_transformer_rect = Rect2()
+        return
+    if kva_transformer_pad != Vector2.ZERO:
+        return
+    kva_transformer_pad = _find_dedicated_power_pad(TransformerArt.ITEM_ID)
+    if kva_transformer_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(TransformerArt.ground(kva_transformer_pad)):
+        if grid_nav.is_walkable(cell):
+            kva_transformer_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_kva_transformer_equipment() -> void:
+    kva_transformer_rect = Rect2()
+    if kva_transformer_pad == Vector2.ZERO or rep_pos.distance_to(kva_transformer_pad) > 560.0:
+        return
+    var foot := TransformerArt.ground(kva_transformer_pad)
+    var frame := TransformerArt.texture(kva_transformer_facing)
+    if frame == null:
+        return
+    kva_transformer_rect = TransformerArt.destination(kva_transformer_pad)
+    draw_ellipse_shadow(kva_transformer_pad, 53.0, 8.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, kva_transformer_rect, TransformerArt.ground(kva_transformer_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1364,6 +1447,7 @@ func _draw_world_props_pixel() -> void:
     _draw_substation_equipment()
     _draw_backup_equipment()
     _draw_fuel_tank_equipment()
+    _draw_kva_transformer_equipment()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
@@ -2130,9 +2214,22 @@ func _period_dispatch(days: float) -> Dictionary:
 
 func _scaled_financial_preview(days: float) -> Dictionary:
     var preview := super._scaled_financial_preview(days)
-    var fuel_draw := float(_period_dispatch(days)["fuel_draw_mwh"]) if infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0 else 0.0
+    var tank_active := infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0
+    var feeder_active := infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID) > 0
+    var dispatch := _period_dispatch(days) if tank_active or feeder_active else {}
+    var fuel_draw := float(dispatch.get("fuel_draw_mwh", 0.0))
+    # The dispatch model sums contracted and on-site supply. Subtract all
+    # plausible on-site contribution before assigning any loss saving to grid
+    # imports. Prepaid reserve energy is never eligible for a second credit.
+    var hours := maxf(days, 0.0) * 24.0
+    var grid_mw := maxf(0.0, float(player.get("mw", 0.0)) - infrastructure_inventory.nominal_energy_capacity_mw())
+    var verified_grid_mwh := clampf(float(dispatch.get("source_energy_mwh", 0.0)) - infrastructure_inventory.current_energy_output_mw() * hours - fuel_draw, 0.0, minf(grid_mw, FEEDER_LIMIT_MW) * hours)
+    var feeder_saving := verified_grid_mwh * 1000.0 * _effective_power_cost() * FEEDER_LOSS_SAVING if feeder_active else 0.0
     # A refill was already paid for; do not bill the reserve as ordinary power.
     var credit := minf(float(preview["power_cost"]), fuel_draw * 1000.0 * _effective_power_cost())
+    feeder_saving = minf(feeder_saving, float(preview["power_cost"]) - credit)
+    credit += feeder_saving
+    preview["feeder_saving"] = feeder_saving
     preview["power_cost"] = float(preview["power_cost"]) - credit
     preview["profit"] = float(preview["profit"]) + credit
     preview["fuel_draw_mwh"] = fuel_draw
