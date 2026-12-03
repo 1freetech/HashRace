@@ -79,6 +79,11 @@ v0.170 replaces obstructed representative locations with nearby reachable
 positions. Walk up and press **E** to open the same dialogue and contracts.
 Finance, Treasury, and Energy representatives now take approach steps on land.
 
+v0.172 adds the original four-view **LPG / Propane Generator** to the live
+campaign. Buy it from **NAV → Infrastructure → Energy Market → LPG 6 MW** for
+$640,000. It supplies 6 MW nameplate and 5.7 MW average, uses its own campus
+pad, and can be turned, stored, or redeployed.
+
 v0.171 adds the original four-view **Geothermal Power Block** to the playable
 2D campaign. Open **NAV → Infrastructure → Energy Market → More Sources →
 Geothermal 25 MW**. It costs $5.5M and provides 25 MW nameplate (23.25 MW average).

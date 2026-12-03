@@ -7,12 +7,14 @@ on:
       - 'VERSION'
       - '.github/workflows/desktop-release.yml'
       - 'Godot/**'
+      - 'tools/verify_release_image.py'
   pull_request:
     branches: [main]
     paths:
       - 'VERSION'
       - '.github/workflows/desktop-release.yml'
       - 'Godot/**'
+      - 'tools/verify_release_image.py'
   workflow_dispatch:
 
 permissions:
@@ -225,12 +227,11 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
           grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
           mkdir -p visual-proof/campus
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
           done
-          cp visual-proof/campus/hashrace-geothermal-up.png visual-proof/hashrace-screenshot.png
 
       - name: Render the purchased hall and moving NPC in the exported Linux game
         if: matrix.platform == 'linux-x64'
@@ -278,7 +279,6 @@ jobs:
         with:
           name: HashRace-${{ steps.version.outputs.value }}-screenshots
           path: |
-            visual-proof/hashrace-screenshot.png
             visual-proof/hashrace-2d-detail.png
             visual-proof/hashrace-mining-ops-widget.png
             visual-proof/hashrace-negotiation-scene.png
@@ -357,7 +357,12 @@ jobs:
           pattern: HashRace-*
           path: release
           merge-multiple: true
-      - name: Publish only when both validated packages are present
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PNG verification dependency
+        run: python -m pip install 'Pillow>=11.3,<13'
+      - name: Publish only when both validated packages and rendered image are present
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -370,7 +375,6 @@ jobs:
           test -s "release/$LINUX"
           unzip -t "release/$WINDOWS"
           tar -tzf "release/$LINUX" | grep -Fx 'HashRace.x86_64'
-          test -s release/hashrace-screenshot.png
           for index in 0 1 2 3 4 5; do
             test -s "release/npc/hashrace-npc-$index.png"
             mv "release/npc/hashrace-npc-$index.png" release/
@@ -380,7 +384,7 @@ jobs:
             mv "release/npc/hashrace-$name.png" release/
           done
           rmdir release/npc
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored; do
             test -s "release/campus/hashrace-$name.png"
             mv "release/campus/hashrace-$name.png" release/
           done
@@ -391,33 +395,36 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/hashrace-screenshot.png"
-          SCREENSHOT_MARKDOWN="![Hash Race $VERSION gameplay screenshot]($SCREENSHOT_URL)"
-          verify_screenshot() {
-            jq -e --arg image "$SCREENSHOT_MARKDOWN" '
-              (.isDraft | not) and
-              (.body | contains($image)) and
-              any(.assets[]; .name == "hashrace-screenshot.png" and .size > 0)
-            ' >/dev/null
+          SCREENSHOT="hashrace-lpg-up.png"
+          SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
+          RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
+          SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
+          SCREENSHOT_MARKDOWN="![$SCREENSHOT_ALT]($SCREENSHOT_URL)"
+          python tools/verify_release_image.py "release/$SCREENSHOT"
+          verify_public_image() {
+            for delay in 1 2 4 8 16 32; do
+              if python tools/verify_release_image.py "release/$SCREENSHOT" --request "$RELEASE_URL" "$SCREENSHOT_ALT" "$SCREENSHOT_URL"; then
+                return 0
+              fi
+              sleep "$delay"
+            done
+            return 1
           }
-          if gh release view "$VERSION" --json body,assets,isDraft > published-release.json; then
-            # Backfill the image using the already-published screenshot, never
-            # by replacing an existing version's packages or image.
-            jq -e '
-              (.isDraft | not) and
-              any(.assets[]; .name == "hashrace-screenshot.png" and .size > 0)
-            ' published-release.json >/dev/null
-            if ! verify_screenshot < published-release.json; then
-              jq -r '.body' published-release.json > RELEASE_NOTES.md
-              printf '\n### Gameplay screenshot\n\n%s\n' "$SCREENSHOT_MARKDOWN" >> RELEASE_NOTES.md
-              gh release edit "$VERSION" --notes-file RELEASE_NOTES.md
+          if gh release view "$VERSION" --json isDraft > existing-release.json; then
+            # Never replace uploads or rewrite notes for a published version.
+            jq -e '.isDraft | not' existing-release.json >/dev/null
+            git fetch origin "refs/tags/$VERSION"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$GITHUB_SHA" ]]; then
+              verify_public_image
+            else
+              echo "Release $VERSION already belongs to an earlier commit; left unchanged."
             fi
-            gh release view "$VERSION" --json body,assets,isDraft | verify_screenshot
-            echo "Release $VERSION displays its gameplay screenshot. Existing downloads were not replaced."
             exit 0
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.172 puts the original four-view LPG / Propane Generator on a dedicated campus pad. Open NAV → Infrastructure → Energy Market → LPG 6 MW. It costs \$640,000, supplies 6 MW nameplate (5.7 MW average), and can be turned, stored, or redeployed without buying it again. Oil and geothermal power keep independent pads.
 
           v0.171 adds the original four-view Geothermal Power Block to the live campus. Open NAV → Infrastructure → Energy Market → More Sources → Geothermal 25 MW. The unit costs \$5.5 million, adds 25 MW nameplate (23.25 MW average), and can be turned, stored, or redeployed without rebuying it. The geothermal plant, oil field, and mining hall keep separate space and gameplay effects.
 
@@ -439,5 +446,9 @@ jobs:
 
           The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled, six NPC captures and live campus equipment screenshots. Both builds passed the in-game power and facility purchase/storage checks. Linux additionally rendered four hall views and representative motion.
           NOTES
-          gh release create "$VERSION" release/* --target "$GITHUB_SHA" --title "Hash Race $VERSION" --notes-file RELEASE_NOTES.md --latest
-          gh release view "$VERSION" --json body,assets,isDraft | verify_screenshot
+          gh release create "$VERSION" release/* --target "$GITHUB_SHA" --title "Hash Race $VERSION" --notes-file RELEASE_NOTES.md --draft
+          mkdir upload-check
+          gh release download "$VERSION" --pattern "$SCREENSHOT" --dir upload-check
+          python tools/verify_release_image.py "release/$SCREENSHOT" --compare-local "upload-check/$SCREENSHOT"
+          gh release edit "$VERSION" --draft=false --latest
+          verify_public_image
