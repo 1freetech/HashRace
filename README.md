@@ -89,6 +89,8 @@ v0.171 adds the original four-view **Geothermal Power Block** to the playable
 Geothermal 25 MW**. It costs $5.5M and provides 25 MW nameplate (23.25 MW average).
 Turn it, store it, or redeploy it alongside the existing oil unit and mining hall.
 
+v0.180 gives the catering and event partnership representatives distinct four-direction sprites and greeting steps in the default 2D campaign. Approach either representative and press E for the original partnership dialogue. Partnership costs and effects are unchanged.
+
 v0.179 adds the original four-view Hydro Cooling Loop to the playable campus. Open NAV → Infrastructure → Facilities → Hydro Cooling Loop. It costs $280,000 and removes up to 1.2 MW of heat in the simulation while deployed, without generating power. Rotate, store or redeploy it on its own pad.
 
 v0.178 gives the Cascadia Utility District representative four-direction motion and idle poses from the existing 16-frame field-operator sprite sheet. Approach on foot to see the greeting step and press E for the original utility dialogue.

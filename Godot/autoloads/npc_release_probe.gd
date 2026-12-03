@@ -4,6 +4,7 @@ extends Node
 const ARG := "--npc-release-proof"
 const WORLD := "res://scenes/world.tscn"
 const Placement := preload("res://scripts/campus_npc_placement.gd")
+const Art := preload("res://scripts/campus_npc_art.gd")
 const Motion := preload("res://scripts/campus_npc_motion.gd")
 
 func _ready() -> void:
@@ -61,11 +62,11 @@ func _run() -> void:
         var role := int(world.call("_campus_role_for", entities[idx]))
         if role >= 0:
             by_role[role] = idx
-    if not _check(by_role.size() == 6, "six roles were not attached to existing representatives"):
+    if not _check(by_role.size() == Art.ROLE_COUNT, "all roles were not attached to existing representatives"):
         return
     var textures: Dictionary = world.get("campus_role_textures")
     var hashes := {}
-    for role in range(6):
+    for role in range(Art.ROLE_COUNT):
         var role_frames: Dictionary = textures.get(role, {})
         if not _check(role_frames.size() == 4, "role lacks directional sprite art: %d" % role):
             return
@@ -75,7 +76,7 @@ func _run() -> void:
                 return
         var idle_pixel_hash := (role_frames["down"] as Texture2D).get_image().get_data().hex_encode().sha256_text()
         hashes[idle_pixel_hash] = true
-    if not _check(hashes.size() == 6, "roles are not visibly distinct"):
+    if not _check(hashes.size() == Art.ROLE_COUNT, "roles are not visibly distinct"):
         return
 
     # Use the normal target interaction path; do not change any NPC's location.
@@ -95,7 +96,7 @@ func _run() -> void:
         var cam := world.get("camera") as Camera2D
         if not _check(cam != null, "no gameplay camera"):
             return
-        for role in range(6):
+        for role in range(Art.ROLE_COUNT):
             var npc: Dictionary = entities[by_role[role]]
             var pos: Vector2 = npc["pos"]
             world.set("rep_pos", pos + Vector2(80.0, 60.0))
@@ -121,7 +122,7 @@ func _run() -> void:
         return
     if not await _check_utility_operator(world, before):
         return
-    print("NPC RELEASE PROOF PASS: default campaign, movement, six distinct portraits, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
+    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits plus authored utility operator, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
 
 func _check_npc_access(world: Node2D, from: Vector2) -> bool:
@@ -129,7 +130,7 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
     var entities: Array = world.get("entities")
     var grid: Variant = world.get("grid_nav")
     var graphical := DisplayServer.get_name() != "headless"
-    var shots := {0:"shore-energy", 2:"shore-treasury", 4:"shore-finance"}
+    var shots := {0:"shore-energy", 2:"shore-treasury", 4:"shore-finance", 6:"catering-coordinator", 7:"event-coordinator"}
     var checked_roles := {}
     var panel := world.get("dialog_panel") as Control
     for i in range(entities.size()):
@@ -139,9 +140,10 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
         var anchor: Vector2 = entity.pos
         if not _check(Placement.on_land(world, anchor) and not grid.find_path(from, anchor).is_empty(), "unreachable representative: " + String(entity.name)):
             return false
-        if not moved.has(i):
+        var role := int(world.call("_campus_role_for", entity))
+        if not moved.has(i) and role not in [6, 7]:
             continue
-        if not _check(entity.npc_visual_seed_anchor == moved[i] and moved[i] != anchor, "moved representative lost its appearance seed"):
+        if moved.has(i) and not _check(entity.npc_visual_seed_anchor == moved[i] and moved[i] != anchor, "moved representative lost its appearance seed"):
             return false
         world.call("_activate_workspace", "world")
         world.set("selected_entity_idx", -1)
@@ -151,13 +153,14 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
             var at: Vector2 = anchor + delta
             if not grid.world_is_walkable(at) or grid.find_path(from, at).is_empty():
                 continue
+            if role in [6, 7] and not grid.world_is_walkable(anchor + Vector2(0, 43) + Motion.unit(Motion.face(delta, "down")) * Motion.REACH):
+                continue
             world.set("rep_pos", at)
             if world.call("_nearest_entity") == i and world.call("_entity_in_interact_range", i):
                 stand = at
                 break
         if not _check(stand != Vector2.INF, "no nearby E interaction for " + String(entity.name)):
             return false
-        var role := int(world.call("_campus_role_for", entity))
         if shots.has(role):
             var actors: Dictionary = world.get("campus_role_motion")
             var actor := Motion.new()
@@ -187,7 +190,7 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
         up.keycode = KEY_E
         up.pressed = false
         Input.parse_input_event(up)
-    return _check(checked_roles.size() == shots.size(), "the energy, treasury, and finance representatives were not all exercised")
+    return _check(checked_roles.size() == shots.size(), "not all selected representative interactions were exercised")
 
 func _check_utility_operator(world: Node2D, from: Vector2) -> bool:
     var list: Array = world.get("entities")

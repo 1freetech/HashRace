@@ -215,12 +215,12 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|NPC RELEASE PROOF FAIL" /tmp/hashrace-npc-linux.log; then exit 1; fi
           grep -q "NPC RELEASE PROOF PASS" /tmp/hashrace-npc-linux.log
           mkdir -p visual-proof/npc
-          for index in 0 1 2 3 4 5; do
+          for index in 0 1 2 3 4 5 6 7; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/npc-release-proof/role-$index.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/npc/hashrace-npc-$index.png"
           done
-          for name in shore-energy shore-treasury shore-finance utility-operator-approach; do
+          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/npc-release-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/npc/hashrace-$name.png"
@@ -385,11 +385,11 @@ jobs:
           test -s "release/$LINUX"
           unzip -t "release/$WINDOWS"
           tar -tzf "release/$LINUX" | grep -Fx 'HashRace.x86_64'
-          for index in 0 1 2 3 4 5; do
+          for index in 0 1 2 3 4 5 6 7; do
             test -s "release/npc/hashrace-npc-$index.png"
             mv "release/npc/hashrace-npc-$index.png" release/
           done
-          for name in shore-energy shore-treasury shore-finance utility-operator-approach; do
+          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator; do
             test -s "release/npc/hashrace-$name.png"
             mv "release/npc/hashrace-$name.png" release/
           done
@@ -405,7 +405,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-hydro-loop-left.png"
+          SCREENSHOT="hashrace-catering-coordinator.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -433,6 +433,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.180 gives the catering and event partnership representatives distinct four-direction sprites and greeting steps in the default 2D campaign. Approach either representative and press E for the original partnership dialogue. Partnership costs and effects are unchanged.
 
           v0.179 adds the original four-view Hydro Cooling Loop to the playable campus. Open NAV → Infrastructure → Facilities → Hydro Cooling Loop. It costs \$280,000 and removes up to 1.2 MW of heat in the simulation while deployed, without generating power. Rotate, store or redeploy it on its own pad.
 
