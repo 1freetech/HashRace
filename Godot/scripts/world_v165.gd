@@ -9,6 +9,7 @@ const V165_DIESEL_REVISION := 2
 const APPROVED_DIESEL_ART := preload("res://art/energy/diesel_generator.png")
 const APPROVED_HYDROGEN_ART := preload("res://art/energy/hydrogen_fuel_cell.png")
 const HYDROGEN_ASSET_ID := "hydrogen_fuel_cell"
+const APPROVED_POWER_CLEARANCE := Vector2(0, -64)
 const HYDROGEN_BACKUP_OFFSET := Vector2(-144, 0)
 var hydrogen_rect := Rect2()
 var hydrogen_foot := Rect2()
@@ -149,13 +150,13 @@ func _v114_primary_energy_id(center: Vector2) -> String:
 func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float, orientation: String = "up") -> void:
     if asset_id == V165_DIESEL_ASSET_ID:
         _v165_clear_legacy_energy_collision()
-        _v165_draw_diesel(pos, capacity_mw, orientation)
+        _v165_draw_diesel(pos + APPROVED_POWER_CLEARANCE, capacity_mw, orientation)
         if infrastructure_inventory != null and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
-            _draw_approved_hydrogen(pos + HYDROGEN_BACKUP_OFFSET, capacity_mw)
+            _draw_approved_hydrogen(pos + APPROVED_POWER_CLEARANCE + HYDROGEN_BACKUP_OFFSET, capacity_mw)
         return
     if asset_id == HYDROGEN_ASSET_ID:
         _v165_clear_legacy_energy_collision()
-        _draw_approved_hydrogen(pos, capacity_mw)
+        _draw_approved_hydrogen(pos + APPROVED_POWER_CLEARANCE, capacity_mw)
         return
 
     var legacy_foot := _v165_legacy_energy_footprint(asset_id, pos, capacity_mw)
