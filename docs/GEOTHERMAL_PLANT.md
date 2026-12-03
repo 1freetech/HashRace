@@ -11,7 +11,7 @@ The campaign shop uses the existing `geothermal_generator` resource: $5.5M,
 through the same infrastructure inventory used by the market. Storage removes
 the unit's output and only the grid cells it blocked; redeployment costs nothing.
 All four views share the plinth. Map placement rejects water, roads under the
-plinth, existing entity footprints, and overlapping oil or campus artwork. No
+plinth, existing entities, archive props, and overlapping oil or campus artwork. No
 clear pad means no purchase charge or simulated power.
 
 The exported-game campus probe navigates the actual shop buttons, verifies cash

@@ -354,6 +354,9 @@ func _find_dedicated_power_pad(geothermal: bool) -> Vector2:
         campus_exclusions.append(OilPumpjack.destination(pumpjack_pad).grow(10.0))
     if not geothermal and geothermal_pad != Vector2.ZERO:
         campus_exclusions.append(GeothermalPlant.destination(geothermal_pad).grow(10.0))
+    # Archive equipment is depth-sorted separately from ordinary entities.
+    # Reserve its visible pixels too, including small non-blocking equipment.
+    campus_exclusions.append_array(_archive_prop_visual_bounds())
     for offset in offsets:
         var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(origin + offset)) + Vector2(0.0, 8.0)
         var dest := (GeothermalPlant.destination(base) if geothermal else OilPumpjack.destination(base)).grow(8.0)
@@ -398,6 +401,22 @@ func _find_dedicated_power_pad(geothermal: bool) -> Vector2:
         if clear:
             return base
     return Vector2.ZERO
+
+func _archive_prop_visual_bounds() -> Array[Rect2]:
+    var bounds: Array[Rect2] = []
+    var archive_props := get_node_or_null("ArchiveSpriteProps")
+    if archive_props == null:
+        return bounds
+    for raw_sprite in archive_props.get("live_sprites"):
+        var sprite := raw_sprite as Sprite2D
+        if not is_instance_valid(sprite) or sprite.texture == null:
+            continue
+        var size := sprite.texture.get_size() * sprite.scale
+        var origin := to_local(sprite.global_position) + sprite.offset * sprite.scale
+        if sprite.centered:
+            origin -= size * 0.5
+        bounds.append(Rect2(origin.round(), size))
+    return bounds
 
 func _sync_pumpjack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(OilPumpjack.ITEM_ID) == 0:

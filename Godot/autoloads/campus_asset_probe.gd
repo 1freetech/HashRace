@@ -8,6 +8,8 @@ const OIL := "oil_field"
 const GEOTHERMAL := "geothermal_generator"
 const HallArt = preload("res://scripts/modular_mining_hall.gd")
 const GeothermalArt = preload("res://scripts/geothermal_plant.gd")
+const Placement = preload("res://scripts/campus_npc_placement.gd")
+const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
@@ -288,12 +290,18 @@ func _geothermal(world: Node2D, inventory: InfrastructureInventory, company: Dic
     var container_size: Vector2 = world.call("_v128_container_size", cap)
     if not _check(not geo_rect.intersects(PumpArt.destination(oil_pad)) and not geo_rect.intersects(HallArt.destination(hall_center, container_size)), "geothermal art overlaps the installed hall or oil plant"):
         return false
+    for raw_bounds in world.call("_archive_prop_visual_bounds"):
+        if not _check(not geo_rect.intersects(raw_bounds), "geothermal sprite overlaps an independently rendered archive prop"):
+            return false
     if not _check(not inventory.purchase_and_deploy(GEOTHERMAL, company) and is_equal_approx(float(company["cash"]), after_hall_cash - geo_price), "duplicate geothermal pad charged cash"):
         return false
     for cell in cells:
         if not _check(not nav.is_walkable(cell) and cell not in oil_cells, "geothermal cells are not solid and exclusively owned"):
             return false
-    world.set("rep_pos", anchor + Vector2(24, 68))
+    var view_position := _find_geothermal_view_position(world, anchor, nav, geo_rect)
+    if not _check(view_position != Vector2.INF, "no reachable clear ground beside the deployed geothermal unit"):
+        return false
+    world.set("rep_pos", view_position)
     world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(3, -30))
     world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.0)
     var frames := ["UP", "DOWN", "LEFT", "RIGHT"]
@@ -357,3 +365,28 @@ func _geothermal(world: Node2D, inventory: InfrastructureInventory, company: Dic
         if not _capture("geothermal-and-oil"):
             return false
     return true
+
+
+func _find_geothermal_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:
+    var no_cover: Array[Rect2] = [plant]
+    for bounds in world.call("_archive_prop_visual_bounds"):
+        no_cover.append(bounds)
+    var ground_origin: Vector2 = world.call("_energy_campus_origin")
+    no_cover.append(Rect2(ground_origin + Vector2(-384, -332), Vector2(316, 272)))
+    for data in world.get("entities"):
+        var entity: Dictionary = data
+        if WorldScale.is_building_kind(entity["kind"]):
+            no_cover.append(WorldScale.visual_rect(entity["kind"], entity["pos"]))
+    for offset in [Vector2(75, 42), Vector2(-75, 42), Vector2(56, 68), Vector2(-56, 68), Vector2(0, 78), Vector2(112, 15), Vector2(-112, 15), Vector2(88, -32), Vector2(-88, -32)]:
+        var point: Vector2 = anchor + offset
+        if not Placement.on_land(world, point) or nav.find_path(world.get("rep_pos"), point).is_empty():
+            continue
+        var figure := Rect2(point - Vector2(24, 28), Vector2(48, 72))
+        var clear := true
+        for bounds in no_cover:
+            if figure.intersects(bounds):
+                clear = false
+                break
+        if clear:
+            return point
+    return Vector2.INF
