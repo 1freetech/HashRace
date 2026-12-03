@@ -36,6 +36,9 @@ const V165_FIELD_OPERATOR_PARTNER_IDX := 0
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
 const CampusNpcMotion = preload("res://scripts/campus_npc_motion.gd")
+const CampusNpcPlacement = preload("res://scripts/campus_npc_placement.gd")
+var relocated_npc_anchors: Dictionary = {}
+var npc_visual_seed_anchor := Vector2.INF
 # Stable identities, not screen position or an array offset. The utility field
 # operator keeps its authored sheet; NPC appearance cannot change contract data.
 const CAMPUS_ROLES_BY_PARTNER := {
@@ -64,6 +67,7 @@ var v165_legacy_energy_asset_id := ""
 
 func _ready() -> void:
     super._ready()
+    call_deferred("_settle_blocked_npcs")
     for role in range(CampusNpcArt.ROLE_COUNT):
         var directions := {}
         var walk_directions := {}
@@ -89,6 +93,11 @@ func _ready() -> void:
     texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     set_meta("hashrace_v165_whole_map_camera_aware", true)
     set_meta("hashrace_v165_field_operator_sheet", V165_FIELD_OPERATOR_SHEET != null)
+
+func _settle_blocked_npcs() -> void:
+    # Inherited terrain and deferred campus collisions must be registered first.
+    relocated_npc_anchors = CampusNpcPlacement.settle(self)
+    queue_redraw()
 
 # The active World v0.065 inventory override is an overview, not the old
 # per-item purchase panel. Expose both systems through the real navigation UI.
@@ -450,7 +459,8 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
 func _v165_draw_npc_rep(pos: Vector2, accent: Color, scanner: String) -> void:
     # Compact pixel-art field rep: readable at gameplay zoom without competing
     # with the approved player sprite. Feet remain anchored to the entity pos.
-    var seed := absi(int(pos.x) * 17 + int(pos.y) * 31)
+    var seed_pos := npc_visual_seed_anchor if npc_visual_seed_anchor != Vector2.INF else pos
+    var seed := absi(int(seed_pos.x) * 17 + int(seed_pos.y) * 31)
     var skins: Array[Color] = [Color("6f432d"), Color("9b6547"), Color("c48a65"), Color("e2b18a")]
     var skin := skins[seed % skins.size()]
     var skin_shadow := skin.darkened(0.22)
@@ -521,7 +531,9 @@ func _draw_neon_character_name(pos: Vector2, character_name: String) -> void:
         return
     var width := 170.0
     var base := VisualStack.snap_to_pixel(pos + Vector2(-width * 0.5, -92.0))
-    var plate := Rect2(base + Vector2(18.0, -14.0), Vector2(width - 36.0, 20.0))
+    var text_width := ThemeDB.fallback_font.get_string_size(character_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+    var plate_width := clampf(ceilf(text_width) + 22.0, 66.0, width - 36.0)
+    var plate := Rect2(base + Vector2((width - plate_width) * 0.5, -14.0), Vector2(plate_width, 20.0))
     draw_rect(plate, Color("020609d8"), true)
     draw_line(Vector2(plate.position.x + 7.0, plate.end.y - 2.0), Vector2(plate.end.x - 7.0, plate.end.y - 2.0), accent, 1.0)
     draw_string(ThemeDB.fallback_font, base + Vector2(1.0, 1.0), character_name, HORIZONTAL_ALIGNMENT_CENTER, width, 12, Color("020609"))
@@ -994,7 +1006,9 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         draw_string(ThemeDB.fallback_font, pos + Vector2(-80.0, 50.0), String(entity.get("name", "Field Operator")), HORIZONTAL_ALIGNMENT_CENTER, 160.0, 11, WHITE)
         draw_string(ThemeDB.fallback_font, pos + Vector2(-90.0, 66.0), String(entity.get("subtitle", "INFRASTRUCTURE REP")), HORIZONTAL_ALIGNMENT_CENTER, 180.0, 9, accent)
         return
+    npc_visual_seed_anchor = entity.get("npc_visual_seed_anchor", Vector2.INF)
     super._draw_stationary_rep(entity)
+    npc_visual_seed_anchor = Vector2.INF
 
 func _v165_draw_field_operator(pos: Vector2, scanner: String) -> void:
     if V165_FIELD_OPERATOR_SHEET == null:
