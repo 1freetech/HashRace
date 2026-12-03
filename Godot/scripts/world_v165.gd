@@ -9,6 +9,11 @@ const V165_DIESEL_REVISION := 2
 const APPROVED_DIESEL_ART := preload("res://art/energy/diesel_generator.png")
 const APPROVED_HYDROGEN_ART := preload("res://art/energy/hydrogen_fuel_cell.png")
 const HYDROGEN_ASSET_ID := "hydrogen_fuel_cell"
+const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
+var pumpjack_facing := 0
+var pumpjack_pad := Vector2.ZERO
+var pumpjack_rect := Rect2()
+var pumpjack_owned_cells: Array[Vector2i] = []
 const APPROVED_POWER_CLEARANCE := Vector2(0, -64)
 const HYDROGEN_BACKUP_OFFSET := Vector2(-144, 0)
 var hydrogen_rect := Rect2()
@@ -97,8 +102,15 @@ func _open_campus_power_shop() -> void:
     _set_actions([
         {"label":"DIESEL GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(V165_DIESEL_ASSET_ID)},
         {"label":"HYDROGEN FUEL CELL", "call":Callable(self, "_open_campus_power_item").bind(HYDROGEN_ASSET_ID)},
+        {"label":"OIL FIELD + GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(OilPumpjack.ITEM_ID)},
         {"label":"BACK", "call":Callable(self, "_open_infrastructure_inventory")}
     ])
+
+func _buy_and_deploy_energy(item_id: String) -> void:
+    if item_id == OilPumpjack.ITEM_ID:
+        _open_campus_power_item(item_id)
+        return
+    super._buy_and_deploy_energy(item_id)
 
 func _open_campus_power_item(item_id: String, note: String = "") -> void:
     var prototype: Dictionary = infrastructure_inventory.item(item_id)
@@ -112,17 +124,37 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
     ]
     if not note.is_empty():
         dialog_text.text += "\n" + note
-    var actions: Array = [
-        {"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")}
-    ]
-    if stored > 0:
-        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
-    if deployed > 0:
-        actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
+    var actions: Array = []
+    if item_id == OilPumpjack.ITEM_ID:
+        dialog_text.text += "\nCampus pad limit: 1  |  Facing " + OilPumpjack.FACINGS[pumpjack_facing]
+        if deployed == 0:
+            if stored == 0:
+                actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")})
+            else:
+                actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
+        else:
+            actions.append({"label":"TURN " + OilPumpjack.FACINGS[(pumpjack_facing + 1) % 4], "call":Callable(self, "_turn_pumpjack")})
+            actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")})
+        if stored > 0:
+            actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
+        if deployed > 0:
+            actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
     actions.append({"label":"BACK", "call":Callable(self, "_open_campus_power_shop")})
     _set_actions(actions)
 
+func _turn_pumpjack() -> void:
+    pumpjack_facing = (pumpjack_facing + 1) % 4
+    queue_redraw()
+    _open_campus_power_item(OilPumpjack.ITEM_ID)
+
 func _campus_power_action(item_id: String, action: String) -> void:
+    if item_id == OilPumpjack.ITEM_ID and action in ["buy", "deploy"] and (
+        OilPumpjack.texture(0) == null or _find_pumpjack_pad() == Vector2.ZERO
+    ):
+        _open_campus_power_item(item_id, "No clear campus pad is available. No cash was charged.")
+        return
     var ok := false
     match action:
         "buy": ok = infrastructure_inventory.purchase_and_deploy(item_id, player, 1)
@@ -139,6 +171,7 @@ func _v165_on_deployment_changed() -> void:
     # A diesel/hydrogen slot change must release hydrogen before another source
     # acquires the old slot. Never clear anyone else's existing blocked cells.
     _clear_hydrogen_footprint()
+    _sync_pumpjack_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -162,6 +195,10 @@ func _v114_primary_energy_id(center: Vector2) -> String:
     return super._v114_primary_energy_id(center)
 
 func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float, orientation: String = "up") -> void:
+    # Oil uses its own pad so it never hides the main contracted power visual.
+    if asset_id == OilPumpjack.ITEM_ID and not player.is_empty():
+        var contract := String(ENERGIES[int(player.get("energy_idx", 0))]["name"])
+        asset_id = {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
     if asset_id == V165_DIESEL_ASSET_ID:
         _v165_clear_legacy_energy_collision()
         _v165_draw_diesel(pos + APPROVED_POWER_CLEARANCE, capacity_mw, orientation)
@@ -250,9 +287,96 @@ func _draw_grounded_approved_energy(texture: Texture2D, dest: Rect2, foot: Rect2
     else:
         draw_texture_rect(texture, dest, false)
 
+func _find_pumpjack_pad() -> Vector2:
+    if grid_nav == null:
+        return Vector2.ZERO
+    var origin := _energy_campus_origin()
+    var offsets: Array[Vector2] = OilPumpjack.PAD_OFFSETS.duplicate()
+    # Building positions and 48 px roads vary by starting company. Expand
+    # locally, rather than forcing a single coordinate or placing on a road.
+    for radius in [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]:
+        for shift in range(-radius, radius + 1, 48):
+            offsets.append_array([Vector2(shift, radius), Vector2(shift, -radius), Vector2(radius, shift), Vector2(-radius, shift)])
+    var campus_exclusions: Array[Rect2] = [
+        Rect2(origin + Vector2(-360, -325), Vector2(292, 265)),
+        Rect2(origin + Vector2(5, -326), Vector2(300, 235)),
+        Rect2(origin + Vector2(110, 107), Vector2(195, 171)),
+        Rect2(origin + Vector2(-300, 115), Vector2(190, 166)),
+    ]
+    for offset in offsets:
+        var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(origin + offset)) + Vector2(0.0, 8.0)
+        var dest := OilPumpjack.destination(base).grow(8.0)
+        if not Rect2(Vector2(42.0, 42.0), WORLD_SIZE - Vector2(84.0, 84.0)).encloses(dest):
+            continue
+        var clear := true
+        for existing in campus_exclusions:
+            if dest.intersects(existing):
+                clear = false
+                break
+        if not clear:
+            continue
+        var foot := OilPumpjack.ground(base)
+        for cell in _v165_cells_for_rect(dest):
+            var sample: Vector2 = grid_nav.cell_to_world(cell)
+            var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
+            if tile == TILE_WATER:
+                clear = false
+                break
+        if not clear:
+            continue
+        for cell in _v165_cells_for_rect(foot):
+            var sample: Vector2 = grid_nav.cell_to_world(cell)
+            var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
+            if not grid_nav.is_walkable(cell) or tile in [TILE_WATER, TILE_ROAD]:
+                clear = false
+                break
+        if not clear:
+            continue
+        for raw_entity in entities:
+            var entity: Dictionary = raw_entity
+            var kind := String(entity.get("kind", ""))
+            var at := Vector2(entity.get("pos", Vector2.ZERO))
+            var half := Vector2(70.0, 65.0)
+            if WorldScale.is_building_kind(kind):
+                half = WorldScale.size_for_kind(kind) * 0.5 + Vector2(24.0, 26.0)
+            if dest.intersects(Rect2(at - half, half * 2.0)):
+                clear = false
+                break
+        if clear:
+            return base
+    return Vector2.ZERO
+
+func _sync_pumpjack_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(OilPumpjack.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in pumpjack_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        pumpjack_owned_cells.clear()
+        pumpjack_pad = Vector2.ZERO
+        pumpjack_rect = Rect2()
+        return
+    if pumpjack_pad == Vector2.ZERO and OilPumpjack.texture(pumpjack_facing) != null:
+        pumpjack_pad = _find_pumpjack_pad()
+        if pumpjack_pad == Vector2.ZERO:
+            return
+        for cell in _v165_cells_for_rect(OilPumpjack.ground(pumpjack_pad)):
+            if grid_nav.is_walkable(cell):
+                pumpjack_owned_cells.append(cell)
+                grid_nav.set_blocked(cell, true)
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     super._draw_world_props_pixel()
+    pumpjack_rect = Rect2()
+    if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
+        return
+    var frame := OilPumpjack.texture(pumpjack_facing)
+    if frame == null:
+        return
+    pumpjack_rect = OilPumpjack.destination(pumpjack_pad)
+    var foot := OilPumpjack.ground(pumpjack_pad)
+    draw_ellipse_shadow(pumpjack_pad, 54.0, 8.0)
+    _draw_grounded_approved_energy(frame, pumpjack_rect, foot)
 
 func _draw_rep() -> void:
     super._draw_rep()

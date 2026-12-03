@@ -12,6 +12,7 @@ signal item_purchased(item_id: String, quantity: int)
 
 const ItemLibrary = preload("res://data/item_library.gd")
 const ModularMiningHall = preload("res://scripts/modular_mining_hall.gd")
+const PumpjackAsset = preload("res://scripts/oil_pumpjack.gd")
 const EXPECTED_CATALOG_SIZE: int = 40
 
 var owned: Dictionary = {}
@@ -104,7 +105,7 @@ func deploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
     var resource = item_resource(item_id)
     if resource == null or count <= 0 or stored_quantity(item_id) < count:
         return false
-    if item_id == ModularMiningHall.ITEM_ID and deployed_quantity(item_id) + count > 1:
+    if item_id in [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID] and deployed_quantity(item_id) + count > 1:
         return false
     deployed[item_id] = deployed_quantity(item_id) + count
     _apply_resource_effect(resource, company, count)
@@ -133,7 +134,7 @@ func purchase_and_deploy(item_id: String, company: Dictionary, count: int = 1) -
     var resource = item_resource(item_id)
     if resource == null:
         return false
-    if item_id == ModularMiningHall.ITEM_ID and deployed_quantity(item_id) + count > 1:
+    if item_id in [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID] and deployed_quantity(item_id) + count > 1:
         return false
     if not purchase(item_id, company, count):
         return false

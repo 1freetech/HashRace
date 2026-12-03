@@ -4,6 +4,8 @@ extends Node
 const ARG := "--campus-asset-proof"
 const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
+const OIL := "oil_field"
+const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
     if OS.get_cmdline_user_args().has(ARG):
@@ -36,7 +38,8 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
         return false
     shop.pressed.emit()
     await _frames(2)
-    var listing := _button(row, "DIESEL GENERATOR" if item == DIESEL else "HYDROGEN FUEL CELL")
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR"}
+    var listing := _button(row, names.get(item, ""))
     if not _check(listing != null, "source is not purchasable in the normal shop: " + item):
         return false
     listing.pressed.emit()
@@ -141,5 +144,79 @@ func _run() -> void:
         return
     if graphical and not _check((world.get("hydrogen_owned_cells") as Array).is_empty() and (world.get("v165_diesel_owned_blocked_cells") as Array).is_empty(), "stored equipment left invisible collision"):
         return
-    print("CAMPUS ASSET PROOF PASS: menu, two real purchases, recorded cash and MW, storage; display=", DisplayServer.get_name())
+    if not await _pumpjack(world, inventory, company, initial_mw, graphical):
+        return
+    print("CAMPUS ASSET PROOF PASS: power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
+
+func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
+    var price := float(inventory.item(OIL)["price"])
+    var cash := float(company["cash"])
+    var output := float(inventory.item_resource(OIL).power_output_mw)
+    company["cash"] = price - 1.0
+    world.call("_activate_workspace", "infrastructure")
+    var row := world.get("action_row") as HBoxContainer
+    for label in ["ENERGY MARKET", "MORE SOURCES", "OIL 25 MW", "BUY + DEPLOY"]:
+        await _frames(2)
+        var button := _button(row, label)
+        if not _check(button != null, "Oil Field missing from normal market route at " + label):
+            return false
+        button.pressed.emit()
+    await _frames(2)
+    if not _check(inventory.quantity(OIL) == 0 and float(company["cash"]) == price - 1.0, "an unaffordable pumpjack must not be bought or charge cash"):
+        return false
+    company["cash"] = cash
+    if not await _use_inventory(world, inventory, OIL, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("pumpjack_pad")
+    var footprint: Array = (world.get("pumpjack_owned_cells") as Array).duplicate()
+    if not _check(inventory.deployed_quantity(OIL) == 1 and anchor != Vector2.ZERO and not footprint.is_empty() and is_equal_approx(float(company["mw"]), baseline_mw + output) and is_equal_approx(float(company["cash"]), cash - price), "oil deployment did not buy one functional unit on a clear pad"):
+        return false
+    if not _check(not inventory.purchase_and_deploy(OIL, company) and is_equal_approx(float(company["cash"]), cash - price), "duplicate pad purchase charged cash"):
+        return false
+    var panel := world.get("dialog_panel") as Control
+    var nav: Variant = world.get("grid_nav")
+    var hq: Vector2 = world.call("_player_hq_center")
+    var unrelated_cell: Vector2i = nav.world_to_cell(hq)
+    var original_walkability: bool = nav.is_walkable(unrelated_cell)
+    world.set("rep_pos", anchor + Vector2(12, 86))
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(4, -12))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.0)
+    var regions := {}
+    var frames := ["UP", "DOWN", "LEFT", "RIGHT"]
+    for i in range(frames.size()):
+        if i > 0 and not await _use_inventory(world, inventory, OIL, "TURN " + frames[i]):
+            return false
+        var art := PumpArt.texture(i)
+        if not _check(int(world.get("pumpjack_facing")) == i and art != null and world.get("pumpjack_pad") == anchor and (world.get("pumpjack_owned_cells") as Array) == footprint, "rotation must keep position and footprint"):
+            return false
+        regions[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get("pumpjack_rect") == PumpArt.destination(anchor), "purchased pumpjack did not draw"):
+                return false
+            if not _capture("pumpjack-" + frames[i].to_lower()):
+                return false
+    if not _check(regions.size() == 4, "art must supply four distinct regions"):
+        return false
+    for cell in footprint:
+        if not _check(not nav.is_walkable(cell), "pumpjack plinth does not block walking"):
+            return false
+    if not await _use_inventory(world, inventory, OIL, "STORE 1"):
+        return false
+    if not _check(is_equal_approx(float(company["mw"]), baseline_mw) and inventory.stored_quantity(OIL) == 1 and world.get("pumpjack_pad") == Vector2.ZERO and nav.is_walkable(unrelated_cell) == original_walkability, "storage did not remove only the pumpjack and its capacity"):
+        return false
+    for cell in footprint:
+        if not _check(nav.is_walkable(cell), "storage failed to release its own collision"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _check(world.get("pumpjack_rect") == Rect2(), "stored pumpjack visible") or not _capture("pumpjack-stored"):
+            return false
+    if not await _use_inventory(world, inventory, OIL, "DEPLOY STORED"):
+        return false
+    return _check(inventory.deployed_quantity(OIL) == 1 and is_equal_approx(float(company["mw"]), baseline_mw + output) and is_equal_approx(float(company["cash"]), cash - price), "redeploy must restore power without rebuying the equipment")
