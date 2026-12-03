@@ -16,3 +16,15 @@ This ledger prevents the three approved infrastructure integrations from being r
 - Capacity footprint contract remains 2x2 / 4x4 / 6x6 / 8x8.
 - CI run: https://github.com/1freetech/HashRace/actions/runs/35847296962
 - Runtime proof artifact: `hashrace-v161-live-solar-proof` / `visual-proof/v161-solar-overview.png`.
+
+
+## v0.167 verification target
+
+The original approved three-file archive has been recovered. Solar remains
+unchanged. The 128×127 diesel and 128×128 hydrogen PNGs matched the table's
+approved SHA-256 values before import. The live renderer now draws both exact
+sprites with footprint ownership and player depth sorting; if both are deployed,
+they occupy different positions on the same campus. NAV → Infrastructure →
+Diesel / Hydrogen links the real in-game purchase, stored redeploy and removal
+actions. Use the exported campus proof and published release assets, not this
+ledger or a commit alone, as delivery evidence.

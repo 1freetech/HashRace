@@ -210,6 +210,22 @@ jobs:
             cp "$screenshot" "visual-proof/npc/hashrace-npc-$index.png"
           done
 
+      - name: Buy and store approved campus power systems in the exported Linux game
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/hashrace-campus-data"
+          timeout 120s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --campus-asset-proof 2>&1 | tee /tmp/hashrace-campus-linux.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
+          grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
+          mkdir -p visual-proof/campus
+          for name in diesel-hydrogen-deployed hydrogen-primary; do
+            screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
+            test -s "$screenshot"
+            cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
+          done
+
       - name: Package Windows build
         if: matrix.platform == 'windows-x64'
         shell: bash
@@ -247,6 +263,7 @@ jobs:
             visual-proof/hashrace-energy-site.png
             visual-proof/hashrace-semiconductor-fab.png
             visual-proof/npc/*.png
+            visual-proof/campus/*.png
           if-no-files-found: warn
 
   windows-gameplay:
@@ -280,6 +297,16 @@ jobs:
           Get-Content $log
           if ($p.ExitCode -ne 0 -or (Select-String -Path $log -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|NPC RELEASE PROOF FAIL') -or -not (Select-String -Path $log -Pattern 'NPC RELEASE PROOF PASS')) {
             throw "Windows gameplay proof failed"
+          }
+          $campusLog = Join-Path $env:RUNNER_TEMP 'hashrace-campus-windows.log'
+          $campus = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$campusLog`" -- --campus-asset-proof" -PassThru
+          if (-not $campus.WaitForExit(120000)) {
+            Stop-Process -Id $campus.Id -Force
+            throw "Windows infrastructure playthrough timed out"
+          }
+          Get-Content $campusLog
+          if ($campus.ExitCode -ne 0 -or (Select-String -Path $campusLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $campusLog -Pattern 'CAMPUS ASSET PROOF PASS')) {
+            throw "Windows infrastructure proof failed"
           }
 
   release:
@@ -316,18 +343,25 @@ jobs:
             mv "release/npc/hashrace-npc-$index.png" release/
           done
           rmdir release/npc
+          for name in diesel-hydrogen-deployed hydrogen-primary; do
+            test -s "release/campus/hashrace-$name.png"
+            mv "release/campus/hashrace-$name.png" release/
+          done
+          rmdir release/campus
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release $VERSION is already published. Existing download bytes will not be replaced."
             exit 0
           fi
           cat > RELEASE_NOTES.md <<NOTES
-          Hash Race $VERSION ships six role-specific NPC portraits in the live 2D campaign. The NPCs face an approaching player, and the existing partner interactions and contracts are preserved.
+          Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.167 adds the approved diesel and hydrogen sprites to the real campus. Open NAV, then Infrastructure, then Diesel / Hydrogen to buy, deploy or store them. Deployments change site power and occupy the map; storage returns the footprint. Both systems can be seen together.
 
           - [Windows x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$WINDOWS)
           - [Linux x64](https://github.com/${{ github.repository }}/releases/download/$VERSION/$LINUX)
           - [SHA-256 checksums](https://github.com/${{ github.repository }}/releases/download/$VERSION/SHA256SUMS.txt)
 
-          The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled and six NPC captures.
+          The Windows package passed a native Windows gameplay probe. The Linux package passed the same launch, movement, and interaction checks with rendering enabled, six NPC captures and live campus equipment screenshots. Both builds passed the in-game equipment purchasing and storage checks.
           NOTES
           gh release create "$VERSION" release/* --target "$GITHUB_SHA" --title "Hash Race $VERSION" --notes-file RELEASE_NOTES.md --latest
