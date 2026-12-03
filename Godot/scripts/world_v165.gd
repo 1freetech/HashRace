@@ -16,6 +16,7 @@ const MethaneGeneratorArt = preload("res://scripts/methane_generator_art.gd")
 const CoalPlantArt = preload("res://scripts/coal_plant_art.gd")
 const DryCoolerArt = preload("res://scripts/dry_cooler_art.gd")
 const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
+const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
@@ -24,11 +25,17 @@ const DEDICATED_POWER_ART := {
     CoalPlantArt.ITEM_ID: CoalPlantArt,
     DryCoolerArt.ITEM_ID: DryCoolerArt,
     AiRackArt.ITEM_ID: AiRackArt,
+    HydroLoopArt.ITEM_ID: HydroLoopArt,
 }
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
 var ai_rack_rect := Rect2()
 var ai_rack_owned_cells: Array[Vector2i] = []
+
+var hydro_loop_facing := 2
+var hydro_loop_pad := Vector2.ZERO
+var hydro_loop_rect := Rect2()
+var hydro_loop_owned_cells: Array[Vector2i] = []
 
 var cooler_facing := 2
 var cooler_pad := Vector2.ZERO
@@ -410,6 +417,7 @@ func _open_facilities_market() -> void:
     super._open_facilities_market()
     _append_dialog_action("C-01 DRY COOLER", Callable(self, "_open_dry_cooler"), 186.0)
     _append_dialog_action("AI OPERATIONS RACK", Callable(self, "_open_ai_rack"), 180.0)
+    _append_dialog_action("HYDRO COOLING LOOP", Callable(self, "_open_hydro_loop"), 190.0)
 
 func _open_dry_cooler(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(DryCoolerArt.ITEM_ID)
@@ -447,6 +455,43 @@ func _manage_dry_cooler(action: String) -> void:
     _refresh_energy_status()
     queue_redraw()
     _open_dry_cooler("Updated the cooling system." if ok else "Need enough cash and a clear equipment pad. No charge.")
+
+func _open_hydro_loop(note: String = "") -> void:
+    var item = infrastructure_inventory.item_resource(HydroLoopArt.ITEM_ID)
+    var deployed := infrastructure_inventory.deployed_quantity(HydroLoopArt.ITEM_ID)
+    var stored := infrastructure_inventory.stored_quantity(HydroLoopArt.ITEM_ID)
+    dialog_title.text = "HYDRO COOLING LOOP // HEAT REJECTION"
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+        int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
+        _facility_temperature_c(), HydroLoopArt.FACINGS[hydro_loop_facing]
+    ]
+    dialog_text.text += "The loop reduces excess heat while deployed. It does not generate electricity or replace the miner cooling upgrade.\n" + note
+    var actions: Array = []
+    if deployed > 0:
+        actions.append({"label":"TURN " + HydroLoopArt.FACINGS[(hydro_loop_facing + 1) % 4], "call":Callable(self, "_turn_hydro_loop")})
+        actions.append({"label":"STORE 1", "call":Callable(self, "_manage_hydro_loop").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_hydro_loop").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_hydro_loop").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_facilities_market")})
+    _set_actions(actions)
+
+func _turn_hydro_loop() -> void:
+    hydro_loop_facing = (hydro_loop_facing + 1) % 4
+    queue_redraw()
+    _open_hydro_loop()
+
+func _manage_hydro_loop(action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(HydroLoopArt.ITEM_ID, player)
+        "deploy": ok = infrastructure_inventory.deploy(HydroLoopArt.ITEM_ID, player)
+        "store": ok = infrastructure_inventory.undeploy(HydroLoopArt.ITEM_ID, player)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_hydro_loop("Updated the hydro cooling loop." if ok else "Need enough cash and a clear equipment pad. No charge.")
 
 func _open_ai_rack(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(AiRackArt.ITEM_ID)
@@ -618,6 +663,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_coal_pad()
     _sync_cooler_pad()
     _sync_ai_rack_pad()
+    _sync_hydro_loop_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -759,7 +805,10 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     var offsets: Array[Vector2] = art.PAD_OFFSETS.duplicate()
     # Building positions and 48 px roads vary by starting company. Expand
     # locally, rather than forcing a single coordinate or placing on a road.
-    for radius in [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]:
+    var service_radii := [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]
+    if item_id == HydroLoopArt.ITEM_ID:
+        service_radii.append_array([672, 720, 768, 816, 864])
+    for radius in service_radii:
         for shift in range(-radius, radius + 1, 48):
             offsets.append_array([Vector2(shift, radius), Vector2(shift, -radius), Vector2(radius, shift), Vector2(-radius, shift)])
     var campus_exclusions: Array[Rect2] = [
@@ -782,6 +831,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(DryCoolerArt.destination(cooler_pad).grow(10.0))
     if item_id != AiRackArt.ITEM_ID and ai_rack_pad != Vector2.ZERO:
         campus_exclusions.append(AiRackArt.destination(ai_rack_pad).grow(10.0))
+    if item_id != HydroLoopArt.ITEM_ID and hydro_loop_pad != Vector2.ZERO:
+        campus_exclusions.append(HydroLoopArt.destination(hydro_loop_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -826,9 +877,27 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear:
+        if clear and (item_id != HydroLoopArt.ITEM_ID or _hydro_loop_approach(base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
+
+func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
+    var bounds: Array[Rect2] = existing.duplicate()
+    bounds.append(HydroLoopArt.destination(base))
+    for nearby in entities:
+        if WorldScale.is_building_kind(nearby["kind"]):
+            bounds.append(WorldScale.visual_rect(nearby["kind"], nearby["pos"]))
+    for offset in [Vector2(105, 60), Vector2(-105, 60), Vector2(56, 105), Vector2(-56, 105), Vector2(0, 115), Vector2(135, 10), Vector2(-135, 10), Vector2(115, -45), Vector2(-115, -45), Vector2(155, 55), Vector2(-155, 55), Vector2(95, 125), Vector2(-95, 125), Vector2(142, -78), Vector2(-142, -78)]:
+        var at: Vector2 = base + offset
+        var figure := Rect2(at - Vector2(24, 28), Vector2(48, 72))
+        var clear := true
+        for b in bounds:
+            if figure.intersects(b):
+                clear = false
+                break
+        if clear and CampusNpcPlacement.on_land(self, at) and not grid_nav.find_path(rep_pos, at).is_empty():
+            return at
+    return Vector2.INF
 
 func _archive_prop_visual_bounds() -> Array[Rect2]:
     var bounds: Array[Rect2] = []
@@ -1017,6 +1086,39 @@ func _draw_cooler_plant() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, cooler_rect, DryCoolerArt.ground(cooler_pad))
 
+func _sync_hydro_loop_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(HydroLoopArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in hydro_loop_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        hydro_loop_owned_cells.clear()
+        hydro_loop_pad = Vector2.ZERO
+        hydro_loop_rect = Rect2()
+        return
+    if hydro_loop_pad != Vector2.ZERO:
+        return
+    hydro_loop_pad = _find_dedicated_power_pad(HydroLoopArt.ITEM_ID)
+    if hydro_loop_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(HydroLoopArt.ground(hydro_loop_pad)):
+        if grid_nav.is_walkable(cell):
+            hydro_loop_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_hydro_loop_plant() -> void:
+    hydro_loop_rect = Rect2()
+    if hydro_loop_pad == Vector2.ZERO or rep_pos.distance_to(hydro_loop_pad) > 560.0:
+        return
+    var foot := HydroLoopArt.ground(hydro_loop_pad)
+    var frame := HydroLoopArt.texture(hydro_loop_facing)
+    if frame == null:
+        return
+    hydro_loop_rect = HydroLoopArt.destination(hydro_loop_pad)
+    draw_ellipse_shadow(hydro_loop_pad, 74.0, 9.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, hydro_loop_rect, HydroLoopArt.ground(hydro_loop_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1065,6 +1167,7 @@ func _draw_world_props_pixel() -> void:
     _draw_coal_plant()
     _draw_cooler_plant()
     _draw_ai_rack_plant()
+    _draw_hydro_loop_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return

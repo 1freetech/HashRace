@@ -236,7 +236,7 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
           grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
           mkdir -p visual-proof/campus
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
@@ -394,7 +394,7 @@ jobs:
             mv "release/npc/hashrace-$name.png" release/
           done
           rmdir release/npc
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored; do
             test -s "release/campus/hashrace-$name.png"
             mv "release/campus/hashrace-$name.png" release/
           done
@@ -405,7 +405,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-utility-operator-approach.png"
+          SCREENSHOT="hashrace-hydro-loop-left.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -433,6 +433,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.179 adds the original four-view Hydro Cooling Loop to the playable campus. Open NAV → Infrastructure → Facilities → Hydro Cooling Loop. It costs \$280,000 and removes up to 1.2 MW of heat in the simulation while deployed, without generating power. Rotate, store or redeploy it on its own pad.
 
           v0.178 gives the Cascadia Utility District representative four-direction motion and idle poses from the existing 16-frame field-operator sprite sheet. Approach on foot to see the greeting step and press E for the original utility dialogue.
 
