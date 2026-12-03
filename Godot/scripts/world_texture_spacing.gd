@@ -217,13 +217,25 @@ func _draw_building_name(entity: Dictionary, idx: int, accent: Color, y_offset: 
     var pos: Vector2 = entity["pos"]
     if not _show_building_name(pos, idx):
         return
-    var base := Vector2(pos.x - width * 0.5, pos.y + y_offset)
-    var plate := Rect2(base + Vector2(8.0, -14.0), Vector2(width - 16.0, 20.0))
-    draw_rect(plate, BUILDING_LABEL_BG, true)
-    var underline := accent.lightened(0.18) if idx == selected_entity_idx else accent.darkened(0.24)
-    draw_line(Vector2(plate.position.x + 8.0, plate.end.y - 2.0), Vector2(plate.end.x - 8.0, plate.end.y - 2.0), underline, 1.0)
-    draw_string(ThemeDB.fallback_font, base + Vector2(1.0, 1.0), String(entity["name"]), HORIZONTAL_ALIGNMENT_CENTER, width, 11, Color("020609"))
-    draw_string(ThemeDB.fallback_font, base, String(entity["name"]), HORIZONTAL_ALIGNMENT_CENTER, width, 11, accent.lightened(0.18))
+    var underline := accent.lightened(0.18) if idx == selected_entity_idx else accent
+    _draw_world_nameplate(Vector2(pos.x, pos.y + y_offset), String(entity["name"]), underline, 12, minf(width, 260.0))
+
+# Compact world nameplate sized to its text: a rounded dark pill with an accent
+# rule and a drop-shadowed label. Shared by facilities and representatives.
+func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_size: int = 12, max_width: float = 240.0) -> void:
+    var font := ThemeDB.fallback_font
+    var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+    var w := minf(ceilf(text_size.x) + 18.0, max_width)
+    var h := float(font_size) + 9.0
+    var plate := Rect2((anchor - Vector2(w * 0.5, h - 4.0)).round(), Vector2(w, h))
+    var bg := Color(0.06, 0.09, 0.12, 0.86)
+    draw_rect(Rect2(plate.position + Vector2(1.0, 0.0), plate.size - Vector2(2.0, 0.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(0.0, 1.0), plate.size - Vector2(0.0, 2.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(2.0, plate.size.y + 1.0), Vector2(plate.size.x - 2.0, 2.0)), Color(0.0, 0.0, 0.0, 0.25), true)
+    draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), accent, true)
+    var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
+    draw_string(font, baseline + Vector2(1.0, 1.0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color(0.0, 0.0, 0.0, 0.8))
+    draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color("f2f7f4"))
 
 func _draw_facility_surface_detail(pos: Vector2, size_value: Vector2, accent: Color, seed: int) -> void:
     var left: float = pos.x - size_value.x * 0.5

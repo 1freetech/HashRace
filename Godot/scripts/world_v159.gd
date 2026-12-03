@@ -64,31 +64,61 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
         Vector2(round(width), round(height))
     )
 
-    # Ground the authored sprite with a compact service slab and soft foot shadow.
-    # Do not reuse the inherited oversized polygon shadow/foundation: that visual
-    # belonged to the old procedural rectangles and made the sprites look pasted
-    # onto giant blocks.
-    draw_ellipse_shadow(VisualStack.snap_to_pixel(Vector2(pos.x, ground_y + 2.0)), dest.size.x * 0.43, 7.0)
-    var pad_width := dest.size.x * 0.88
-    var pad := Rect2(
-        VisualStack.snap_to_pixel(Vector2(pos.x - pad_width * 0.5, ground_y - 9.0)),
-        Vector2(round(pad_width), 16.0)
+    # Ground the authored sprite: a cast shadow to the lower right (light comes
+    # from the upper left, matching the sheet), a concrete apron and a short
+    # walkway from the entrance. No translucent proof slab or marker bar.
+    var unit := dest.size / Vector2(FacilityBuildingSheet.FRAME_SIZE)
+    var span := FacilityBuildingSheet.content_span(frame)
+    var x0 := dest.position.x + span.x * unit.x
+    var x1 := dest.position.x + span.y * unit.x
+    var roof_y := dest.position.y + dest.size.y * 0.36
+    var shadow := PackedVector2Array([
+        Vector2(x1 - unit.x * 2.0, roof_y),
+        Vector2(x1 + unit.x * 12.0, roof_y + unit.y * 10.0),
+        Vector2(x1 + unit.x * 12.0, ground_y + unit.y * 4.0),
+        Vector2(x0 + unit.x * 10.0, ground_y + unit.y * 4.0),
+        Vector2(x0 + unit.x * 4.0, ground_y - 2.0),
+        Vector2(x1 - unit.x * 2.0, ground_y - 2.0),
+    ])
+    draw_colored_polygon(shadow, Color(0.05, 0.10, 0.06, 0.24))
+    var apron := Rect2(
+        VisualStack.snap_to_pixel(Vector2(x0 - unit.x * 3.0, ground_y - unit.y * 4.0)),
+        Vector2(roundf(x1 - x0 + unit.x * 6.0), roundf(unit.y * 7.0 + 4.0))
     )
-    draw_rect(pad, Color("465047b0"), true)
-    draw_rect(Rect2(pad.position, Vector2(pad.size.x, 2.0)), Color("7a877b72"), true)
-    for i in range(6):
-        var px := pad.position.x + 8.0 + float(i) * maxf(10.0, (pad.size.x - 16.0) / 6.0)
-        draw_rect(Rect2(Vector2(px, pad.end.y - 4.0), Vector2(3.0, 2.0)), Color("27342c88"), true)
+    draw_rect(apron, Color("8d918a"), true)
+    draw_rect(Rect2(apron.position, Vector2(apron.size.x, 2.0)), Color("b4b8ae"), true)
+    draw_rect(Rect2(Vector2(apron.position.x, apron.end.y - 2.0), Vector2(apron.size.x, 2.0)), Color("62675f"), true)
+    var walk_w := roundf(unit.x * 24.0)
+    var door_x := dest.position.x + float(FacilityBuildingSheet.DOOR_X[frame]) * unit.x
+    var walk := Rect2(VisualStack.snap_to_pixel(Vector2(door_x - walk_w * 0.5, apron.end.y)), Vector2(walk_w, roundf(unit.y * 9.0)))
+    draw_rect(walk, Color("9a9d94"), true)
+    draw_rect(Rect2(walk.position, Vector2(2.0, walk.size.y)), Color("b4b8ae"), true)
+    draw_rect(Rect2(Vector2(walk.end.x - 2.0, walk.position.y), Vector2(2.0, walk.size.y)), Color("6d7169"), true)
 
     draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
 
-    # Keep company identity without tinting or stretching the authored sprite.
-    var marker_w := clampf(dest.size.x * 0.22, 34.0, 62.0)
-    var marker := Rect2(Vector2(pos.x - marker_w * 0.5, ground_y - 7.0), Vector2(marker_w, 5.0))
-    draw_rect(marker, accent.darkened(0.20), true)
-    draw_rect(Rect2(marker.position, Vector2(marker.size.x, 2.0)), accent.lightened(0.18), true)
+    # Company identity lives on the building itself: rival HQs repaint their
+    # facade band and stack bands; the player HQ keeps its authored accent.
+    if frame == FacilityBuildingSheet.FRAME_RIVAL_HQ:
+        var band := accent.darkened(0.05)
+        _v159_paint_frame_rect(dest, unit, Rect2(17.0, 76.0, 126.0, 3.0), band)
+        _v159_paint_frame_rect(dest, unit, Rect2(25.0, 14.0, 6.0, 3.0), band)
+        _v159_paint_frame_rect(dest, unit, Rect2(129.0, 14.0, 6.0, 3.0), band)
+        _v159_paint_frame_rect(dest, unit, Rect2(25.0, 22.0, 6.0, 2.0), band.darkened(0.3))
+        _v159_paint_frame_rect(dest, unit, Rect2(129.0, 22.0, 6.0, 2.0), band.darkened(0.3))
+    elif frame != FacilityBuildingSheet.FRAME_COMMAND_CENTER:
+        # Small company pennant on the apron keeps partner identity readable.
+        var pole := VisualStack.snap_to_pixel(Vector2(x1 + unit.x * 4.0, ground_y - 2.0))
+        draw_rect(Rect2(pole + Vector2(0.0, -26.0), Vector2(2.0, 26.0)), Color("2a3036"), true)
+        draw_rect(Rect2(pole + Vector2(2.0, -26.0), Vector2(12.0, 8.0)), accent, true)
+        draw_rect(Rect2(pole + Vector2(2.0, -26.0), Vector2(12.0, 2.0)), accent.lightened(0.3), true)
 
-    _draw_building_name(entity, idx, accent, dest.size.y * 0.60 + 24.0, maxf(dest.size.x + 28.0, footprint.x + 28.0))
+    # Name plates sit just above the roofline so the player and street
+    # representatives never stand on top of them.
+    _draw_building_name(entity, idx, accent, dest.position.y - 4.0 - pos.y, maxf(dest.size.x + 28.0, footprint.x + 28.0))
+
+func _v159_paint_frame_rect(dest: Rect2, unit: Vector2, frame_rect: Rect2, color: Color) -> void:
+    draw_rect(Rect2(dest.position + frame_rect.position * unit, frame_rect.size * unit), color, true)
 
 func debug_v166_sprite_buildings_ready() -> bool:
     return V166_SPRITE_BUILDING_REVISION == 1 \
