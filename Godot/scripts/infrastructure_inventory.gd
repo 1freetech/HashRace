@@ -13,10 +13,14 @@ signal item_purchased(item_id: String, quantity: int)
 const ItemLibrary = preload("res://data/item_library.gd")
 const ModularMiningHall = preload("res://scripts/modular_mining_hall.gd")
 const PumpjackAsset = preload("res://scripts/oil_pumpjack.gd")
+const GeothermalAsset = preload("res://scripts/geothermal_plant.gd")
+const ONE_PAD_ITEMS := [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID]
 const EXPECTED_CATALOG_SIZE: int = 40
 
 var owned: Dictionary = {}
 var deployed: Dictionary = {}
+# Optional world guard: reject before charging or adding simulated capacity.
+var campus_pad_available: Callable
 
 var _catalog_resources: Array = []
 var _resources_by_id: Dictionary = {}
@@ -101,11 +105,18 @@ func purchase(item_id: String, company: Dictionary, count: int = 1) -> bool:
     item_purchased.emit(item_id, count)
     return true
 
+func _can_add_deployment(item_id: String, count: int) -> bool:
+    if item_id in ONE_PAD_ITEMS and deployed_quantity(item_id) + count > 1:
+        return false
+    if item_id in [PumpjackAsset.ITEM_ID, GeothermalAsset.ITEM_ID] and campus_pad_available.is_valid():
+        return bool(campus_pad_available.call(item_id))
+    return true
+
 func deploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
     var resource = item_resource(item_id)
     if resource == null or count <= 0 or stored_quantity(item_id) < count:
         return false
-    if item_id in [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID] and deployed_quantity(item_id) + count > 1:
+    if not _can_add_deployment(item_id, count):
         return false
     deployed[item_id] = deployed_quantity(item_id) + count
     _apply_resource_effect(resource, company, count)
@@ -134,7 +145,7 @@ func purchase_and_deploy(item_id: String, company: Dictionary, count: int = 1) -
     var resource = item_resource(item_id)
     if resource == null:
         return false
-    if item_id in [ModularMiningHall.ITEM_ID, PumpjackAsset.ITEM_ID] and deployed_quantity(item_id) + count > 1:
+    if not _can_add_deployment(item_id, count):
         return false
     if not purchase(item_id, company, count):
         return false

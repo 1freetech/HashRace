@@ -10,6 +10,11 @@ const APPROVED_DIESEL_ART := preload("res://art/energy/diesel_generator.png")
 const APPROVED_HYDROGEN_ART := preload("res://art/energy/hydrogen_fuel_cell.png")
 const HYDROGEN_ASSET_ID := "hydrogen_fuel_cell"
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
+const GeothermalPlant = preload("res://scripts/geothermal_plant.gd")
+var geothermal_facing := 0
+var geothermal_pad := Vector2.ZERO
+var geothermal_rect := Rect2()
+var geothermal_owned_cells: Array[Vector2i] = []
 var pumpjack_facing := 0
 var pumpjack_pad := Vector2.ZERO
 var pumpjack_rect := Rect2()
@@ -87,6 +92,7 @@ func _ready() -> void:
     if infrastructure_inventory != null \
         and not infrastructure_inventory.deployment_changed.is_connected(_v165_on_deployment_changed):
         infrastructure_inventory.deployment_changed.connect(_v165_on_deployment_changed)
+    infrastructure_inventory.campus_pad_available = _dedicated_power_pad_available
     _v165_sync_diesel_state()
     set_meta("hashrace_v165_cleanup_revision", V165_CLEANUP_REVISION)
     set_meta("hashrace_v165_distinct_npc_renderer", true)
@@ -112,11 +118,24 @@ func _open_campus_power_shop() -> void:
         {"label":"DIESEL GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(V165_DIESEL_ASSET_ID)},
         {"label":"HYDROGEN FUEL CELL", "call":Callable(self, "_open_campus_power_item").bind(HYDROGEN_ASSET_ID)},
         {"label":"OIL FIELD + GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(OilPumpjack.ITEM_ID)},
+        {"label":"GEOTHERMAL POWER BLOCK", "call":Callable(self, "_open_campus_power_item").bind(GeothermalPlant.ITEM_ID)},
         {"label":"BACK", "call":Callable(self, "_open_infrastructure_inventory")}
     ])
 
+func _open_energy_market_more() -> void:
+    _open_energy_page(["hydro_turbine", "oil_field", "coal_plant", "nuclear_smr", GeothermalPlant.ITEM_ID], false)
+    # Six controls must fit inside the 970 px market action row.
+    for child in action_row.get_children():
+        if child is Button and not child.is_queued_for_deletion():
+            child.custom_minimum_size.x = 152.0
+
+func _energy_action_label(item_id: String, mw: float) -> String:
+    if item_id == GeothermalPlant.ITEM_ID:
+        return "GEOTHERMAL %.0f MW" % mw
+    return super._energy_action_label(item_id, mw)
+
 func _buy_and_deploy_energy(item_id: String) -> void:
-    if item_id == OilPumpjack.ITEM_ID:
+    if item_id in [OilPumpjack.ITEM_ID, GeothermalPlant.ITEM_ID]:
         _open_campus_power_item(item_id)
         return
     super._buy_and_deploy_energy(item_id)
@@ -134,15 +153,21 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
     if not note.is_empty():
         dialog_text.text += "\n" + note
     var actions: Array = []
-    if item_id == OilPumpjack.ITEM_ID:
-        dialog_text.text += "\nCampus pad limit: 1  |  Facing " + OilPumpjack.FACINGS[pumpjack_facing]
+    if item_id in [OilPumpjack.ITEM_ID, GeothermalPlant.ITEM_ID]:
+        var geothermal := item_id == GeothermalPlant.ITEM_ID
+        var facings: Array = GeothermalPlant.FACINGS if geothermal else OilPumpjack.FACINGS
+        var facing := geothermal_facing if geothermal else pumpjack_facing
+        if geothermal:
+            var item_resource = infrastructure_inventory.item_resource(item_id)
+            dialog_text.text += "\n%.2f MW average at %.0f%% capacity factor" % [item_resource.effective_power_output_mw(), item_resource.capacity_factor * 100.0]
+        dialog_text.text += "\nCampus pad limit: 1  |  Facing " + facings[facing]
         if deployed == 0:
             if stored == 0:
                 actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")})
             else:
                 actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
         else:
-            actions.append({"label":"TURN " + OilPumpjack.FACINGS[(pumpjack_facing + 1) % 4], "call":Callable(self, "_turn_pumpjack")})
+            actions.append({"label":"TURN " + facings[(facing + 1) % 4], "call":Callable(self, "_turn_geothermal" if geothermal else "_turn_pumpjack")})
             actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
     else:
         actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")})
@@ -158,10 +183,19 @@ func _turn_pumpjack() -> void:
     queue_redraw()
     _open_campus_power_item(OilPumpjack.ITEM_ID)
 
+func _turn_geothermal() -> void:
+    geothermal_facing = (geothermal_facing + 1) % GeothermalPlant.FACINGS.size()
+    queue_redraw()
+    _open_campus_power_item(GeothermalPlant.ITEM_ID)
+
+func _dedicated_power_pad_available(item_id: String) -> bool:
+    if item_id == GeothermalPlant.ITEM_ID:
+        return GeothermalPlant.texture(0) != null and _find_dedicated_power_pad(true) != Vector2.ZERO
+    return OilPumpjack.texture(0) != null and _find_pumpjack_pad() != Vector2.ZERO
+
 func _campus_power_action(item_id: String, action: String) -> void:
-    if item_id == OilPumpjack.ITEM_ID and action in ["buy", "deploy"] and (
-        OilPumpjack.texture(0) == null or _find_pumpjack_pad() == Vector2.ZERO
-    ):
+    if item_id in [OilPumpjack.ITEM_ID, GeothermalPlant.ITEM_ID] and action in ["buy", "deploy"] \
+        and not _dedicated_power_pad_available(item_id):
         _open_campus_power_item(item_id, "No clear campus pad is available. No cash was charged.")
         return
     var ok := false
@@ -181,6 +215,7 @@ func _v165_on_deployment_changed() -> void:
     # acquires the old slot. Never clear anyone else's existing blocked cells.
     _clear_hydrogen_footprint()
     _sync_pumpjack_pad()
+    _sync_geothermal_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -297,24 +332,31 @@ func _draw_grounded_approved_energy(texture: Texture2D, dest: Rect2, foot: Rect2
         draw_texture_rect(texture, dest, false)
 
 func _find_pumpjack_pad() -> Vector2:
+    return _find_dedicated_power_pad(false)
+
+func _find_dedicated_power_pad(geothermal: bool) -> Vector2:
     if grid_nav == null:
         return Vector2.ZERO
     var origin := _energy_campus_origin()
-    var offsets: Array[Vector2] = OilPumpjack.PAD_OFFSETS.duplicate()
+    var offsets: Array[Vector2] = (GeothermalPlant.PAD_OFFSETS if geothermal else OilPumpjack.PAD_OFFSETS).duplicate()
     # Building positions and 48 px roads vary by starting company. Expand
     # locally, rather than forcing a single coordinate or placing on a road.
     for radius in [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]:
         for shift in range(-radius, radius + 1, 48):
             offsets.append_array([Vector2(shift, radius), Vector2(shift, -radius), Vector2(radius, shift), Vector2(-radius, shift)])
     var campus_exclusions: Array[Rect2] = [
-        Rect2(origin + Vector2(-360, -325), Vector2(292, 265)),
+        Rect2(origin + Vector2(-384, -332), Vector2(316, 272)),
         Rect2(origin + Vector2(5, -326), Vector2(300, 235)),
         Rect2(origin + Vector2(110, 107), Vector2(195, 171)),
         Rect2(origin + Vector2(-300, 115), Vector2(190, 166)),
     ]
+    if geothermal and pumpjack_pad != Vector2.ZERO:
+        campus_exclusions.append(OilPumpjack.destination(pumpjack_pad).grow(10.0))
+    if not geothermal and geothermal_pad != Vector2.ZERO:
+        campus_exclusions.append(GeothermalPlant.destination(geothermal_pad).grow(10.0))
     for offset in offsets:
         var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(origin + offset)) + Vector2(0.0, 8.0)
-        var dest := OilPumpjack.destination(base).grow(8.0)
+        var dest := (GeothermalPlant.destination(base) if geothermal else OilPumpjack.destination(base)).grow(8.0)
         if not Rect2(Vector2(42.0, 42.0), WORLD_SIZE - Vector2(84.0, 84.0)).encloses(dest):
             continue
         var clear := true
@@ -324,7 +366,9 @@ func _find_pumpjack_pad() -> Vector2:
                 break
         if not clear:
             continue
-        var foot := OilPumpjack.ground(base)
+        var foot := GeothermalPlant.ground(base) if geothermal else OilPumpjack.ground(base)
+        if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
+            continue
         for cell in _v165_cells_for_rect(dest):
             var sample: Vector2 = grid_nav.cell_to_world(cell)
             var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
@@ -373,9 +417,40 @@ func _sync_pumpjack_pad() -> void:
                 pumpjack_owned_cells.append(cell)
                 grid_nav.set_blocked(cell, true)
 
+func _sync_geothermal_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(GeothermalPlant.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in geothermal_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        geothermal_owned_cells.clear()
+        geothermal_pad = Vector2.ZERO
+        geothermal_rect = Rect2()
+        return
+    if geothermal_pad != Vector2.ZERO:
+        return
+    geothermal_pad = _find_dedicated_power_pad(true)
+    if geothermal_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(GeothermalPlant.ground(geothermal_pad)):
+        if grid_nav.is_walkable(cell):
+            geothermal_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_geothermal_plant() -> void:
+    geothermal_rect = Rect2()
+    if geothermal_pad == Vector2.ZERO or rep_pos.distance_to(geothermal_pad) > 560.0:
+        return
+    var frame := GeothermalPlant.texture(geothermal_facing)
+    if frame == null:
+        return
+    geothermal_rect = GeothermalPlant.destination(geothermal_pad)
+    draw_ellipse_shadow(geothermal_pad, 60.0, 9.0)
+    _draw_grounded_approved_energy(frame, geothermal_rect, GeothermalPlant.ground(geothermal_pad))
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     super._draw_world_props_pixel()
+    _draw_geothermal_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
