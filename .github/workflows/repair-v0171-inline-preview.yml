@@ -1,0 +1,49 @@
+name: Repair the v0.171 inline gameplay preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/repair-v0171-inline-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.171
+    steps:
+      - name: Point the preview to the verified uncorrupted screenshot of the same build
+        shell: bash
+        run: |
+          set -euo pipefail
+          export EXPECTED_SHA=69a3fd20e6a46f66271dac27deaf680f7f16f1374d0bbab6bc12e8c226484641
+          export ORIGINAL_URL="https://github.com/$GH_REPO/releases/download/$TAG/hashrace-screenshot.png"
+          export VERIFIED_URL="https://github.com/$GH_REPO/releases/download/$TAG/hashrace-geothermal-up.png"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = '46b2df638e27c5f9a29771fe86f8f7842061ba01'
+          curl --fail --silent --show-error --location "$VERIFIED_URL" -o preview.png
+          printf '%s  preview.png\n' "$EXPECTED_SHA" | sha256sum -c
+          gh release view "$TAG" --json body,isDraft,assets > before.json
+          jq -e '(.isDraft | not) and any(.assets[]; .name == "hashrace-geothermal-up.png" and .size > 0)' before.json >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, os
+          before = json.loads(Path('before.json').read_bytes())['body']
+          alt = '![Hash Race v0.171 gameplay screenshot]'
+          old = f'{alt}({os.environ["ORIGINAL_URL"]})'
+          new = f'{alt}({os.environ["VERIFIED_URL"]})'
+          if before.count(new) == 1 and not before.count(old):
+              notes = before
+          else:
+              assert before.count(old) == 1 and not before.count(new)
+              notes = before.replace(old, new, 1)
+          Path('notes.md').write_text(notes)
+          PY
+          gh release edit "$TAG" --notes-file notes.md
+          gh release view "$TAG" --json body,assets > after.json
+          jq -e --arg url "$VERIFIED_URL" '.body | contains("![Hash Race v0.171 gameplay screenshot](" + $url + ")")' after.json >/dev/null
+          diff -u <(jq -S '.assets' before.json) <(jq -S '.assets' after.json)
