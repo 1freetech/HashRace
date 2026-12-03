@@ -6,6 +6,8 @@ const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
 const OIL := "oil_field"
 const GEOTHERMAL := "geothermal_generator"
+const LpgArt = preload("res://scripts/lpg_generator_art.gd")
+const LPG := LpgArt.ITEM_ID
 const HallArt = preload("res://scripts/modular_mining_hall.gd")
 const GeothermalArt = preload("res://scripts/geothermal_plant.gd")
 const Placement = preload("res://scripts/campus_npc_placement.gd")
@@ -38,17 +40,15 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     world.call("_activate_workspace", "infrastructure")
     await _frames(2)
     var row := world.get("action_row") as HBoxContainer
-    var shop := _button(row, "DIESEL / HYDROGEN")
-    if not _check(shop != null, "infrastructure navigation did not expose the campus power shop"):
-        return false
-    shop.pressed.emit()
-    await _frames(2)
-    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK"}
-    var listing := _button(row, names.get(item, ""))
-    if not _check(listing != null, "source is not purchasable in the normal shop: " + item):
-        return false
-    listing.pressed.emit()
-    await _frames(2)
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW"}
+    for label in ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]:
+        var listing := _button(row, label)
+        if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
+            return false
+        if item == LPG and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "LPG shop button is off screen: " + label):
+            return false
+        listing.pressed.emit()
+        await _frames(2)
     var button := _button(row, action)
     if not _check(button != null, "missing %s for %s" % [action, item]):
         return false
@@ -153,7 +153,9 @@ func _run() -> void:
         return
     if not await _geothermal(world, inventory, company, initial_mw, graphical):
         return
-    print("CAMPUS ASSET PROOF PASS: geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    if not await _lpg(world, inventory, company, graphical):
+        return
+    print("CAMPUS ASSET PROOF PASS: LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -298,7 +300,7 @@ func _geothermal(world: Node2D, inventory: InfrastructureInventory, company: Dic
     for cell in cells:
         if not _check(not nav.is_walkable(cell) and cell not in oil_cells, "geothermal cells are not solid and exclusively owned"):
             return false
-    var view_position := _find_geothermal_view_position(world, anchor, nav, geo_rect)
+    var view_position := _find_power_view_position(world, anchor, nav, geo_rect)
     if not _check(view_position != Vector2.INF, "no reachable clear ground beside the deployed geothermal unit"):
         return false
     world.set("rep_pos", view_position)
@@ -367,7 +369,101 @@ func _geothermal(world: Node2D, inventory: InfrastructureInventory, company: Dic
     return true
 
 
-func _find_geothermal_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:
+func _lpg(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
+    var price: float = inventory.item_resource(LPG).price
+    var cash := float(company["cash"])
+    var baseline := float(company["mw"])
+    var average := inventory.current_energy_output_mw()
+    var nav: Variant = world.get("grid_nav")
+    var panel := world.get("dialog_panel") as Control
+    var geo_pad: Vector2 = world.get("geothermal_pad")
+    var oil_pad: Vector2 = world.get("pumpjack_pad")
+    var neighbors: Array = world.get("geothermal_owned_cells") + world.get("pumpjack_owned_cells")
+    var origin: Vector2 = world.call("_energy_campus_origin")
+    var hall_center: Vector2 = world.call("_v168_container_position", origin)
+    var capacity: float = world.call("_v114_capacity_mw_for_site", world.call("_player_hq_center"))
+    var hall_size: Vector2 = world.call("_v128_container_size", capacity)
+    var fixed_bounds: Array[Rect2] = [GeothermalArt.destination(geo_pad), PumpArt.destination(oil_pad), HallArt.destination(hall_center, hall_size)]
+    for bounds in world.call("_archive_prop_visual_bounds"):
+        fixed_bounds.append(bounds)
+    if not _check(geo_pad != Vector2.ZERO and oil_pad != Vector2.ZERO and inventory.deployed_quantity(HallArt.ITEM_ID) == 1, "preceding installs missing"):
+        return false
+
+    company["cash"] = price - 1.0
+    if not await _use_inventory(world, inventory, LPG, "BUY + DEPLOY"):
+        return false
+    if not _check(inventory.quantity(LPG) == 0 and is_equal_approx(float(company["cash"]), price - 1.0) and is_equal_approx(float(company["mw"]), baseline), "LPG insufficient-cash purchase changed stock, cash or nameplate output"):
+        return false
+    company["cash"] = cash
+    var guard := inventory.campus_pad_available
+    inventory.campus_pad_available = func(_id: String) -> bool: return false
+    var rejected := not inventory.purchase_and_deploy(LPG, company)
+    inventory.campus_pad_available = guard
+    if not _check(rejected and inventory.quantity(LPG) == 0 and is_equal_approx(float(company["cash"]), cash), "LPG unavailable pad still accepted payment"):
+        return false
+
+    if not await _use_inventory(world, inventory, LPG, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("lpg_pad")
+    var cells: Array = (world.get("lpg_owned_cells") as Array).duplicate()
+    if not _check(inventory.deployed_quantity(LPG) == 1 and anchor != Vector2.ZERO and not cells.is_empty() and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + 6.0) and is_equal_approx(inventory.current_energy_output_mw() - average, 5.7), "LPG did not charge list price or supply 6 MW nameplate/5.7 MW average"):
+        return false
+    var rect := LpgArt.destination(anchor)
+    for bounds in fixed_bounds:
+        if not _check(not rect.intersects(bounds), "LPG art overlaps previously deployed or archive equipment"):
+            return false
+    if not _check(not inventory.purchase_and_deploy(LPG, company) and is_equal_approx(float(company["cash"]), cash - price), "duplicate LPG deployment charged cash"):
+        return false
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and cell not in neighbors, "LPG foundation is not solid and independently owned"):
+            return false
+
+    var view_position := _find_power_view_position(world, anchor, nav, rect)
+    if not _check(view_position != Vector2.INF, "LPG generator cannot be reached on foot"):
+        return false
+    world.set("rep_pos", view_position)
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(1, -26))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+    var regions := {}
+    for i in range(LpgArt.FACINGS.size()):
+        var facing: String = LpgArt.FACINGS[i]
+        if i > 0 and not await _use_inventory(world, inventory, LPG, "TURN " + facing):
+            return false
+        var art := LpgArt.texture(i)
+        if not _check(art != null and int(world.get("lpg_facing")) == i and world.get("lpg_pad") == anchor and world.get("lpg_owned_cells") == cells, "turning the LPG art changed the pad"):
+            return false
+        regions[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get("lpg_rect") == rect, "LPG art not drawn on the live map") or not _capture("lpg-" + facing.to_lower()):
+                return false
+    if not _check(regions.size() == 4, "LPG art does not have four distinct views"):
+        return false
+
+    if not await _use_inventory(world, inventory, LPG, "STORE 1"):
+        return false
+    if not _check(world.get("lpg_pad") == Vector2.ZERO and world.get("lpg_rect") == Rect2() and inventory.stored_quantity(LPG) == 1 and is_equal_approx(float(company["mw"]), baseline) and is_equal_approx(inventory.current_energy_output_mw(), average), "stored LPG was visible or kept producing power"):
+        return false
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "LPG storage left a stale blocked cell"):
+            return false
+    for cell in neighbors:
+        if not _check(not nav.is_walkable(cell), "LPG storage cleared someone else's pad"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _capture("lpg-stored"):
+            return false
+    if not await _use_inventory(world, inventory, LPG, "DEPLOY STORED"):
+        return false
+    return _check(inventory.deployed_quantity(LPG) == 1 and world.get("lpg_pad") != Vector2.ZERO and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + 6.0) and world.get("pumpjack_pad") == oil_pad and world.get("geothermal_pad") == geo_pad, "LPG redeployment repurchased equipment or disturbed other pads")
+
+
+func _find_power_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:
     var no_cover: Array[Rect2] = [plant]
     for bounds in world.call("_archive_prop_visual_bounds"):
         no_cover.append(bounds)
