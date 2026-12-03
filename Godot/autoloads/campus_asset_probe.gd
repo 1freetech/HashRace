@@ -12,6 +12,8 @@ const MethaneArt = preload("res://scripts/methane_generator_art.gd")
 const METHANE := MethaneArt.ITEM_ID
 const CoalArt = preload("res://scripts/coal_plant_art.gd")
 const COAL := CoalArt.ITEM_ID
+const DryCooler = preload("res://scripts/dry_cooler_art.gd")
+const COOLER := DryCooler.ITEM_ID
 const HallArt = preload("res://scripts/modular_mining_hall.gd")
 const GeothermalArt = preload("res://scripts/geothermal_plant.gd")
 const Placement = preload("res://scripts/campus_npc_placement.gd")
@@ -44,13 +46,15 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     world.call("_activate_workspace", "infrastructure")
     await _frames(2)
     var row := world.get("action_row") as HBoxContainer
-    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW", COAL:"COAL 40 MW"}
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW", COAL:"COAL 40 MW", COOLER:"C-01 DRY COOLER"}
     var route := ["ENERGY MARKET", "MORE SOURCES", names[COAL]] if item == COAL else ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]
+    if item == COOLER:
+        route = ["FACILITIES", names[COOLER]]
     for label in route:
         var listing := _button(row, label)
         if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
             return false
-        if item in [LPG, METHANE, COAL] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
+        if item in [LPG, METHANE, COAL, COOLER] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
             return false
         listing.pressed.emit()
         await _frames(2)
@@ -171,7 +175,9 @@ func _run() -> void:
         return
     if not await _dedicated_source(world, inventory, company, graphical, CoalArt, "coal", 40.0, 34.4):
         return
-    print("CAMPUS ASSET PROOF PASS: coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    if not await _dry_cooler(world, inventory, company, graphical):
+        return
+    print("CAMPUS ASSET PROOF PASS: dry cooler cash, 450 kW cooling, lower heat, no generation and clean storage; coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -491,6 +497,101 @@ func _dedicated_source(world: Node2D, inventory: InfrastructureInventory, compan
     if not await _use_inventory(world, inventory, item, "DEPLOY STORED"):
         return false
     return _check(inventory.deployed_quantity(item) == 1 and world.get(key + "_pad") != Vector2.ZERO and is_equal_approx(float(company["cash"]), cash - price) and is_equal_approx(float(company["mw"]), baseline + nameplate_delta) and world.get("pumpjack_pad") == oil_pad and world.get("geothermal_pad") == geo_pad and (item not in [METHANE, COAL] or world.get("lpg_pad") == previous_lpg_pad) and (item != COAL or world.get("methane_pad") == previous_methane_pad), key + ": redeployment repurchased equipment or disturbed other pads")
+
+
+func _dry_cooler(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
+    var initial_machines := int(company["machines"])
+    # Use a thermal load above ambient but below the model's ceiling.
+    var sample := maxi(16, initial_machines)
+    company["machines"] = sample
+    var temp: float = world.call("_facility_temperature_c")
+    while temp < 35.0 and sample < 8192:
+        sample *= 2
+        company["machines"] = sample
+        temp = world.call("_facility_temperature_c")
+    if not _check(temp >= 35.0 and temp < 90.0, "could not set a test load inside the linear thermal range"):
+        return false
+    var cash := float(company["cash"])
+    var mw := float(company["mw"])
+    var cap := inventory.total_cooling_capacity_mw()
+    var generation := inventory.current_energy_output_mw()
+    var panel := world.get("dialog_panel") as Control
+    var nav: Variant = world.get("grid_nav")
+    var neighbor_cells: Array = world.get("coal_owned_cells") + world.get("lpg_owned_cells") + world.get("methane_owned_cells") + world.get("geothermal_owned_cells") + world.get("pumpjack_owned_cells")
+    if not _check(not neighbor_cells.is_empty(), "missing coexisting systems before cooler test"):
+        return false
+    company["cash"] = 71999.0
+    if not await _use_inventory(world, inventory, COOLER, "BUY + DEPLOY"):
+        return false
+    if not _check(inventory.quantity(COOLER) == 0 and company["cash"] == 71999.0, "unaffordable cooling unit changed cash or inventory"):
+        return false
+    company["cash"] = cash
+    var guard := inventory.campus_pad_available
+    inventory.campus_pad_available = func(_id: String) -> bool: return false
+    var denied := not inventory.purchase_and_deploy(COOLER, company)
+    inventory.campus_pad_available = guard
+    if not _check(denied and company["cash"] == cash and inventory.quantity(COOLER) == 0, "unavailable cooler pad still allowed payment"):
+        return false
+    if not await _use_inventory(world, inventory, COOLER, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("cooler_pad")
+    var rect := DryCooler.destination(anchor)
+    var cells: Array = (world.get("cooler_owned_cells") as Array).duplicate()
+    if not _check(anchor != Vector2.ZERO and not cells.is_empty() and inventory.deployed_quantity(COOLER) == 1 and company["cash"] == cash - 72000.0 and is_equal_approx(inventory.total_cooling_capacity_mw(), cap + 0.45) and is_equal_approx(world.call("_facility_temperature_c"), temp - 2.34) and is_equal_approx(inventory.current_energy_output_mw(), generation) and company["mw"] == mw, "cooler did not charge, cool, or leave power generation unchanged"):
+        return false
+    if not _check(not inventory.purchase_and_deploy(COOLER, company) and company["cash"] == cash - 72000.0, "duplicate cooler charged cash"):
+        return false
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and cell not in neighbor_cells, "cooler footprint is not independently solid"):
+            return false
+    for bounds in world.call("_archive_prop_visual_bounds"):
+        if not _check(not rect.intersects(bounds), "cooler overlaps archive props"):
+            return false
+    var position := _find_power_view_position(world, anchor, nav, rect)
+    if not _check(position != Vector2.INF, "dry cooler has no walkable approach"):
+        return false
+    world.set("rep_pos", position)
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(1, -38))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+    var frames := {}
+    for index in range(4):
+        var rotation := (index + 2) % 4
+        var facing: String = DryCooler.FACINGS[rotation]
+        if index > 0 and not await _use_inventory(world, inventory, COOLER, "TURN " + facing):
+            return false
+        var art := DryCooler.texture(rotation)
+        if not _check(art != null and world.get("cooler_facing") == rotation and world.get("cooler_pad") == anchor and world.get("cooler_owned_cells") == cells, "cooler rotation altered the service platform"):
+            return false
+        frames[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get("cooler_rect") == rect, "cooler not drawn in current scene") or not _capture("dry-cooler-" + facing.to_lower()):
+                return false
+    if not _check(frames.size() == 4, "missing an approved cooler direction"):
+        return false
+    if not await _use_inventory(world, inventory, COOLER, "STORE 1"):
+        return false
+    if not _check(world.get("cooler_pad") == Vector2.ZERO and world.get("cooler_rect") == Rect2() and inventory.stored_quantity(COOLER) == 1 and is_equal_approx(inventory.total_cooling_capacity_mw(), cap) and is_equal_approx(world.call("_facility_temperature_c"), temp), "stored cooler kept cooling or rendering"):
+        return false
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "stored cooler left a solid cell"):
+            return false
+    for cell in neighbor_cells:
+        if not _check(not nav.is_walkable(cell), "storing the cooler cleared a different system"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _capture("dry-cooler-stored"):
+            return false
+    if not await _use_inventory(world, inventory, COOLER, "DEPLOY STORED"):
+        return false
+    var ok: bool = inventory.deployed_quantity(COOLER) == 1 and world.get("cooler_pad") != Vector2.ZERO and company["cash"] == cash - 72000.0 and is_equal_approx(inventory.total_cooling_capacity_mw(), cap + 0.45) and is_equal_approx(inventory.current_energy_output_mw(), generation)
+    company["machines"] = initial_machines
+    return _check(ok, "redeploying a stored cooler charged again or failed to restore cooling")
 
 
 func _find_power_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:

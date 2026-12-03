@@ -14,13 +14,20 @@ const GeothermalPlant = preload("res://scripts/geothermal_plant.gd")
 const LpgGeneratorArt = preload("res://scripts/lpg_generator_art.gd")
 const MethaneGeneratorArt = preload("res://scripts/methane_generator_art.gd")
 const CoalPlantArt = preload("res://scripts/coal_plant_art.gd")
+const DryCoolerArt = preload("res://scripts/dry_cooler_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
     LpgGeneratorArt.ITEM_ID: LpgGeneratorArt,
     MethaneGeneratorArt.ITEM_ID: MethaneGeneratorArt,
     CoalPlantArt.ITEM_ID: CoalPlantArt,
+    DryCoolerArt.ITEM_ID: DryCoolerArt,
 }
+var cooler_facing := 2
+var cooler_pad := Vector2.ZERO
+var cooler_rect := Rect2()
+var cooler_owned_cells: Array[Vector2i] = []
+
 var coal_facing := 0
 var coal_pad := Vector2.ZERO
 var coal_rect := Rect2()
@@ -390,6 +397,47 @@ func _open_infrastructure_inventory() -> void:
     super._open_infrastructure_inventory()
     _append_dialog_action("DIESEL / HYDROGEN", Callable(self, "_open_campus_power_shop"), 190.0)
 
+func _open_facilities_market() -> void:
+    super._open_facilities_market()
+    _append_dialog_action("C-01 DRY COOLER", Callable(self, "_open_dry_cooler"), 186.0)
+
+func _open_dry_cooler(note: String = "") -> void:
+    var item = infrastructure_inventory.item_resource(DryCoolerArt.ITEM_ID)
+    var deployed := infrastructure_inventory.deployed_quantity(DryCoolerArt.ITEM_ID)
+    var stored := infrastructure_inventory.stored_quantity(DryCoolerArt.ITEM_ID)
+    dialog_title.text = "C-01 // INDUSTRIAL DRY COOLER"
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+        int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
+        _facility_temperature_c(), DryCoolerArt.FACINGS[cooler_facing]
+    ]
+    dialog_text.text += "The cooler reduces excess heat while deployed. It does not generate electricity.\n" + note
+    var actions: Array = []
+    if deployed > 0:
+        actions.append({"label":"TURN " + DryCoolerArt.FACINGS[(cooler_facing + 1) % 4], "call":Callable(self, "_turn_dry_cooler")})
+        actions.append({"label":"STORE 1", "call":Callable(self, "_manage_dry_cooler").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_dry_cooler").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_dry_cooler").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_facilities_market")})
+    _set_actions(actions)
+
+func _turn_dry_cooler() -> void:
+    cooler_facing = (cooler_facing + 1) % 4
+    queue_redraw()
+    _open_dry_cooler()
+
+func _manage_dry_cooler(action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(DryCoolerArt.ITEM_ID, player)
+        "deploy": ok = infrastructure_inventory.deploy(DryCoolerArt.ITEM_ID, player)
+        "store": ok = infrastructure_inventory.undeploy(DryCoolerArt.ITEM_ID, player)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_dry_cooler("Updated the cooling system." if ok else "Need enough cash and a clear equipment pad. No charge.")
+
 func _open_campus_power_shop() -> void:
     dialog_title.text = "CAMPUS POWER // BUY, DEPLOY, STORE"
     dialog_text.text = "Buy a system from the site budget, or deploy stored equipment. Only deployed units add power or occupy space on the map."
@@ -521,6 +569,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_lpg_pad()
     _sync_methane_pad()
     _sync_coal_pad()
+    _sync_cooler_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -681,6 +730,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(MethaneGeneratorArt.destination(methane_pad).grow(10.0))
     if item_id != CoalPlantArt.ITEM_ID and coal_pad != Vector2.ZERO:
         campus_exclusions.append(CoalPlantArt.destination(coal_pad).grow(10.0))
+    if item_id != DryCoolerArt.ITEM_ID and cooler_pad != Vector2.ZERO:
+        campus_exclusions.append(DryCoolerArt.destination(cooler_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -883,6 +934,39 @@ func _draw_coal_plant() -> void:
     draw_ellipse_shadow(coal_pad, 46.0, 8.0)
     _draw_grounded_approved_energy(frame, coal_rect, CoalPlantArt.ground(coal_pad))
 
+func _sync_cooler_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(DryCoolerArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in cooler_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        cooler_owned_cells.clear()
+        cooler_pad = Vector2.ZERO
+        cooler_rect = Rect2()
+        return
+    if cooler_pad != Vector2.ZERO:
+        return
+    cooler_pad = _find_dedicated_power_pad(DryCoolerArt.ITEM_ID)
+    if cooler_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(DryCoolerArt.ground(cooler_pad)):
+        if grid_nav.is_walkable(cell):
+            cooler_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_cooler_plant() -> void:
+    cooler_rect = Rect2()
+    if cooler_pad == Vector2.ZERO or rep_pos.distance_to(cooler_pad) > 560.0:
+        return
+    var foot := DryCoolerArt.ground(cooler_pad)
+    var frame := DryCoolerArt.texture(cooler_facing)
+    if frame == null:
+        return
+    cooler_rect = DryCoolerArt.destination(cooler_pad)
+    draw_ellipse_shadow(cooler_pad, 62.0, 9.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, cooler_rect, DryCoolerArt.ground(cooler_pad))
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     _draw_campus_ground_scenery()
@@ -891,6 +975,7 @@ func _draw_world_props_pixel() -> void:
     _draw_lpg_plant()
     _draw_methane_plant()
     _draw_coal_plant()
+    _draw_cooler_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
