@@ -11,6 +11,7 @@ signal deployment_changed
 signal item_purchased(item_id: String, quantity: int)
 
 const ItemLibrary = preload("res://data/item_library.gd")
+const ModularMiningHall = preload("res://scripts/modular_mining_hall.gd")
 const EXPECTED_CATALOG_SIZE: int = 40
 
 var owned: Dictionary = {}
@@ -103,6 +104,8 @@ func deploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
     var resource = item_resource(item_id)
     if resource == null or count <= 0 or stored_quantity(item_id) < count:
         return false
+    if item_id == ModularMiningHall.ITEM_ID and deployed_quantity(item_id) + count > 1:
+        return false
     deployed[item_id] = deployed_quantity(item_id) + count
     _apply_resource_effect(resource, company, count)
     deployment_changed.emit()
@@ -112,6 +115,9 @@ func deploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
 func undeploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
     var resource = item_resource(item_id)
     if resource == null or count <= 0 or deployed_quantity(item_id) < count:
+        return false
+    if String(resource.get("effect")) == "machine_capacity" \
+        and int(company.get("machines", 0)) > ModularMiningHall.machine_slots(company) - int(resource.get("effect_amount")) * count:
         return false
     var left := deployed_quantity(item_id) - count
     if left <= 0:
@@ -126,6 +132,8 @@ func undeploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
 func purchase_and_deploy(item_id: String, company: Dictionary, count: int = 1) -> bool:
     var resource = item_resource(item_id)
     if resource == null:
+        return false
+    if item_id == ModularMiningHall.ITEM_ID and deployed_quantity(item_id) + count > 1:
         return false
     if not purchase(item_id, company, count):
         return false

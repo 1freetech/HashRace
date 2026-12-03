@@ -4,7 +4,7 @@ config_version=5
 
 [application]
 config/name="Hash Race"
-config/version="0.167"
+config/version="0.168"
 run/main_scene="res://scenes/campaign_setup.tscn"
 config/features=PackedStringArray("4.7")
 
@@ -13,6 +13,7 @@ SceneManager="*res://autoloads/scene_manager.gd"
 ExportedDieselProbe="*res://autoloads/exported_diesel_probe.gd"
 NpcReleaseProbe="*res://autoloads/npc_release_probe.gd"
 CampusAssetProbe="*res://autoloads/campus_asset_probe.gd"
+FacilityReleaseProbe="*res://autoloads/facility_release_probe.gd"
 
 [display]
 window/size/viewport_width=1440
