@@ -1,0 +1,118 @@
+extends Node
+## Opt-in gameplay check for the exact executable shipped to players.
+
+const ARG := "--npc-release-proof"
+const WORLD := "res://scenes/world.tscn"
+
+func _ready() -> void:
+    if OS.get_cmdline_user_args().has(ARG):
+        call_deferred("_run")
+
+func _check(ok: bool, detail: String) -> bool:
+    if not ok:
+        push_error("NPC RELEASE PROOF FAIL: " + detail)
+        get_tree().quit(1)
+    return ok
+
+func _frames(count: int) -> void:
+    for _i in range(count):
+        await get_tree().process_frame
+
+func _run() -> void:
+    await _frames(4)
+    var tree := get_tree()
+    var setup := tree.current_scene
+    if not _check(setup != null and setup.scene_file_path == "res://scenes/campaign_setup.tscn", "default campaign menu did not open"):
+        return
+    var start: Button
+    for item in setup.find_children("*", "Button", true, false):
+        if item.text == "START MINING RACE":
+            start = item as Button
+            break
+    if not _check(start != null, "start control missing"):
+        return
+    start.pressed.emit()
+    await _frames(15)
+    var world := tree.current_scene as Node2D
+    if not _check(world != null and world.scene_file_path == WORLD and bool(world.call("debug_v165_runtime_ready")), "campaign did not start the actual gameplay world"):
+        return
+    var before: Vector2 = world.get("rep_pos")
+    for key in [KEY_S, KEY_A, KEY_W, KEY_D]:
+        var pressed := InputEventKey.new()
+        pressed.keycode = key
+        pressed.pressed = true
+        Input.parse_input_event(pressed)
+        await tree.create_timer(0.22).timeout
+        var released := InputEventKey.new()
+        released.keycode = key
+        released.pressed = false
+        Input.parse_input_event(released)
+        if Vector2(world.get("rep_pos")).distance_to(before) > 4.0:
+            break
+    if not _check(Vector2(world.get("rep_pos")).distance_to(before) > 4.0, "movement input did not move the character from %s to %s" % [before, world.get("rep_pos")]):
+        return
+
+    var entities: Array = world.get("entities")
+    var by_role := {}
+    for idx in range(entities.size()):
+        var role := int(world.call("_campus_role_for", entities[idx]))
+        if role >= 0:
+            by_role[role] = idx
+    if not _check(by_role.size() == 6, "six roles were not attached to existing representatives"):
+        return
+    var textures: Dictionary = world.get("campus_role_textures")
+    var hashes := {}
+    for role in range(6):
+        var role_frames: Dictionary = textures.get(role, {})
+        if not _check(role_frames.size() == 4, "role lacks directional sprite art: %d" % role):
+            return
+        for direction in ["down", "up", "left", "right"]:
+            var sprite := role_frames[direction] as Texture2D
+            if not _check(sprite != null and sprite.get_size() == Vector2(160, 240), "role frame size or texture invalid"):
+                return
+        var idle_pixel_hash := (role_frames["down"] as Texture2D).get_image().get_data().hex_encode().sha256_text()
+        hashes[idle_pixel_hash] = true
+    if not _check(hashes.size() == 6, "roles are not visibly distinct"):
+        return
+
+    # Use the normal target interaction path; do not change any NPC's location.
+    var representative_index: int = by_role[1]
+    world.call("_open_entity", representative_index)
+    await _frames(3)
+    var title := world.get("dialog_title") as Label
+    if not _check(title != null and not title.text.is_empty(), "NPC interaction did not open dialogue"):
+        return
+
+    if DisplayServer.get_name() != "headless":
+        var dialog := world.get("dialog_panel") as Control
+        if dialog != null:
+            dialog.hide()
+        var output := "user://npc-release-proof"
+        DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output))
+        var cam := world.get("camera") as Camera2D
+        if not _check(cam != null, "no gameplay camera"):
+            return
+        for role in range(6):
+            var npc: Dictionary = entities[by_role[role]]
+            var pos: Vector2 = npc["pos"]
+            world.set("rep_pos", pos + Vector2(80.0, 60.0))
+            world.set_meta("hashrace_whole_map_capture_camera", true)
+            world.set_meta("hashrace_whole_map_camera_target", pos)
+            world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.0)
+            var drawn: Dictionary = world.get("campus_roles_drawn")
+            drawn.clear()
+            world.queue_redraw()
+            await _frames(4)
+            drawn = world.get("campus_roles_drawn")
+            if not _check(drawn.has(role), "role %d did not enter the live draw pass" % role):
+                return
+            var rendered := tree.root.get_texture().get_image()
+            var screen := world.get_global_transform_with_canvas() * (pos + Vector2(0, 5))
+            var viewport_bounds := Rect2i(Vector2i.ZERO, rendered.get_size())
+            var sprite_zone := Rect2i(Vector2i(screen) - Vector2i(65, 102), Vector2i(130, 205)).intersection(viewport_bounds)
+            if not _check(sprite_zone.size.x >= 70 and sprite_zone.size.y >= 120, "role %d not sufficiently inside viewport" % role):
+                return
+            if not _check(rendered.get_region(sprite_zone).save_png("%s/role-%d.png" % [output, role]) == OK, "could not write rendered role proof"):
+                return
+    print("NPC RELEASE PROOF PASS: default campaign, movement, all six distinct portraits, and NPC dialogue; display=", DisplayServer.get_name())
+    tree.quit(0)

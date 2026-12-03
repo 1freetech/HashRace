@@ -20,6 +20,16 @@ const V165_FIELD_OPERATOR_COLUMNS := 4
 const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_PARTNER_IDX := 0
 
+const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
+# Stable identities, not screen position or an array offset. The utility field
+# operator keeps its authored sheet; NPC appearance cannot change contract data.
+const CAMPUS_ROLES_BY_PARTNER := {
+    "energy": 0, "infra": 1, "treasury": 2,
+    "land": 3, "finance": 4, "semi": 5
+}
+var campus_role_textures: Dictionary = {}
+var campus_roles_drawn: Dictionary = {}
+
 var v165_diesel_drawn := false
 var v165_diesel_rect := Rect2()
 var v165_diesel_footprint := Rect2()
@@ -37,6 +47,11 @@ var v165_legacy_energy_asset_id := ""
 
 func _ready() -> void:
     super._ready()
+    for role in range(CampusNpcArt.ROLE_COUNT):
+        var directions := {}
+        for facing in ["down", "up", "left", "right"]:
+            directions[facing] = CampusNpcArt.make_texture(role, facing)
+        campus_role_textures[role] = directions
     if infrastructure_inventory != null \
         and not infrastructure_inventory.deployment_changed.is_connected(_v165_on_deployment_changed):
         infrastructure_inventory.deployment_changed.connect(_v165_on_deployment_changed)
@@ -676,7 +691,36 @@ func _draw_pixel_tile_world() -> void:
         for x in range(left, right + 1):
             _draw_art_tile(Vector2i(x, y), int(art_cells.get(Vector2i(x, y), TILE_GRASS)))
 
+func _campus_role_for(entity: Dictionary) -> int:
+    if String(entity.get("kind", "")) != "partner_rep":
+        return -1
+    var index := int(entity.get("partner_idx", -1))
+    if index < 0 or index >= PARTNERS.size():
+        return -1
+    return int(CAMPUS_ROLES_BY_PARTNER.get(String(PARTNERS[index]["id"]), -1))
+
 func _draw_stationary_rep(entity: Dictionary) -> void:
+    var role := _campus_role_for(entity)
+    if campus_role_textures.has(role):
+        var position_on_map: Vector2 = entity["pos"]
+        var facing := String(entity.get("scanner", "left"))
+        var toward_player := rep_pos - position_on_map
+        if toward_player.length_squared() <= 160.0 * 160.0 and toward_player.length_squared() > 1.0:
+            if absf(toward_player.x) > absf(toward_player.y):
+                facing = "right" if toward_player.x > 0.0 else "left"
+            else:
+                facing = "down" if toward_player.y > 0.0 else "up"
+        var role_frames: Dictionary = campus_role_textures[role]
+        var texture: Texture2D = role_frames.get(facing, role_frames["down"])
+        # Draw through the existing sorted entity pass; no overlay sprites, changes
+        # to collision, or moving interaction targets. Keep the prior ground point.
+        var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0))
+        var size := Vector2(60.0, 90.0)
+        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
+        draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)
+        _draw_neon_character_name(position_on_map, String(entity["name"]))
+        campus_roles_drawn[role] = facing
+        return
     # Give the lead infrastructure partner an authored, directionally readable
     # field operator. Other representatives retain their existing distinct
     # procedural silhouettes until they receive their own role-specific sheets.
