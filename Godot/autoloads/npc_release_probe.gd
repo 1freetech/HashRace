@@ -3,6 +3,8 @@ extends Node
 
 const ARG := "--npc-release-proof"
 const WORLD := "res://scenes/world.tscn"
+const Placement := preload("res://scripts/campus_npc_placement.gd")
+const Motion := preload("res://scripts/campus_npc_motion.gd")
 
 func _ready() -> void:
     if OS.get_cmdline_user_args().has(ARG):
@@ -114,5 +116,72 @@ func _run() -> void:
                 return
             if not _check(rendered.get_region(sprite_zone).save_png("%s/role-%d.png" % [output, role]) == OK, "could not write rendered role proof"):
                 return
-    print("NPC RELEASE PROOF PASS: default campaign, movement, all six distinct portraits, and NPC dialogue; display=", DisplayServer.get_name())
+    if not await _check_npc_access(world, before):
+        return
+    print("NPC RELEASE PROOF PASS: default campaign, movement, six distinct portraits, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
+
+func _check_npc_access(world: Node2D, from: Vector2) -> bool:
+    var moved: Dictionary = world.get("relocated_npc_anchors")
+    var entities: Array = world.get("entities")
+    var grid: Variant = world.get("grid_nav")
+    var graphical := DisplayServer.get_name() != "headless"
+    var shots := {0:"shore-energy", 2:"shore-treasury", 4:"shore-finance"}
+    var checked_roles := {}
+    var panel := world.get("dialog_panel") as Control
+    for i in range(entities.size()):
+        var entity: Dictionary = entities[i]
+        if entity.kind not in ["partner_rep", "rival_rep"]:
+            continue
+        var anchor: Vector2 = entity.pos
+        if not _check(Placement.on_land(world, anchor) and not grid.find_path(from, anchor).is_empty(), "unreachable representative: " + String(entity.name)):
+            return false
+        if not moved.has(i):
+            continue
+        if not _check(entity.npc_visual_seed_anchor == moved[i] and moved[i] != anchor, "moved representative lost its appearance seed"):
+            return false
+        world.call("_activate_workspace", "world")
+        world.set("selected_entity_idx", -1)
+        var stand := Vector2.INF
+        # A sideways approach keeps both sprites visible in the real capture.
+        for delta in [Vector2(62, 0), Vector2(-62, 0), Vector2(51, 0), Vector2(-51, 0), Vector2(45, 38), Vector2(-45, 38), Vector2(0, 49), Vector2(0, -49)]:
+            var at: Vector2 = anchor + delta
+            if not grid.world_is_walkable(at) or grid.find_path(from, at).is_empty():
+                continue
+            world.set("rep_pos", at)
+            if world.call("_nearest_entity") == i and world.call("_entity_in_interact_range", i):
+                stand = at
+                break
+        if not _check(stand != Vector2.INF, "no nearby E interaction for " + String(entity.name)):
+            return false
+        var role := int(world.call("_campus_role_for", entity))
+        if shots.has(role):
+            var actors: Dictionary = world.get("campus_role_motion")
+            var actor := Motion.new()
+            actors[role] = actor
+            world.call("_update_campus_role_motion", 0.07)
+            if not _check(actor.walking and Placement.on_land(world, anchor + actor.offset), "named participant did not step along clear land"):
+                return false
+            checked_roles[role] = true
+            if graphical:
+                world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0, -36))
+                world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 1.55)
+                panel.hide()
+                world.queue_redraw()
+                await _frames(4)
+                var shot := get_tree().root.get_texture().get_image()
+                if not _check(shot != null and not shot.is_empty() and shot.save_png("user://npc-release-proof/" + shots[role] + ".png") == OK, "failed to capture the actual NPC approach"):
+                    return false
+        var e := InputEventKey.new()
+        e.keycode = KEY_E
+        e.pressed = true
+        Input.parse_input_event(e)
+        await _frames(2)
+        var title := world.get("dialog_title") as Label
+        if not _check(int(world.get("selected_entity_idx")) == i and title.text.to_lower().contains(String(entity.name).to_lower()), "E did not open the original representative dialogue: " + String(entity.name) + " got " + title.text):
+            return false
+        var up := InputEventKey.new()
+        up.keycode = KEY_E
+        up.pressed = false
+        Input.parse_input_event(up)
+    return _check(checked_roles.size() == shots.size(), "the energy, treasury, and finance representatives were not all exercised")

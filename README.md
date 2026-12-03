@@ -74,3 +74,7 @@ Use **NAV → Infrastructure → Energy Market → More Sources → Oil 25 MW**.
 system adds 25 MW of nameplate capacity at an 80% capacity factor. Rotate it,
 store it, or redeploy the same unit without paying again. The pumpjack occupies
 one dedicated pad and does not replace the campus’s existing power equipment.
+
+v0.170 replaces obstructed representative locations with nearby reachable
+positions. Walk up and press **E** to open the same dialogue and contracts.
+Finance, Treasury, and Energy representatives now take approach steps on land.

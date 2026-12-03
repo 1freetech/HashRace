@@ -209,6 +209,12 @@ jobs:
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/npc/hashrace-npc-$index.png"
           done
+          for name in shore-energy shore-treasury shore-finance; do
+            screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/npc-release-proof/$name.png"
+            test -s "$screenshot"
+            cp "$screenshot" "visual-proof/npc/hashrace-$name.png"
+          done
+          cp visual-proof/npc/hashrace-shore-energy.png visual-proof/hashrace-screenshot.png
 
       - name: Buy and store approved campus power systems in the exported Linux game
         if: matrix.platform == 'linux-x64'
@@ -225,9 +231,6 @@ jobs:
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
           done
-          # The inline release page image comes from this exact build with the
-          # new gameplay feature actually bought and rendered in the campaign.
-          cp visual-proof/campus/hashrace-pumpjack-left.png visual-proof/hashrace-screenshot.png
 
       - name: Render the purchased hall and moving NPC in the exported Linux game
         if: matrix.platform == 'linux-x64'
@@ -372,6 +375,10 @@ jobs:
             test -s "release/npc/hashrace-npc-$index.png"
             mv "release/npc/hashrace-npc-$index.png" release/
           done
+          for name in shore-energy shore-treasury shore-finance; do
+            test -s "release/npc/hashrace-$name.png"
+            mv "release/npc/hashrace-$name.png" release/
+          done
           rmdir release/npc
           for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored; do
             test -s "release/campus/hashrace-$name.png"
@@ -411,6 +418,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.170 moves blocked representatives onto nearby dry, reachable ground. Their names, character art, relationships, and contract and conversation targets stay intact. The Energy, Treasury, and Finance representatives now have room for their directional approach steps.
 
           v0.169 brings the original four-view pumpjack into the playable Oil Field + Generator. Open NAV → Infrastructure → Energy Market → More Sources → Oil 25 MW to buy, deploy, turn, store, or redeploy it. The unit costs \$3.2 million, adds 25 MW of nameplate capacity, and uses a dedicated solid pad without replacing the campus’s other power source.
 
