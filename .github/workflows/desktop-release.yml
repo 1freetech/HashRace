@@ -267,6 +267,10 @@ jobs:
           if ($archives.Count -ne 1) { throw "Expected exactly one Windows package" }
           Expand-Archive $archives[0].FullName -DestinationPath playable
           $exe = (Resolve-Path 'playable/HashRace.exe').Path
+          $version = $archives[0].Name -replace '^HashRace-v', '' -replace '-windows-x64.zip$', ''
+          if ((Get-Item $exe).VersionInfo.ProductVersion -ne $version) {
+            throw "Windows executable version does not match the packaged release version"
+          }
           $log = Join-Path $env:RUNNER_TEMP 'hashrace-npc-windows.log'
           $p = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$log`" -- --npc-release-proof" -PassThru
           if (-not $p.WaitForExit(120000)) {
