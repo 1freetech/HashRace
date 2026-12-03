@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "fuel_tank"
+display_name = "Fuel Reserve Tank"
+category = "ENERGY"
+slot_type = "POWER"
+price = 38000.0
+deployable = true
+effect = "fuel_reserve"
+effect_amount = 6.0
+effect_unit = "MWh reserve"
+visual = "fuel_tank"
+description = "Stores purchased diesel fuel for up to 6 MWh of existing generator output. Adds no nameplate capacity. Fuel is drawn only in a power shortfall."

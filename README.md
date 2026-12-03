@@ -91,6 +91,8 @@ Turn it, store it, or redeploy it alongside the existing oil unit and mining hal
 
 v0.181 adds the uploaded four-view Electrical Substation. Open NAV → Infrastructure → Facilities → Electrical Substation. It costs $240,000, adds up to 0.8 percentage points of modeled uptime while deployed, and does not generate power. Rotate, store or redeploy it on its own pad.
 
+v0.185 adds the original buyable Fuel Reserve Tank with four facings and finite, prepaid reserve fuel. Open Infrastructure → Diesel / Hydrogen → Diesel Generator → Fuel Reserve. No new nameplate MW.
+
 v0.184 gives Power Systems Lead Imani Vale a distinct four-facing sprite and greeting step in the default 2D campaign, without changing her contract menu.
 
 v0.183 gives rival representative Juno Kade original four-facing idle and walking art, with a short greeting step and the original E-key contract menu.

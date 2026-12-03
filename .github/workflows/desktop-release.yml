@@ -236,7 +236,7 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
           grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
           mkdir -p visual-proof/campus
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored fuel-tank-up fuel-tank-down fuel-tank-left fuel-tank-right fuel-tank-stored; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
@@ -394,7 +394,7 @@ jobs:
             mv "release/npc/hashrace-$name.png" release/
           done
           rmdir release/npc
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored fuel-tank-up fuel-tank-down fuel-tank-left fuel-tank-right fuel-tank-stored; do
             test -s "release/campus/hashrace-$name.png"
             mv "release/campus/hashrace-$name.png" release/
           done
@@ -405,7 +405,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-imani-vale-approach.png"
+          SCREENSHOT="hashrace-fuel-tank-left.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -433,6 +433,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.185 puts the uploaded four-facing Fuel Reserve Tank into the live 2D campaign. Open NAV → Infrastructure → Diesel / Hydrogen → Diesel Generator → Fuel Reserve. The tank stores prepaid fuel for existing diesel equipment, not new nameplate MW. Buy, fill, turn, and store it on its own service pad.
 
           v0.184 gives Imani Vale, the Power Systems Lead, a distinctive four-direction sprite and a greeting step in the default 2D campaign. Press E within reach for the existing rival contracts.
 

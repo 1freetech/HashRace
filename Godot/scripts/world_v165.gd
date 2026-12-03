@@ -19,6 +19,9 @@ const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const BackupArt = preload("res://scripts/backup_generator_art.gd")
+const FuelTankArt = preload("res://scripts/fuel_tank_art.gd")
+# Fictional campaign price per MWh delivered by an existing diesel module.
+const RESERVED_FUEL_PRICE_PER_MWH := 110.0
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
@@ -30,6 +33,7 @@ const DEDICATED_POWER_ART := {
     HydroLoopArt.ITEM_ID: HydroLoopArt,
     SubstationArt.ITEM_ID: SubstationArt,
     BackupArt.ITEM_ID: BackupArt,
+    FuelTankArt.ITEM_ID: FuelTankArt,
 }
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
@@ -49,6 +53,11 @@ var backup_facing := 2
 var backup_pad := Vector2.ZERO
 var backup_rect := Rect2()
 var backup_owned_cells: Array[Vector2i] = []
+
+var fuel_tank_facing := 2
+var fuel_tank_pad := Vector2.ZERO
+var fuel_tank_rect := Rect2()
+var fuel_tank_owned_cells: Array[Vector2i] = []
 
 var cooler_facing := 2
 var cooler_pad := Vector2.ZERO
@@ -624,6 +633,9 @@ func _energy_action_label(item_id: String, mw: float) -> String:
     return super._energy_action_label(item_id, mw)
 
 func _buy_and_deploy_energy(item_id: String) -> void:
+    if item_id == FuelTankArt.ITEM_ID:
+        _open_fuel_tank()
+        return
     if item_id in DEDICATED_POWER_ART:
         _open_campus_power_item(item_id)
         return
@@ -670,8 +682,12 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
         previous_menu = "_open_energy_market_more"
     elif item_id == BackupArt.ITEM_ID:
         previous_menu = "_open_infrastructure_inventory"
+    if item_id == V165_DIESEL_ASSET_ID:
+        actions.append({"label":"FUEL RESERVE", "call":Callable(self, "_open_fuel_tank")})
     actions.append({"label":"BACK", "call":Callable(self, previous_menu)})
     _set_actions(actions)
+    if item_id == V165_DIESEL_ASSET_ID:
+        _fit_energy_action_row()
 
 func _dedicated_power_facing(item_id: String) -> int:
     match item_id:
@@ -729,6 +745,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_hydro_loop_pad()
     _sync_substation_pad()
     _sync_backup_pad()
+    _sync_fuel_tank_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -871,7 +888,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     # Building positions and 48 px roads vary by starting company. Expand
     # locally, rather than forcing a single coordinate or placing on a road.
     var service_radii := [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]
-    if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID]:
+    if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID]:
         service_radii.append_array([672, 720, 768, 816, 864])
     for radius in service_radii:
         for shift in range(-radius, radius + 1, 48):
@@ -902,6 +919,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(SubstationArt.destination(substation_pad).grow(10.0))
     if item_id != BackupArt.ITEM_ID and backup_pad != Vector2.ZERO:
         campus_exclusions.append(BackupArt.destination(backup_pad).grow(10.0))
+    if item_id != FuelTankArt.ITEM_ID and fuel_tank_pad != Vector2.ZERO:
+        campus_exclusions.append(FuelTankArt.destination(fuel_tank_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -946,7 +965,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
 
@@ -1260,6 +1279,39 @@ func _draw_backup_equipment() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, backup_rect, BackupArt.ground(backup_pad))
 
+func _sync_fuel_tank_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in fuel_tank_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        fuel_tank_owned_cells.clear()
+        fuel_tank_pad = Vector2.ZERO
+        fuel_tank_rect = Rect2()
+        return
+    if fuel_tank_pad != Vector2.ZERO:
+        return
+    fuel_tank_pad = _find_dedicated_power_pad(FuelTankArt.ITEM_ID)
+    if fuel_tank_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(FuelTankArt.ground(fuel_tank_pad)):
+        if grid_nav.is_walkable(cell):
+            fuel_tank_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_fuel_tank_equipment() -> void:
+    fuel_tank_rect = Rect2()
+    if fuel_tank_pad == Vector2.ZERO or rep_pos.distance_to(fuel_tank_pad) > 560.0:
+        return
+    var foot := FuelTankArt.ground(fuel_tank_pad)
+    var frame := FuelTankArt.texture(fuel_tank_facing)
+    if frame == null:
+        return
+    fuel_tank_rect = FuelTankArt.destination(fuel_tank_pad)
+    draw_ellipse_shadow(fuel_tank_pad, 53.0, 8.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, fuel_tank_rect, FuelTankArt.ground(fuel_tank_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1311,6 +1363,7 @@ func _draw_world_props_pixel() -> void:
     _draw_hydro_loop_plant()
     _draw_substation_equipment()
     _draw_backup_equipment()
+    _draw_fuel_tank_equipment()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
@@ -1991,3 +2044,107 @@ func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
 
 func debug_v165_field_operator_ready() -> bool:
     return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 256         and V165_FIELD_OPERATOR_SHEET.get_height() == 256         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))
+
+# Existing generators can briefly use their idle nameplate headroom. The tank
+# stores prepaid fuel, expressed as its deliverable electricity equivalent,
+# and adds neither a generator nor passive MW. Previewing is side-effect free.
+func _fuel_tank_capacity() -> float:
+    return float(infrastructure_inventory.item_resource(FuelTankArt.ITEM_ID).effect_amount)
+
+func _reserved_fuel_mwh() -> float:
+    return clampf(float(player.get("reserved_diesel_mwh", 0.0)), 0.0, _fuel_tank_capacity())
+
+func _fuel_delivery_quote() -> float:
+    return ceilf(maxf(0.0, _fuel_tank_capacity() - _reserved_fuel_mwh()) * RESERVED_FUEL_PRICE_PER_MWH)
+
+func _diesel_reserve_headroom_mw() -> float:
+    var fuel_source = infrastructure_inventory.item_resource(V165_DIESEL_ASSET_ID)
+    return maxf(0.0, float(fuel_source.power_output_mw) - float(fuel_source.effective_power_output_mw())) * infrastructure_inventory.deployed_quantity(V165_DIESEL_ASSET_ID)
+
+func _open_fuel_tank(note: String = "") -> void:
+    var id := FuelTankArt.ITEM_ID
+    var installed := infrastructure_inventory.deployed_quantity(id) > 0
+    var stored := infrastructure_inventory.stored_quantity(id)
+    var item = infrastructure_inventory.item_resource(id)
+    dialog_title.text = "FUEL RESERVE TANK"
+    dialog_text.text = "$%d per tank • %.1f / %.1f MWh fuel reserve • %s\n" % [int(item.price), _reserved_fuel_mwh(), _fuel_tank_capacity(), "Installed" if installed else ("Stored" if stored else "Not owned")]
+    dialog_text.text += "Prepay fuel for a power shortfall. No new MW; requires deployed diesel.\nExisting diesel reserve limit: %.0f kW • Fill cost: $%d" % [_diesel_reserve_headroom_mw() * 1000.0, int(_fuel_delivery_quote())]
+    if not note.is_empty():
+        dialog_text.text += "\n" + note
+    var actions: Array = []
+    if installed:
+        if _fuel_delivery_quote() > 0.0:
+            actions.append({"label":"FILL RESERVE", "call":Callable(self,"_manage_fuel_tank").bind("fill")})
+        actions.append({"label":"TURN " + FuelTankArt.FACINGS[(fuel_tank_facing + 1) % 4], "call":Callable(self,"_manage_fuel_tank").bind("turn")})
+        actions.append({"label":"STORE 1", "call":Callable(self,"_manage_fuel_tank").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self,"_manage_fuel_tank").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self,"_manage_fuel_tank").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self,"_open_campus_power_item").bind(V165_DIESEL_ASSET_ID)})
+    _set_actions(actions)
+    _fit_energy_action_row()
+
+func _manage_fuel_tank(action: String) -> void:
+    var id := FuelTankArt.ITEM_ID
+    var installed := infrastructure_inventory.deployed_quantity(id) > 0
+    var ok := false
+    match action:
+        "buy":
+            if infrastructure_inventory.quantity(id) == 0:
+                ok = infrastructure_inventory.purchase_and_deploy(id, player)
+        "deploy":
+            ok = infrastructure_inventory.deploy(id, player)
+        "store":
+            ok = infrastructure_inventory.undeploy(id, player)
+        "turn":
+            if installed:
+                fuel_tank_facing = (fuel_tank_facing + 1) % 4
+                ok = true
+        "fill":
+            var quote := _fuel_delivery_quote()
+            if installed and quote > 0.0 and float(player["cash"]) >= quote:
+                player["cash"] = float(player["cash"]) - quote
+                player["reserved_diesel_mwh"] = _fuel_tank_capacity()
+                ok = true
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_fuel_tank("Updated fuel reserve." if ok else "No change. Check cash or available campus space.")
+
+func _period_dispatch(days: float) -> Dictionary:
+    var normal := super._period_dispatch(days)
+    normal["fuel_draw_mwh"] = 0.0
+    if days <= 0.0 or infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) == 0 or _reserved_fuel_mwh() <= 0.0:
+        return normal
+    var hours := days * 24.0
+    var total_load := maxf(0.0, _machine_load_kw() / 1000.0)
+    var critical_load := total_load * CRITICAL_LOAD_SHARE
+    var unmet := float(normal["curtailed_mining_mwh"]) + critical_load * hours * (1.0 - float(normal["critical_service_ratio"]))
+    var fuel_draw := minf(minf(unmet, _diesel_reserve_headroom_mw() * hours), _reserved_fuel_mwh())
+    if fuel_draw <= 0.00001:
+        return normal
+    var supplemental := PowerDispatch.simulate_period(_generation_without_storage_mw() + fuel_draw / hours, total_load - critical_load, critical_load, _battery_count(), _battery_soc_mwh(), _battery_reserve_pct(), hours)
+    supplemental["fuel_draw_mwh"] = fuel_draw
+    return supplemental
+
+func _scaled_financial_preview(days: float) -> Dictionary:
+    var preview := super._scaled_financial_preview(days)
+    var fuel_draw := float(_period_dispatch(days)["fuel_draw_mwh"]) if infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0 else 0.0
+    # A refill was already paid for; do not bill the reserve as ordinary power.
+    var credit := minf(float(preview["power_cost"]), fuel_draw * 1000.0 * _effective_power_cost())
+    preview["power_cost"] = float(preview["power_cost"]) - credit
+    preview["profit"] = float(preview["profit"]) + credit
+    preview["fuel_draw_mwh"] = fuel_draw
+    return preview
+
+func _end_quarter() -> void:
+    var previous_days := elapsed_campaign_days
+    var days := minf(turn_length_days(), maxf(0.0, float(campaign_years) * DAYS_PER_YEAR - elapsed_campaign_days))
+    var spent := float(_period_dispatch(days)["fuel_draw_mwh"]) if live_quarter_confirmation_pending and not campaign_complete else 0.0
+    super._end_quarter()
+    if elapsed_campaign_days > previous_days and spent > 0.0:
+        player["reserved_diesel_mwh"] = maxf(0.0, _reserved_fuel_mwh() - spent)
+        _refresh_ui()
+        if not campaign_complete:
+            dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
