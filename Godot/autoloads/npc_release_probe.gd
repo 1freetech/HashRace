@@ -141,8 +141,10 @@ func _check_npc_access(world: Node2D, from: Vector2) -> bool:
         if not _check(entity.npc_visual_seed_anchor == moved[i] and moved[i] != anchor, "moved representative lost its appearance seed"):
             return false
         world.call("_activate_workspace", "world")
+        world.set("selected_entity_idx", -1)
         var stand := Vector2.INF
-        for delta in [Vector2(0, 49), Vector2(-49, 0), Vector2(49, 0), Vector2(0, -49)]:
+        # A sideways approach keeps both sprites visible in the real capture.
+        for delta in [Vector2(62, 0), Vector2(-62, 0), Vector2(51, 0), Vector2(-51, 0), Vector2(45, 38), Vector2(-45, 38), Vector2(0, 49), Vector2(0, -49)]:
             var at: Vector2 = anchor + delta
             if not grid.world_is_walkable(at) or grid.find_path(from, at).is_empty():
                 continue
