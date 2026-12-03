@@ -5,6 +5,11 @@ const ARG := "--campus-asset-proof"
 const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
 const OIL := "oil_field"
+const GEOTHERMAL := "geothermal_generator"
+const HallArt = preload("res://scripts/modular_mining_hall.gd")
+const GeothermalArt = preload("res://scripts/geothermal_plant.gd")
+const Placement = preload("res://scripts/campus_npc_placement.gd")
+const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
@@ -38,7 +43,7 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
         return false
     shop.pressed.emit()
     await _frames(2)
-    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR"}
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK"}
     var listing := _button(row, names.get(item, ""))
     if not _check(listing != null, "source is not purchasable in the normal shop: " + item):
         return false
@@ -146,7 +151,9 @@ func _run() -> void:
         return
     if not await _pumpjack(world, inventory, company, initial_mw, graphical):
         return
-    print("CAMPUS ASSET PROOF PASS: power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    if not await _geothermal(world, inventory, company, initial_mw, graphical):
+        return
+    print("CAMPUS ASSET PROOF PASS: geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -220,3 +227,166 @@ func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dicti
     if not await _use_inventory(world, inventory, OIL, "DEPLOY STORED"):
         return false
     return _check(inventory.deployed_quantity(OIL) == 1 and is_equal_approx(float(company["mw"]), baseline_mw + output) and is_equal_approx(float(company["cash"]), cash - price), "redeploy must restore power without rebuying the equipment")
+
+func _geothermal(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
+    var item = inventory.item_resource(GEOTHERMAL)
+    var geo_price: float = item.price
+    var initial_cash := float(company["cash"])
+    var initial_average := inventory.current_energy_output_mw()
+    var nav: Variant = world.get("grid_nav")
+    var panel := world.get("dialog_panel") as Control
+    var row := world.get("action_row") as HBoxContainer
+    # Reserve the expansion hall first. Its original C-01 footprint stays live.
+    world.call("_activate_workspace", "infrastructure")
+    for label in ["FACILITIES", "BUY + DEPLOY HALL"]:
+        await _frames(2)
+        var action := _button(row, label)
+        if not _check(action != null, "facility market routing missing at " + label):
+            return false
+        action.pressed.emit()
+    await _frames(2)
+    if not _check(inventory.deployed_quantity(HallArt.ITEM_ID) == 1, "could not buy hall before geothermal"):
+        return false
+    var hall_slots := int(company["machine_capacity"])
+    var after_hall_cash := float(company["cash"])
+    var oil_cells: Array = (world.get("pumpjack_owned_cells") as Array).duplicate()
+    var oil_pad: Vector2 = world.get("pumpjack_pad")
+    var oil_mw := float(inventory.item_resource(OIL).power_output_mw)
+    if not _check(after_hall_cash < initial_cash and hall_slots >= 1200 and oil_pad != Vector2.ZERO, "oil and hall need to be present for the geothermal overlap test"):
+        return false
+    company["cash"] = geo_price - 1.0
+    world.call("_activate_workspace", "infrastructure")
+    for label in ["ENERGY MARKET", "MORE SOURCES", "GEOTHERMAL 25 MW", "BUY + DEPLOY"]:
+        await _frames(2)
+        var action := _button(row, label)
+        if not _check(action != null, "geothermal market routing missing at " + label):
+            return false
+        # Buttons must be clickable, not merely present in the control tree.
+        if graphical and not _check(get_tree().root.get_visible_rect().encloses(action.get_global_rect()), "geothermal market button is off screen: " + label):
+            return false
+        action.pressed.emit()
+    await _frames(2)
+    if not _check(inventory.quantity(GEOTHERMAL) == 0 and is_equal_approx(float(company["cash"]), geo_price - 1.0), "unaffordable geothermal purchase changed funds or stock"):
+        return false
+    company["cash"] = after_hall_cash
+    # Also prove inventory cannot charge for a deployment rejected by the map.
+    var map_guard := inventory.campus_pad_available
+    inventory.campus_pad_available = func(_id: String) -> bool: return false
+    var rejected := not inventory.purchase_and_deploy(GEOTHERMAL, company)
+    inventory.campus_pad_available = map_guard
+    if not _check(rejected and inventory.quantity(GEOTHERMAL) == 0 and is_equal_approx(float(company["cash"]), after_hall_cash), "a rejected pad must not charge cash or create stock"):
+        return false
+
+    if not await _use_inventory(world, inventory, GEOTHERMAL, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("geothermal_pad")
+    var cells: Array = (world.get("geothermal_owned_cells") as Array).duplicate()
+    if not _check(inventory.deployed_quantity(GEOTHERMAL) == 1 and anchor != Vector2.ZERO and not cells.is_empty() and is_equal_approx(float(company["cash"]), after_hall_cash - geo_price) and is_equal_approx(float(company["mw"]), baseline_mw + oil_mw + 25.0) and is_equal_approx(inventory.current_energy_output_mw() - initial_average, 23.25), "geothermal cash, deployed capacity or average output is incorrect"):
+        return false
+    var geo_rect := GeothermalArt.destination(anchor)
+    var origin: Vector2 = world.call("_energy_campus_origin")
+    var hall_center: Vector2 = world.call("_v168_container_position", origin)
+    var cap: float = world.call("_v114_capacity_mw_for_site", world.call("_player_hq_center"))
+    var container_size: Vector2 = world.call("_v128_container_size", cap)
+    if not _check(not geo_rect.intersects(PumpArt.destination(oil_pad)) and not geo_rect.intersects(HallArt.destination(hall_center, container_size)), "geothermal art overlaps the installed hall or oil plant"):
+        return false
+    for raw_bounds in world.call("_archive_prop_visual_bounds"):
+        if not _check(not geo_rect.intersects(raw_bounds), "geothermal sprite overlaps an independently rendered archive prop"):
+            return false
+    if not _check(not inventory.purchase_and_deploy(GEOTHERMAL, company) and is_equal_approx(float(company["cash"]), after_hall_cash - geo_price), "duplicate geothermal pad charged cash"):
+        return false
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and cell not in oil_cells, "geothermal cells are not solid and exclusively owned"):
+            return false
+    var view_position := _find_geothermal_view_position(world, anchor, nav, geo_rect)
+    if not _check(view_position != Vector2.INF, "no reachable clear ground beside the deployed geothermal unit"):
+        return false
+    world.set("rep_pos", view_position)
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(3, -30))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.0)
+    var frames := ["UP", "DOWN", "LEFT", "RIGHT"]
+    var regions := {}
+    for i in range(frames.size()):
+        if i > 0 and not await _use_inventory(world, inventory, GEOTHERMAL, "TURN " + frames[i]):
+            return false
+        var art := GeothermalArt.texture(i)
+        if not _check(art != null and int(world.get("geothermal_facing")) == i and world.get("geothermal_pad") == anchor and world.get("geothermal_owned_cells") == cells, "geothermal turning moved the unit or its collision"):
+            return false
+        regions[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get("geothermal_rect") == geo_rect, "geothermal sprite was not drawn in the live game") or not _capture("geothermal-" + frames[i].to_lower()):
+                return false
+    if not _check(regions.size() == 4, "geothermal art did not supply distinct frames"):
+        return false
+
+    if not await _use_inventory(world, inventory, GEOTHERMAL, "STORE 1"):
+        return false
+    if not _check(world.get("geothermal_pad") == Vector2.ZERO and inventory.stored_quantity(GEOTHERMAL) == 1 and is_equal_approx(float(company["mw"]), baseline_mw + oil_mw) and is_equal_approx(inventory.current_energy_output_mw(), initial_average), "storage did not remove geothermal output and leave oil output"):
+        return false
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "geothermal storage left collision behind"):
+            return false
+    for cell in oil_cells:
+        if not _check(not nav.is_walkable(cell), "geothermal storage cleared oil collision"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _check(world.get("geothermal_rect") == Rect2(), "stored geothermal plant remains visible") or not _capture("geothermal-stored"):
+            return false
+
+    # Reverse deployment order: first stored geothermal, then the existing oil.
+    if not await _use_inventory(world, inventory, OIL, "STORE 1") or not await _use_inventory(world, inventory, GEOTHERMAL, "DEPLOY STORED"):
+        return false
+    var again: Vector2 = world.get("geothermal_pad")
+    var again_cells: Array = (world.get("geothermal_owned_cells") as Array).duplicate()
+    if not await _use_inventory(world, inventory, OIL, "DEPLOY STORED"):
+        return false
+    var oil_again: Vector2 = world.get("pumpjack_pad")
+    if not _check(inventory.deployed_quantity(GEOTHERMAL) == 1 and again != Vector2.ZERO and oil_again != Vector2.ZERO and not GeothermalArt.destination(again).intersects(PumpArt.destination(oil_again)) and int(company["machine_capacity"]) == hall_slots and world.get("geothermal_owned_cells") == again_cells and is_equal_approx(float(company["mw"]), baseline_mw + oil_mw + 25.0) and is_equal_approx(float(company["cash"]), after_hall_cash - geo_price), "reverse-order redeployment changes pads, machines, cash or capacity"):
+        return false
+    for cell in again_cells:
+        if not _check(not nav.is_walkable(cell), "oil redeployment cleared geothermal collision"):
+            return false
+    if graphical:
+        var middle := (again + oil_again) * 0.5
+        world.set("rep_pos", middle + Vector2(5, 64))
+        world.set_meta("hashrace_whole_map_camera_target", middle + Vector2(0, -30))
+        world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 0.9)
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _check(world.get("geothermal_rect") == GeothermalArt.destination(again) and world.get("pumpjack_rect") == PumpArt.destination(oil_again), "coexisting equipment did not render"):
+            return false
+        if not _capture("geothermal-and-oil"):
+            return false
+    return true
+
+
+func _find_geothermal_view_position(world: Node2D, anchor: Vector2, nav, plant: Rect2) -> Vector2:
+    var no_cover: Array[Rect2] = [plant]
+    for bounds in world.call("_archive_prop_visual_bounds"):
+        no_cover.append(bounds)
+    var ground_origin: Vector2 = world.call("_energy_campus_origin")
+    no_cover.append(Rect2(ground_origin + Vector2(-384, -332), Vector2(316, 272)))
+    for data in world.get("entities"):
+        var entity: Dictionary = data
+        if WorldScale.is_building_kind(entity["kind"]):
+            no_cover.append(WorldScale.visual_rect(entity["kind"], entity["pos"]))
+    for offset in [Vector2(75, 42), Vector2(-75, 42), Vector2(56, 68), Vector2(-56, 68), Vector2(0, 78), Vector2(112, 15), Vector2(-112, 15), Vector2(88, -32), Vector2(-88, -32)]:
+        var point: Vector2 = anchor + offset
+        if not Placement.on_land(world, point) or nav.find_path(world.get("rep_pos"), point).is_empty():
+            continue
+        var figure := Rect2(point - Vector2(24, 28), Vector2(48, 72))
+        var clear := true
+        for bounds in no_cover:
+            if figure.intersects(bounds):
+                clear = false
+                break
+        if clear:
+            return point
+    return Vector2.INF

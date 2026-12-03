@@ -78,3 +78,8 @@ one dedicated pad and does not replace the campus’s existing power equipment.
 v0.170 replaces obstructed representative locations with nearby reachable
 positions. Walk up and press **E** to open the same dialogue and contracts.
 Finance, Treasury, and Energy representatives now take approach steps on land.
+
+v0.171 adds the original four-view **Geothermal Power Block** to the playable
+2D campaign. Open **NAV → Infrastructure → Energy Market → More Sources →
+Geothermal 25 MW**. It costs $5.5M and provides 25 MW nameplate (23.25 MW average).
+Turn it, store it, or redeploy it alongside the existing oil unit and mining hall.
