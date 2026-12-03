@@ -12,11 +12,18 @@ const HYDROGEN_ASSET_ID := "hydrogen_fuel_cell"
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
 const GeothermalPlant = preload("res://scripts/geothermal_plant.gd")
 const LpgGeneratorArt = preload("res://scripts/lpg_generator_art.gd")
+const MethaneGeneratorArt = preload("res://scripts/methane_generator_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
     LpgGeneratorArt.ITEM_ID: LpgGeneratorArt,
+    MethaneGeneratorArt.ITEM_ID: MethaneGeneratorArt,
 }
+var methane_facing := 0
+var methane_pad := Vector2.ZERO
+var methane_rect := Rect2()
+var methane_owned_cells: Array[Vector2i] = []
+
 var lpg_facing := 0
 var lpg_pad := Vector2.ZERO
 var lpg_rect := Rect2()
@@ -384,8 +391,10 @@ func _open_campus_power_shop() -> void:
         {"label":"HYDROGEN FUEL CELL", "call":Callable(self, "_open_campus_power_item").bind(HYDROGEN_ASSET_ID)},
         {"label":"OIL FIELD + GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(OilPumpjack.ITEM_ID)},
         {"label":"GEOTHERMAL POWER BLOCK", "call":Callable(self, "_open_campus_power_item").bind(GeothermalPlant.ITEM_ID)},
+        {"label":"METHANE 8 MW", "call":Callable(self, "_open_campus_power_item").bind(MethaneGeneratorArt.ITEM_ID)},
         {"label":"BACK", "call":Callable(self, "_open_infrastructure_inventory")}
     ])
+    _fit_energy_action_row()
 
 func _open_energy_market() -> void:
     _open_energy_page(["solar_array", "wind_farm", "gas_turbine", LpgGeneratorArt.ITEM_ID], true)
@@ -455,6 +464,7 @@ func _dedicated_power_facing(item_id: String) -> int:
     match item_id:
         GeothermalPlant.ITEM_ID: return geothermal_facing
         LpgGeneratorArt.ITEM_ID: return lpg_facing
+        MethaneGeneratorArt.ITEM_ID: return methane_facing
         _: return pumpjack_facing
 
 func _turn_dedicated_power(item_id: String) -> void:
@@ -462,6 +472,7 @@ func _turn_dedicated_power(item_id: String) -> void:
     match item_id:
         GeothermalPlant.ITEM_ID: geothermal_facing = facing
         LpgGeneratorArt.ITEM_ID: lpg_facing = facing
+        MethaneGeneratorArt.ITEM_ID: methane_facing = facing
         OilPumpjack.ITEM_ID: pumpjack_facing = facing
     queue_redraw()
     _open_campus_power_item(item_id)
@@ -494,6 +505,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_pumpjack_pad()
     _sync_geothermal_pad()
     _sync_lpg_pad()
+    _sync_methane_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -635,6 +647,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(GeothermalPlant.destination(geothermal_pad).grow(10.0))
     if item_id != LpgGeneratorArt.ITEM_ID and lpg_pad != Vector2.ZERO:
         campus_exclusions.append(LpgGeneratorArt.destination(lpg_pad).grow(10.0))
+    if item_id != MethaneGeneratorArt.ITEM_ID and methane_pad != Vector2.ZERO:
+        campus_exclusions.append(MethaneGeneratorArt.destination(methane_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -777,12 +791,43 @@ func _draw_lpg_plant() -> void:
     draw_ellipse_shadow(lpg_pad, 39.0, 7.0)
     _draw_grounded_approved_energy(frame, lpg_rect, LpgGeneratorArt.ground(lpg_pad))
 
+func _sync_methane_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(MethaneGeneratorArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in methane_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        methane_owned_cells.clear()
+        methane_pad = Vector2.ZERO
+        methane_rect = Rect2()
+        return
+    if methane_pad != Vector2.ZERO:
+        return
+    methane_pad = _find_dedicated_power_pad(MethaneGeneratorArt.ITEM_ID)
+    if methane_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(MethaneGeneratorArt.ground(methane_pad)):
+        if grid_nav.is_walkable(cell):
+            methane_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_methane_plant() -> void:
+    methane_rect = Rect2()
+    if methane_pad == Vector2.ZERO or rep_pos.distance_to(methane_pad) > 560.0:
+        return
+    var frame := MethaneGeneratorArt.texture(methane_facing)
+    if frame == null:
+        return
+    methane_rect = MethaneGeneratorArt.destination(methane_pad)
+    draw_ellipse_shadow(methane_pad, 41.0, 7.0)
+    _draw_grounded_approved_energy(frame, methane_rect, MethaneGeneratorArt.ground(methane_pad))
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     _draw_campus_ground_scenery()
     super._draw_world_props_pixel()
     _draw_geothermal_plant()
     _draw_lpg_plant()
+    _draw_methane_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
