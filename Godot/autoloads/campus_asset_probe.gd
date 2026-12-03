@@ -17,6 +17,8 @@ const HydroLoop = preload("res://scripts/hydro_loop_art.gd")
 const LOOP := HydroLoop.ITEM_ID
 const Substation = preload("res://scripts/electrical_substation_art.gd")
 const SUBSTATION := Substation.ITEM_ID
+const Backup = preload("res://scripts/backup_generator_art.gd")
+const BACKUP := Backup.ITEM_ID
 const COOLER := DryCooler.ITEM_ID
 const AiRack = preload("res://scripts/ai_operations_rack_art.gd")
 const RACK := AiRack.ITEM_ID
@@ -52,15 +54,17 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     world.call("_activate_workspace", "infrastructure")
     await _frames(2)
     var row := world.get("action_row") as HBoxContainer
-    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW", COAL:"COAL 40 MW", COOLER:"C-01 DRY COOLER", RACK:"AI OPERATIONS RACK", LOOP:"HYDRO COOLING LOOP", SUBSTATION:"ELECTRICAL SUBSTATION"}
+    var names := {DIESEL:"DIESEL GENERATOR", HYDROGEN:"HYDROGEN FUEL CELL", OIL:"OIL FIELD + GENERATOR", GEOTHERMAL:"GEOTHERMAL POWER BLOCK", LPG:"LPG 6 MW", METHANE:"METHANE 8 MW", COAL:"COAL 40 MW", COOLER:"C-01 DRY COOLER", RACK:"AI OPERATIONS RACK", LOOP:"HYDRO COOLING LOOP", SUBSTATION:"ELECTRICAL SUBSTATION", BACKUP:"POWER CONTAINER"}
     var route := ["ENERGY MARKET", "MORE SOURCES", names[COAL]] if item == COAL else ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]
     if item in [COOLER, RACK, LOOP, SUBSTATION]:
         route = ["FACILITIES", names[item]]
+    elif item == BACKUP:
+        route = [names[item]]
     for label in route:
         var listing := _button(row, label)
         if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
             return false
-        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
+        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION, BACKUP] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
             return false
         listing.pressed.emit()
         await _frames(2)
@@ -189,7 +193,9 @@ func _run() -> void:
         return
     if not await _substation(world, inventory, company, graphical):
         return
-    print("CAMPUS ASSET PROOF PASS: electrical substation cash, modeled uptime and no added MW; hydro loop cash, 1.2 MW thermal, independent pad and storage; AI rack cash, 35 kW load, 30 kW heat, uptime bonus and clean storage; dry cooler cash, 450 kW cooling, lower heat, no generation and clean storage; coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    if not await _backup(world, inventory, company, graphical):
+        return
+    print("CAMPUS ASSET PROOF PASS: power container cash, 2 MW rated, 0.70 MW average, four views and owned pad; electrical substation cash, modeled uptime and no added MW; hydro loop cash, 1.2 MW thermal, independent pad and storage; AI rack cash, 35 kW load, 30 kW heat, uptime bonus and clean storage; dry cooler cash, 450 kW cooling, lower heat, no generation and clean storage; coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -921,3 +927,97 @@ func _substation(world: Node2D, inventory: InfrastructureInventory, company: Dic
     company["energy_idx"] = initial_source
     company["cooling_level"] = initial_cooling
     return _check(ok, "redeploying a stored substation charged again or did not restore reliability")
+
+
+func _backup(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
+    # Exercise marginal uptime below the model ceiling, independent of purchased generation.
+    var initial_source := int(company["energy_idx"])
+    var initial_cooling := int(company["cooling_level"])
+    company["energy_idx"] = 4
+    company["cooling_level"] = 0
+    var cash := float(company["cash"])
+    var mw := float(company["mw"])
+    var old_bonus: float = inventory.deployed_uptime_bonus()
+    var old_uptime: float = world.call("_uptime")
+    var generation := inventory.current_energy_output_mw()
+    var effective: float = world.call("_effective_available_mw")
+    var panel := world.get("dialog_panel") as Control
+    var nav: Variant = world.get("grid_nav")
+    var neighbor_cells: Array = world.get("coal_owned_cells") + world.get("lpg_owned_cells") + world.get("methane_owned_cells") + world.get("geothermal_owned_cells") + world.get("pumpjack_owned_cells") + world.get("cooler_owned_cells") + world.get("ai_rack_owned_cells") + world.get("hydro_loop_owned_cells") + world.get("substation_owned_cells")
+    if not _check(not neighbor_cells.is_empty(), "missing coexisting systems before backup test"):
+        return false
+    company["cash"] = 209999.0
+    if not await _use_inventory(world, inventory, BACKUP, "BUY + DEPLOY"):
+        return false
+    if not _check(inventory.quantity(BACKUP) == 0 and company["cash"] == 209999.0, "unaffordable backup changed cash or inventory"):
+        return false
+    company["cash"] = cash
+    var guard := inventory.campus_pad_available
+    inventory.campus_pad_available = func(_id: String) -> bool: return false
+    var denied := not inventory.purchase_and_deploy(BACKUP, company)
+    inventory.campus_pad_available = guard
+    if not _check(denied and company["cash"] == cash and inventory.quantity(BACKUP) == 0, "unavailable backup pad still allowed payment"):
+        return false
+    if not await _use_inventory(world, inventory, BACKUP, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("backup_pad")
+    var rect := Backup.destination(anchor)
+    var cells: Array = (world.get("backup_owned_cells") as Array).duplicate()
+    if not _check(anchor != Vector2.ZERO and not cells.is_empty() and inventory.deployed_quantity(BACKUP) == 1 and company["cash"] == cash - 210000.0 and is_equal_approx(inventory.deployed_uptime_bonus(), old_bonus + 0.005) and is_equal_approx(world.call("_uptime"), minf(old_uptime + 0.005, 0.999)) and world.call("_uptime") > old_uptime and is_equal_approx(inventory.current_energy_output_mw(), generation + 0.7) and is_equal_approx(world.call("_effective_available_mw"), effective + 0.7) and is_equal_approx(company["mw"], mw + 2.0), "backup did not charge or improve uptime, or added the wrong MW"):
+        return false
+    if not _check(not inventory.purchase_and_deploy(BACKUP, company) and company["cash"] == cash - 210000.0, "duplicate backup charged cash"):
+        return false
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and cell not in neighbor_cells, "backup footprint is not independently solid"):
+            return false
+    for bounds in world.call("_archive_prop_visual_bounds"):
+        if not _check(not rect.intersects(bounds), "backup overlaps archive props"):
+            return false
+    var bounds: Array[Rect2] = []
+    bounds.assign(world.call("_archive_prop_visual_bounds"))
+    var position: Vector2 = world.call("_dedicated_equipment_approach", rect, anchor, bounds)
+    if not _check(position != Vector2.INF and not nav.find_path(world.get("rep_pos"), position).is_empty(), "backup has no walkable approach"):
+        return false
+    world.set("rep_pos", position)
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(1, -38))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+    var frames := {}
+    for index in range(4):
+        var rotation := (index + 2) % 4
+        var facing: String = Backup.FACINGS[rotation]
+        if index > 0 and not await _use_inventory(world, inventory, BACKUP, "TURN " + facing):
+            return false
+        var art := Backup.texture(rotation)
+        if not _check(art != null and world.get("backup_facing") == rotation and world.get("backup_pad") == anchor and world.get("backup_owned_cells") == cells, "backup rotation altered the service platform"):
+            return false
+        frames[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get("backup_rect") == rect, "backup not drawn in current scene") or not _capture("backup-" + facing.to_lower()):
+                return false
+    if not _check(frames.size() == 4, "missing an approved backup direction"):
+        return false
+    if not await _use_inventory(world, inventory, BACKUP, "STORE 1"):
+        return false
+    if not _check(world.get("backup_pad") == Vector2.ZERO and world.get("backup_rect") == Rect2() and inventory.stored_quantity(BACKUP) == 1 and is_equal_approx(inventory.deployed_uptime_bonus(), old_bonus) and is_equal_approx(world.call("_uptime"), old_uptime) and is_equal_approx(inventory.current_energy_output_mw(), generation) and is_equal_approx(world.call("_effective_available_mw"), effective) and is_equal_approx(company["mw"], mw), "stored backup kept its effect or rendering"):
+        return false
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "stored backup left a solid cell"):
+            return false
+    for cell in neighbor_cells:
+        if not _check(not nav.is_walkable(cell), "storing the backup cleared a different system"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(6)
+        if not _capture("backup-stored"):
+            return false
+    if not await _use_inventory(world, inventory, BACKUP, "DEPLOY STORED"):
+        return false
+    var ok: bool = inventory.deployed_quantity(BACKUP) == 1 and world.get("backup_pad") != Vector2.ZERO and company["cash"] == cash - 210000.0 and is_equal_approx(inventory.deployed_uptime_bonus(), old_bonus + 0.005) and is_equal_approx(inventory.current_energy_output_mw(), generation + 0.7) and is_equal_approx(world.call("_effective_available_mw"), effective + 0.7)
+    company["energy_idx"] = initial_source
+    company["cooling_level"] = initial_cooling
+    return _check(ok, "redeploying a stored backup charged again or did not restore output and reliability")

@@ -5,15 +5,16 @@
 [resource]
 script = ExtResource("1_item")
 id = "backup_gen"
-display_name = "Backup Generator"
+display_name = "Power Container"
 category = "RESILIENCE"
 slot_type = "POWER"
 price = 210000.0
 deployable = true
 power_output_mw = 2.000
 capacity_factor = 0.350
-effect = "uptime"
-effect_amount = 0.0050
-effect_unit = "uptime"
-visual = "generator"
-description = "Backup Generator used by the Hash Race infrastructure and physical deployment systems."
+effect = "energy_source"
+effect_amount = 2.0
+effect_unit = "MW"
+uptime_bonus = 0.0050
+visual = "backup_power_container"
+description = "The 2 MW Power Container adds 0.70 MW of modeled average output at 35% capacity factor. Backup plant uses the original four-view campus blueprint."

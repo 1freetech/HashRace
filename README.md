@@ -91,6 +91,8 @@ Turn it, store it, or redeploy it alongside the existing oil unit and mining hal
 
 v0.181 adds the uploaded four-view Electrical Substation. Open NAV → Infrastructure → Facilities → Electrical Substation. It costs $240,000, adds up to 0.8 percentage points of modeled uptime while deployed, and does not generate power. Rotate, store or redeploy it on its own pad.
 
+v0.182 adds the uploaded four-view Power Container to the live 2D campaign. Open NAV → Infrastructure → Power Container. It costs $210,000, adds 2 MW nameplate and 0.70 MW modeled average output at its existing 35% capacity factor, and occupies its own pad. Rotate, store or redeploy it without replacing the diesel or hydrogen units.
+
 v0.180 gives the catering and event partnership representatives distinct four-direction sprites and greeting steps in the default 2D campaign. Approach either representative and press E for the original partnership dialogue. Partnership costs and effects are unchanged.
 
 v0.179 adds the original four-view Hydro Cooling Loop to the playable campus. Open NAV → Infrastructure → Facilities → Hydro Cooling Loop. It costs $280,000 and removes up to 1.2 MW of heat in the simulation while deployed, without generating power. Rotate, store or redeploy it on its own pad.
