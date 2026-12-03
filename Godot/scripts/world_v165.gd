@@ -18,6 +18,7 @@ const DryCoolerArt = preload("res://scripts/dry_cooler_art.gd")
 const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
+const BackupArt = preload("res://scripts/backup_generator_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
@@ -28,6 +29,7 @@ const DEDICATED_POWER_ART := {
     AiRackArt.ITEM_ID: AiRackArt,
     HydroLoopArt.ITEM_ID: HydroLoopArt,
     SubstationArt.ITEM_ID: SubstationArt,
+    BackupArt.ITEM_ID: BackupArt,
 }
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
@@ -43,6 +45,10 @@ var substation_facing := 2
 var substation_pad := Vector2.ZERO
 var substation_rect := Rect2()
 var substation_owned_cells: Array[Vector2i] = []
+var backup_facing := 2
+var backup_pad := Vector2.ZERO
+var backup_rect := Rect2()
+var backup_owned_cells: Array[Vector2i] = []
 
 var cooler_facing := 2
 var cooler_pad := Vector2.ZERO
@@ -420,6 +426,7 @@ func _settle_blocked_npcs() -> void:
 func _open_infrastructure_inventory() -> void:
     super._open_infrastructure_inventory()
     _append_dialog_action("DIESEL / HYDROGEN", Callable(self, "_open_campus_power_shop"), 190.0)
+    _append_dialog_action("POWER CONTAINER", Callable(self, "_open_campus_power_item").bind(BackupArt.ITEM_ID), 190.0)
 
 func _open_facilities_market() -> void:
     super._open_facilities_market()
@@ -655,6 +662,8 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
         previous_menu = "_open_energy_market"
     elif item_id == CoalPlantArt.ITEM_ID:
         previous_menu = "_open_energy_market_more"
+    elif item_id == BackupArt.ITEM_ID:
+        previous_menu = "_open_infrastructure_inventory"
     actions.append({"label":"BACK", "call":Callable(self, previous_menu)})
     _set_actions(actions)
 
@@ -664,6 +673,7 @@ func _dedicated_power_facing(item_id: String) -> int:
         LpgGeneratorArt.ITEM_ID: return lpg_facing
         MethaneGeneratorArt.ITEM_ID: return methane_facing
         CoalPlantArt.ITEM_ID: return coal_facing
+        BackupArt.ITEM_ID: return backup_facing
         _: return pumpjack_facing
 
 func _turn_dedicated_power(item_id: String) -> void:
@@ -673,6 +683,7 @@ func _turn_dedicated_power(item_id: String) -> void:
         LpgGeneratorArt.ITEM_ID: lpg_facing = facing
         MethaneGeneratorArt.ITEM_ID: methane_facing = facing
         CoalPlantArt.ITEM_ID: coal_facing = facing
+        BackupArt.ITEM_ID: backup_facing = facing
         OilPumpjack.ITEM_ID: pumpjack_facing = facing
     queue_redraw()
     _open_campus_power_item(item_id)
@@ -711,6 +722,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_ai_rack_pad()
     _sync_hydro_loop_pad()
     _sync_substation_pad()
+    _sync_backup_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -853,7 +865,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     # Building positions and 48 px roads vary by starting company. Expand
     # locally, rather than forcing a single coordinate or placing on a road.
     var service_radii := [144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624]
-    if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID]:
+    if item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID]:
         service_radii.append_array([672, 720, 768, 816, 864])
     for radius in service_radii:
         for shift in range(-radius, radius + 1, 48):
@@ -882,6 +894,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(HydroLoopArt.destination(hydro_loop_pad).grow(10.0))
     if item_id != SubstationArt.ITEM_ID and substation_pad != Vector2.ZERO:
         campus_exclusions.append(SubstationArt.destination(substation_pad).grow(10.0))
+    if item_id != BackupArt.ITEM_ID and backup_pad != Vector2.ZERO:
+        campus_exclusions.append(BackupArt.destination(backup_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -926,7 +940,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
 
@@ -1207,6 +1221,39 @@ func _draw_substation_equipment() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, substation_rect, SubstationArt.ground(substation_pad))
 
+func _sync_backup_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(BackupArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in backup_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        backup_owned_cells.clear()
+        backup_pad = Vector2.ZERO
+        backup_rect = Rect2()
+        return
+    if backup_pad != Vector2.ZERO:
+        return
+    backup_pad = _find_dedicated_power_pad(BackupArt.ITEM_ID)
+    if backup_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(BackupArt.ground(backup_pad)):
+        if grid_nav.is_walkable(cell):
+            backup_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_backup_equipment() -> void:
+    backup_rect = Rect2()
+    if backup_pad == Vector2.ZERO or rep_pos.distance_to(backup_pad) > 560.0:
+        return
+    var foot := BackupArt.ground(backup_pad)
+    var frame := BackupArt.texture(backup_facing)
+    if frame == null:
+        return
+    backup_rect = BackupArt.destination(backup_pad)
+    draw_ellipse_shadow(backup_pad, 74.0, 9.0)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, backup_rect, BackupArt.ground(backup_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1257,6 +1304,7 @@ func _draw_world_props_pixel() -> void:
     _draw_ai_rack_plant()
     _draw_hydro_loop_plant()
     _draw_substation_equipment()
+    _draw_backup_equipment()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
