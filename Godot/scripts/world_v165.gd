@@ -15,6 +15,7 @@ const LpgGeneratorArt = preload("res://scripts/lpg_generator_art.gd")
 const MethaneGeneratorArt = preload("res://scripts/methane_generator_art.gd")
 const CoalPlantArt = preload("res://scripts/coal_plant_art.gd")
 const DryCoolerArt = preload("res://scripts/dry_cooler_art.gd")
+const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const DEDICATED_POWER_ART := {
     OilPumpjack.ITEM_ID: OilPumpjack,
     GeothermalPlant.ITEM_ID: GeothermalPlant,
@@ -22,7 +23,13 @@ const DEDICATED_POWER_ART := {
     MethaneGeneratorArt.ITEM_ID: MethaneGeneratorArt,
     CoalPlantArt.ITEM_ID: CoalPlantArt,
     DryCoolerArt.ITEM_ID: DryCoolerArt,
+    AiRackArt.ITEM_ID: AiRackArt,
 }
+var ai_rack_facing := 0
+var ai_rack_pad := Vector2.ZERO
+var ai_rack_rect := Rect2()
+var ai_rack_owned_cells: Array[Vector2i] = []
+
 var cooler_facing := 2
 var cooler_pad := Vector2.ZERO
 var cooler_rect := Rect2()
@@ -400,6 +407,7 @@ func _open_infrastructure_inventory() -> void:
 func _open_facilities_market() -> void:
     super._open_facilities_market()
     _append_dialog_action("C-01 DRY COOLER", Callable(self, "_open_dry_cooler"), 186.0)
+    _append_dialog_action("AI OPERATIONS RACK", Callable(self, "_open_ai_rack"), 180.0)
 
 func _open_dry_cooler(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(DryCoolerArt.ITEM_ID)
@@ -437,6 +445,43 @@ func _manage_dry_cooler(action: String) -> void:
     _refresh_energy_status()
     queue_redraw()
     _open_dry_cooler("Updated the cooling system." if ok else "Need enough cash and a clear equipment pad. No charge.")
+
+func _open_ai_rack(note: String = "") -> void:
+    var item = infrastructure_inventory.item_resource(AiRackArt.ITEM_ID)
+    var deployed := infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID)
+    var stored := infrastructure_inventory.stored_quantity(AiRackArt.ITEM_ID)
+    dialog_title.text = "AI OPERATIONS RACK // AUTOMATION AND TELEMETRY"
+    dialog_text.text = "$%d per unit  |  %.0f kW load / %.0f kW heat\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+        int(item.price), item.power_draw_mw * 1000.0, item.heat_generated_mw * 1000.0, int(player["cash"]), deployed, stored,
+        _facility_temperature_c(), AiRackArt.FACINGS[ai_rack_facing]
+    ]
+    dialog_text.text += "Adds a small uptime bonus when deployed. The rack draws power and adds heat; it does not add miners or generate electricity.\n" + note
+    var actions: Array = []
+    if deployed > 0:
+        actions.append({"label":"TURN " + AiRackArt.FACINGS[(ai_rack_facing + 1) % 4], "call":Callable(self, "_turn_ai_rack")})
+        actions.append({"label":"STORE 1", "call":Callable(self, "_manage_ai_rack").bind("store")})
+    elif stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_ai_rack").bind("deploy")})
+    else:
+        actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_manage_ai_rack").bind("buy")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_facilities_market")})
+    _set_actions(actions)
+
+func _turn_ai_rack() -> void:
+    ai_rack_facing = (ai_rack_facing + 1) % 4
+    queue_redraw()
+    _open_ai_rack()
+
+func _manage_ai_rack(action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(AiRackArt.ITEM_ID, player)
+        "deploy": ok = infrastructure_inventory.deploy(AiRackArt.ITEM_ID, player)
+        "store": ok = infrastructure_inventory.undeploy(AiRackArt.ITEM_ID, player)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    _open_ai_rack("Updated the AI operations rack." if ok else "Need enough cash and a clear equipment pad. No charge.")
 
 func _open_campus_power_shop() -> void:
     dialog_title.text = "CAMPUS POWER // BUY, DEPLOY, STORE"
@@ -570,6 +615,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_methane_pad()
     _sync_coal_pad()
     _sync_cooler_pad()
+    _sync_ai_rack_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -732,6 +778,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(CoalPlantArt.destination(coal_pad).grow(10.0))
     if item_id != DryCoolerArt.ITEM_ID and cooler_pad != Vector2.ZERO:
         campus_exclusions.append(DryCoolerArt.destination(cooler_pad).grow(10.0))
+    if item_id != AiRackArt.ITEM_ID and ai_rack_pad != Vector2.ZERO:
+        campus_exclusions.append(AiRackArt.destination(ai_rack_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
@@ -967,6 +1015,44 @@ func _draw_cooler_plant() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, cooler_rect, DryCoolerArt.ground(cooler_pad))
 
+func _sync_ai_rack_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in ai_rack_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        ai_rack_owned_cells.clear()
+        ai_rack_pad = Vector2.ZERO
+        ai_rack_rect = Rect2()
+        return
+    if ai_rack_pad != Vector2.ZERO:
+        return
+    ai_rack_pad = _find_dedicated_power_pad(AiRackArt.ITEM_ID)
+    if ai_rack_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(AiRackArt.ground(ai_rack_pad)):
+        if grid_nav.is_walkable(cell):
+            ai_rack_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_ai_rack_plant() -> void:
+    ai_rack_rect = Rect2()
+    if ai_rack_pad == Vector2.ZERO or rep_pos.distance_to(ai_rack_pad) > 560.0:
+        return
+    var foot := AiRackArt.ground(ai_rack_pad)
+    var frame := AiRackArt.texture(ai_rack_facing)
+    if frame == null:
+        return
+    ai_rack_rect = AiRackArt.destination(ai_rack_pad)
+    draw_ellipse_shadow(ai_rack_pad, 28.0, 5.5)
+    draw_rect(foot, Color("6a7776"), true)
+    draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
+    _draw_grounded_approved_energy(frame, ai_rack_rect, AiRackArt.ground(ai_rack_pad))
+
+func _draw_site_container(_center: Vector2, _accent: Color) -> void:
+    # The legacy implementation rendered only a generic rack. The approved
+    # live artwork now has an independent pad and must not appear twice.
+    pass
+
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     _draw_campus_ground_scenery()
@@ -976,6 +1062,7 @@ func _draw_world_props_pixel() -> void:
     _draw_methane_plant()
     _draw_coal_plant()
     _draw_cooler_plant()
+    _draw_ai_rack_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
