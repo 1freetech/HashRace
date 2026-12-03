@@ -7,6 +7,7 @@ const Placement := preload("res://scripts/campus_npc_placement.gd")
 const Art := preload("res://scripts/campus_npc_art.gd")
 const Imani := preload("res://scripts/imani_vale_art.gd")
 const Juno := preload("res://scripts/juno_kade_art.gd")
+const Rook := preload("res://scripts/rook_calder_art.gd")
 const Motion := preload("res://scripts/campus_npc_motion.gd")
 
 func _ready() -> void:
@@ -128,7 +129,9 @@ func _run() -> void:
         return
     if not await _check_rival_sprite(world, before, Imani, "Imani Vale", "imani", "imani-vale-approach"):
         return
-    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator and both Juno Kade and Imani Vale, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
+    if not await _check_rival_sprite(world, before, Rook, "Rook Calder", "rook", "rook-calder-approach"):
+        return
+    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator plus Juno Kade, Imani Vale and Rook Calder, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
 
 func _check_npc_access(world: Node2D, from: Vector2) -> bool:
