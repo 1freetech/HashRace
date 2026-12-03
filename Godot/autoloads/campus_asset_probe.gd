@@ -2,6 +2,7 @@ extends Node
 ## Makes real in-game purchases on the actual desktop executable.
 
 const ARG := "--campus-asset-proof"
+const FUEL_ARG := "--fuel-reserve-proof"
 const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
 const OIL := "oil_field"
@@ -31,7 +32,9 @@ const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
-    if OS.get_cmdline_user_args().has(ARG):
+    if OS.get_cmdline_user_args().has(FUEL_ARG):
+        call_deferred("_run_fuel_proof")
+    elif OS.get_cmdline_user_args().has(ARG):
         call_deferred("_run")
 
 func _check(ok: bool, reason: String) -> bool:
@@ -199,9 +202,7 @@ func _run() -> void:
         return
     if not await _backup(world, inventory, company, graphical):
         return
-    if not await _fuel_tank(world, inventory, company, graphical):
-        return
-    print("CAMPUS ASSET PROOF PASS: paid finite diesel reserve, no new nameplate, settlement only, four facings and owned pad; power container cash, 2 MW rated, 0.70 MW average, four views and owned pad; electrical substation cash, modeled uptime and no added MW; hydro loop cash, 1.2 MW thermal, independent pad and storage; AI rack cash, 35 kW load, 30 kW heat, uptime bonus and clean storage; dry cooler cash, 450 kW cooling, lower heat, no generation and clean storage; coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
+    print("CAMPUS ASSET PROOF PASS: power container cash, 2 MW rated, 0.70 MW average, four views and owned pad; electrical substation cash, modeled uptime and no added MW; hydro loop cash, 1.2 MW thermal, independent pad and storage; AI rack cash, 35 kW load, 30 kW heat, uptime bonus and clean storage; dry cooler cash, 450 kW cooling, lower heat, no generation and clean storage; coal cash, 40 MW, 34.4 MW average, four views and independent pad; methane cash, 8 MW, 7.36 MW average, four views and independent pad; LPG cash, 6 MW, 5.7 MW average, four views, separate pad and storage; geothermal cash, 25 MW, 23.25 MW average, four views, independent pads; power purchases, cash/MW, displacement, four pumpjack views, owned-cell storage and redeploy; display=", DisplayServer.get_name())
     tree.quit(0)
 
 func _pumpjack(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, baseline_mw: float, graphical: bool) -> bool:
@@ -1028,6 +1029,40 @@ func _backup(world: Node2D, inventory: InfrastructureInventory, company: Diction
     company["cooling_level"] = initial_cooling
     return _check(ok, "redeploying a stored backup charged again or did not restore output and reliability")
 
+func _run_fuel_proof() -> void:
+    var tree := get_tree()
+    await _frames(5)
+    var menu := tree.current_scene
+    var start := _button(menu, "START MINING RACE") if menu != null else null
+    if not _check(start != null, "default menu missing in fuel proof"):
+        return
+    start.pressed.emit()
+    await _frames(15)
+    var world := tree.current_scene as Node2D
+    if not _check(world != null and world.scene_file_path == "res://scenes/world.tscn", "wrong world in fuel proof"):
+        return
+    var inventory := world.get("infrastructure_inventory") as InfrastructureInventory
+    if not _check(inventory != null, "no default campaign inventory in fuel proof"):
+        return
+    var company: Dictionary = world.get("player")
+    company["cash"] = 50_000_000.0
+    world.set("computer_offer_next_seconds", 3600.0)
+    var origin: Vector2 = world.call("_energy_campus_origin")
+    world.set("rep_pos", origin + Vector2(0,65))
+    world.set_meta("hashrace_whole_map_capture_camera", true)
+    world.set_meta("hashrace_whole_map_camera_target", origin)
+    if not await _use_inventory(world, inventory, BACKUP, "BUY + DEPLOY"):
+        return
+    if not await _use_inventory(world, inventory, DIESEL, "BUY + DEPLOY"):
+        return
+    if not await _use_inventory(world, inventory, DIESEL, "STORE 1"):
+        return
+    print("FUEL RESERVE PROOF: started default 2D campaign, installed a neighbor and stored diesel")
+    if not await _fuel_tank(world, inventory, company, DisplayServer.get_name() != "headless"):
+        return
+    print("FUEL RESERVE PROOF PASS: paid finite diesel reserve, no new nameplate, settlement only, four facings and owned pad; display=", DisplayServer.get_name())
+    tree.quit(0)
+
 func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
     var cash := float(company["cash"])
     var nominal := float(company["mw"])
@@ -1076,6 +1111,7 @@ func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dict
     world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0, -36))
     world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.04)
     var panel := world.get("dialog_panel") as Control
+    print("FUEL RESERVE PROOF: purchased, installed and filled tank through the shop")
     var poses := {}
     for step in range(4):
         var i := (step + 2) % 4
@@ -1092,9 +1128,12 @@ func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dict
             await _frames(5)
             if not _check(world.get("fuel_tank_rect") == rect, "fuel tank was not drawn") or not _capture("fuel-tank-" + facing.to_lower()):
                 return false
+    print("FUEL RESERVE PROOF: checked all four facings")
     if not _check(poses.size() == 4, "missing distinct fuel tank frames"):
         return false
-    company["machines"] = 200000
+    company["machines"] = 1
+    var unit_kw: float = world.call("_machine_load_kw")
+    company["machines"] = ceili((float(world.call("_generation_without_storage_mw")) + 1.0) * 1000.0 / unit_kw)
     var without_diesel: Dictionary = world.call("_period_dispatch", 1.0)
     if not _check(is_zero_approx(without_diesel["fuel_draw_mwh"]), "reserve invented power without diesel"):
         return false
@@ -1116,6 +1155,8 @@ func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dict
             return false
     if not await _use_inventory(world, inventory, DIESEL, "DEPLOY STORED"):
         return false
+    var stressed_fleet := ceili((float(world.call("_generation_without_storage_mw")) + 1.0) * 1000.0 / unit_kw)
+    company["machines"] = stressed_fleet
     var before: Dictionary = world.call("_period_dispatch", 1.0)
     var after_diesel_cash := float(company["cash"])
     if not _check(is_zero_approx(before["fuel_draw_mwh"]), "stored tank supplied dispatch"):
@@ -1125,7 +1166,7 @@ func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dict
     company["machines"] = 0
     if not _check(is_zero_approx(world.call("_period_dispatch", 1.0)["fuel_draw_mwh"]), "reserve burned at no mining demand"):
         return false
-    company["machines"] = 200000
+    company["machines"] = stressed_fleet
     var active: Dictionary = world.call("_period_dispatch", 1.0)
     var again: Dictionary = world.call("_scaled_financial_preview", 1.0)
     if not _check(company["cash"] == after_diesel_cash and is_equal_approx(active["fuel_draw_mwh"], 1.44) and is_equal_approx(again["fuel_draw_mwh"], 1.44) and active["mining_service_ratio"] > before["mining_service_ratio"] and is_equal_approx(world.call("_reserved_fuel_mwh"), 6.0), "reserve preview exceeded diesel headroom or changed real stock/cash"):

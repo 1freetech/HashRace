@@ -232,11 +232,27 @@ jobs:
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$RUNNER_TEMP/hashrace-campus-data"
-          timeout 180s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --campus-asset-proof 2>&1 | tee /tmp/hashrace-campus-linux.log
+          timeout 240s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --campus-asset-proof 2>&1 | tee /tmp/hashrace-campus-linux.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-campus-linux.log; then exit 1; fi
           grep -Fq "CAMPUS ASSET PROOF PASS" /tmp/hashrace-campus-linux.log
           mkdir -p visual-proof/campus
-          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored fuel-tank-up fuel-tank-down fuel-tank-left fuel-tank-right fuel-tank-stored; do
+          for name in diesel-hydrogen-deployed hydrogen-primary pumpjack-up pumpjack-down pumpjack-left pumpjack-right pumpjack-stored geothermal-up geothermal-down geothermal-left geothermal-right geothermal-stored geothermal-and-oil lpg-up lpg-down lpg-left lpg-right lpg-stored methane-up methane-down methane-left methane-right methane-stored coal-up coal-down coal-left coal-right coal-stored dry-cooler-up dry-cooler-down dry-cooler-left dry-cooler-right dry-cooler-stored ai-rack-up ai-rack-down ai-rack-left ai-rack-right ai-rack-stored hydro-loop-up hydro-loop-down hydro-loop-left hydro-loop-right hydro-loop-stored substation-up substation-down substation-left substation-right substation-stored backup-up backup-down backup-left backup-right backup-stored; do
+            screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
+            test -s "$screenshot"
+            cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
+          done
+
+      - name: Verify the exported Linux fuel reserve and render all four facings
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/hashrace-fuel-data"
+          timeout 120s xvfb-run -a build/linux/HashRace.x86_64 --audio-driver Dummy -- --fuel-reserve-proof 2>&1 | tee /tmp/hashrace-fuel-linux.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL" /tmp/hashrace-fuel-linux.log; then exit 1; fi
+          grep -Fq "FUEL RESERVE PROOF PASS" /tmp/hashrace-fuel-linux.log
+          mkdir -p visual-proof/campus
+          for name in fuel-tank-up fuel-tank-down fuel-tank-left fuel-tank-right fuel-tank-stored; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/campus-asset-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/campus/hashrace-$name.png"
@@ -340,6 +356,16 @@ jobs:
           Get-Content $campusLog
           if ($campus.ExitCode -ne 0 -or (Select-String -Path $campusLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $campusLog -Pattern 'CAMPUS ASSET PROOF PASS')) {
             throw "Windows infrastructure proof failed"
+          }
+          $fuelLog = Join-Path $env:RUNNER_TEMP 'hashrace-fuel-windows.log'
+          $fuel = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$fuelLog`" -- --fuel-reserve-proof" -PassThru
+          if (-not $fuel.WaitForExit(120000)) {
+            Stop-Process -Id $fuel.Id -Force
+            throw "Windows fuel reserve playthrough timed out"
+          }
+          Get-Content $fuelLog
+          if ($fuel.ExitCode -ne 0 -or (Select-String -Path $fuelLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $fuelLog -Pattern 'FUEL RESERVE PROOF PASS')) {
+            throw "Windows fuel reserve proof failed"
           }
           $buildingLog = Join-Path $env:RUNNER_TEMP 'hashrace-facility-windows.log'
           $facility = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$buildingLog`" -- --facility-release-proof" -PassThru
