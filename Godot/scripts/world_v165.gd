@@ -1913,12 +1913,12 @@ func _campus_role_for(entity: Dictionary) -> int:
     return int(CAMPUS_ROLES_BY_PARTNER.get(String(PARTNERS[index]["id"]), -1))
 
 func _draw_stationary_rep(entity: Dictionary) -> void:
-    if JunoArt.matches(entity):
+    if JunoArt.matches(entity) and JunoArt.sheet() != null:
         var anchor: Vector2 = entity["pos"]
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
         var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(JunoArt.SHEET, Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
+        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         juno_frame_drawn = cell
         return

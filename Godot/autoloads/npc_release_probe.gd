@@ -277,9 +277,10 @@ func _check_juno(world: Node2D, from: Vector2) -> bool:
             if not _check(juno_idx == -1 and entities[i].name == "Juno Kade", "Juno identity not unique"):
                 return false
             juno_idx = i
-    if not _check(juno_idx >= 0 and Juno.SHEET.get_size() == Vector2(480, 960), "Juno absent or atlas invalid"):
+    var sheet := Juno.sheet()
+    if not _check(juno_idx >= 0 and sheet != null and sheet.get_size() == Vector2(480, 960), "Juno absent or atlas invalid"):
         return false
-    var src := Juno.SHEET.get_image()
+    var src := sheet.get_image()
     var frames := {}
     for facing in Juno.ROWS:
         for pose in [0, 1, 3]:
