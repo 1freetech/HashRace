@@ -119,11 +119,14 @@ var field_operator_motion := CampusNpcMotion.new()
 var field_operator_frame_drawn := Vector2i(-1, -1)
 var imani_motion := CampusNpcMotion.new()
 var imani_frame_drawn := Vector2i(-1, -1)
+var rook_motion := CampusNpcMotion.new()
+var rook_frame_drawn := Vector2i(-1, -1)
 var juno_motion := CampusNpcMotion.new()
 var juno_frame_drawn := Vector2i(-1, -1)
 
 const CampusNpcArt = preload("res://scripts/campus_npc_art.gd")
 const ImaniArt = preload("res://scripts/imani_vale_art.gd")
+const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
@@ -2007,6 +2010,8 @@ func _update_campus_role_motion(delta: float) -> void:
             motion = juno_motion
         elif ImaniArt.matches(entity):
             motion = imani_motion
+        elif RookArt.matches(entity):
+            motion = rook_motion
         else:
             continue
         var position_on_map: Vector2 = entity["pos"]
@@ -2076,6 +2081,15 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), ImaniArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         imani_frame_drawn = cell
+        return
+    if RookArt.matches(entity) and RookArt.sheet() != null:
+        var anchor: Vector2 = entity["pos"]
+        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + rook_motion.offset)
+        var cell := RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose())
+        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
+        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), RookArt.region(cell))
+        _draw_neon_character_name(anchor, String(entity["name"]))
+        rook_frame_drawn = cell
         return
     var role := _campus_role_for(entity)
     if campus_role_textures.has(role):

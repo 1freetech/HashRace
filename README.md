@@ -120,3 +120,5 @@ energy systems remain part of the campaign. The release page embeds a current
 gameplay frame from the exact tested build.
 
 v0.186 adds the uploaded four-direction kVA Transformer. Open Infrastructure → Facilities → Electrical Substation → kVA Transformer. It reduces a bounded portion of modeled contracted energy costs without adding generation.
+
+v0.187 gives Site Infrastructure Lead Rook Calder original four-facing idle and walking art, a clear-ground greeting step and the same E-key rival contract menu.
