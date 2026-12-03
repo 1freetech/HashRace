@@ -59,6 +59,9 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     return true
 
 func _capture(name: String) -> bool:
+    var world := get_tree().current_scene
+    if not _check(world != null and not world.call("_negotiation_is_active"), "unrelated negotiation obscured " + name):
+        return false
     var folder := "user://campus-asset-proof"
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
     var img := get_tree().root.get_texture().get_image()
@@ -79,6 +82,10 @@ func _run() -> void:
     var inventory := world.get("infrastructure_inventory") as InfrastructureInventory
     if not _check(inventory != null, "no campaign inventory"):
         return
+    # The exported visual probe may take longer than the live offer timer on
+    # slower render workers. Postpone that unrelated random overlay in the
+    # probe only so the actual rendered power equipment stays visible.
+    world.set("computer_offer_next_seconds", 3600.0)
     var company: Dictionary = world.get("player")
     # Seed purchase money in the probe only. The buttons still charge list prices.
     company["cash"] = 50_000_000.0
