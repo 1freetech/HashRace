@@ -5,6 +5,7 @@ const ARG := "--npc-release-proof"
 const WORLD := "res://scenes/world.tscn"
 const Placement := preload("res://scripts/campus_npc_placement.gd")
 const Art := preload("res://scripts/campus_npc_art.gd")
+const Imani := preload("res://scripts/imani_vale_art.gd")
 const Juno := preload("res://scripts/juno_kade_art.gd")
 const Motion := preload("res://scripts/campus_npc_motion.gd")
 
@@ -123,9 +124,11 @@ func _run() -> void:
         return
     if not await _check_utility_operator(world, before):
         return
-    if not await _check_juno(world, before):
+    if not await _check_rival_sprite(world, before, Juno, "Juno Kade", "juno", "juno-kade-approach"):
         return
-    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator and Juno Kade, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
+    if not await _check_rival_sprite(world, before, Imani, "Imani Vale", "imani", "imani-vale-approach"):
+        return
+    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator and both Juno Kade and Imani Vale, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
 
 func _check_npc_access(world: Node2D, from: Vector2) -> bool:
@@ -268,28 +271,28 @@ func _check_utility_operator(world: Node2D, from: Vector2) -> bool:
     Input.parse_input_event(released)
     return _check(int(world.get("selected_entity_idx")) == operator_idx and title.text.to_lower().contains(String(npc.name).to_lower()), "walking sprite must preserve E and the original utility dialogue")
 
-func _check_juno(world: Node2D, from: Vector2) -> bool:
+func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String, key: String, capture: String) -> bool:
     var entities: Array = world.get("entities")
     var grid: Variant = world.get("grid_nav")
-    var juno_idx := -1
+    var rival_idx := -1
     for i in range(entities.size()):
-        if Juno.matches(entities[i]):
-            if not _check(juno_idx == -1 and entities[i].name == "Juno Kade", "Juno identity not unique"):
+        if art.matches(entities[i]):
+            if not _check(rival_idx == -1 and entities[i].name == name, name + " identity not unique"):
                 return false
-            juno_idx = i
-    var sheet := Juno.sheet()
-    if not _check(juno_idx >= 0 and sheet != null and sheet.get_size() == Vector2(480, 960), "Juno absent or atlas invalid"):
+            rival_idx = i
+    var sheet: Texture2D = art.sheet()
+    if not _check(rival_idx >= 0 and sheet != null and sheet.get_size() == Vector2(480, 960), name + " absent or atlas invalid"):
         return false
     var src := sheet.get_image()
     var frames := {}
-    for facing in Juno.ROWS:
+    for facing in art.ROWS:
         for pose in [0, 1, 3]:
-            var cell := Juno.frame(facing, pose != 0, pose)
-            var image := src.get_region(Rect2i(Juno.region(cell)))
+            var cell: Vector2i = art.frame(facing, pose != 0, pose)
+            var image := src.get_region(Rect2i(art.region(cell)))
             frames[image.get_data().hex_encode().sha256_text()] = true
-    if not _check(frames.size() == 12, "Juno requires twelve distinct idle and step frames"):
+    if not _check(frames.size() == 12, name + " requires twelve distinct idle and step frames"):
         return false
-    var entity: Dictionary = entities[juno_idx]
+    var entity: Dictionary = entities[rival_idx]
     var anchor: Vector2 = entity.pos
     var panel := world.get("dialog_panel") as Control
     world.call("_activate_workspace", "world")
@@ -302,15 +305,15 @@ func _check_juno(world: Node2D, from: Vector2) -> bool:
         if not grid.world_is_walkable(candidate) or grid.find_path(from, candidate).is_empty() or not grid.world_is_walkable(anchor + Vector2(0,43) + leading):
             continue
         world.set("rep_pos", candidate)
-        if world.call("_nearest_entity") == juno_idx and world.call("_entity_in_interact_range", juno_idx):
+        if world.call("_nearest_entity") == rival_idx and world.call("_entity_in_interact_range", rival_idx):
             stand = candidate
             break
-    if not _check(stand != Vector2.INF, "Juno lacks a clear approach in the default campaign"):
+    if not _check(stand != Vector2.INF, name + " lacks a clear approach in the default campaign"):
         return false
     var actor := Motion.new()
-    world.set("juno_motion", actor)
+    world.set(key + "_motion", actor)
     world.call("_update_campus_role_motion", 0.12)
-    if not _check(actor.walking and actor.offset.length() > 0 and grid.world_is_walkable(anchor + Vector2(0,43) + actor.offset), "Juno did not take a safe visible greeting step"):
+    if not _check(actor.walking and actor.offset.length() > 0 and grid.world_is_walkable(anchor + Vector2(0,43) + actor.offset), name + " did not take a safe visible greeting step"):
         return false
     if DisplayServer.get_name() != "headless":
         world.set_meta("hashrace_whole_map_capture_camera", true)
@@ -319,12 +322,12 @@ func _check_juno(world: Node2D, from: Vector2) -> bool:
         for _i in range(14):
             world.queue_redraw()
             await _frames(1)
-            if Vector2i(world.get("juno_frame_drawn")).x > 0:
+            if Vector2i(world.get(key + "_frame_drawn")).x > 0:
                 break
-        if not _check(Vector2i(world.get("juno_frame_drawn")).x > 0, "Juno walking frame was not rendered"):
+        if not _check(Vector2i(world.get(key + "_frame_drawn")).x > 0, name + " walking frame was not rendered"):
             return false
         var shot := get_tree().root.get_texture().get_image()
-        if not _check(shot != null and not shot.is_empty() and shot.save_png("user://npc-release-proof/juno-kade-approach.png") == OK, "Juno capture failed"):
+        if not _check(shot != null and not shot.is_empty() and shot.save_png("user://npc-release-proof/" + capture + ".png") == OK, name + " capture failed"):
             return false
     var e := InputEventKey.new()
     e.keycode = KEY_E
@@ -341,4 +344,4 @@ func _check_juno(world: Node2D, from: Vector2) -> bool:
     for node in actions.get_children():
         if node is Button and not node.is_queued_for_deletion():
             labels.append(node.text)
-    return _check(world.get("selected_entity_idx") == juno_idx and title.text.contains("Juno Kade") and "HOSTING CONTRACT" in labels and "POWER CONTRACT" in labels and "BUY ASIC LOT" in labels, "Juno’s existing rival negotiation menu did not open")
+    return _check(world.get("selected_entity_idx") == rival_idx and title.text.contains(name) and "HOSTING CONTRACT" in labels and "POWER CONTRACT" in labels and "BUY ASIC LOT" in labels, name + "’s existing rival negotiation menu did not open")
