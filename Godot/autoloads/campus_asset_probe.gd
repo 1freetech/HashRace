@@ -99,6 +99,8 @@ func _run() -> void:
     var nav: Variant = world.get("grid_nav")
     var diesel_cell := Vector2i(-1, -1)
     var hydrogen_cell := Vector2i(-1, -1)
+    var previous_owned: Array = []
+    var old_hydrogen_center := Vector2.ZERO
     if graphical:
         panel.hide()
         world.queue_redraw()
@@ -109,6 +111,8 @@ func _run() -> void:
         var hydrogen_foot: Rect2 = world.get("hydrogen_foot")
         diesel_cell = nav.world_to_cell(diesel_foot.get_center())
         hydrogen_cell = nav.world_to_cell(hydrogen_foot.get_center())
+        old_hydrogen_center = hydrogen_foot.get_center()
+        previous_owned = (world.get("hydrogen_owned_cells") as Array).duplicate()
         if not _check(diesel.size.x > 0.0 and hydrogen.size.x > 0.0 and not diesel.intersects(hydrogen) and not nav.is_walkable(diesel_cell) and not nav.is_walkable(hydrogen_cell), "both purchased sprites must appear separately with solid equipment feet"):
             return
         if not _capture("diesel-hydrogen-deployed"):
@@ -122,7 +126,12 @@ func _run() -> void:
         world.queue_redraw()
         await _frames(6)
         var new_hydrogen: Rect2 = world.get("hydrogen_foot")
-        if not _check(not nav.world_is_walkable(new_hydrogen.get_center()) and nav.is_walkable(hydrogen_cell), "hydrogen should move into the primary slot and free the old backup footprint"):
+        var rebuilt := new_hydrogen.size.x > 0.0 and new_hydrogen.get_center().distance_to(old_hydrogen_center) >= 100.0
+        var remaining: Array = []
+        for cell in previous_owned:
+            if not nav.is_walkable(cell):
+                remaining.append(cell)
+        if not _check(rebuilt and not nav.world_is_walkable(new_hydrogen.get_center()) and remaining.is_empty(), "hydrogen slot/owned-footprint mismatch: old=%s new=%s previous_owned=%s still_blocked=%s" % [old_hydrogen_center, new_hydrogen, previous_owned, remaining]):
             return
         if not _capture("hydrogen-primary"):
             return
