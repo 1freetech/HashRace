@@ -220,7 +220,7 @@ jobs:
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/npc/hashrace-npc-$index.png"
           done
-          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator juno-kade-approach; do
+          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator juno-kade-approach imani-vale-approach; do
             screenshot="$XDG_DATA_HOME/godot/app_userdata/Hash Race/npc-release-proof/$name.png"
             test -s "$screenshot"
             cp "$screenshot" "visual-proof/npc/hashrace-$name.png"
@@ -389,7 +389,7 @@ jobs:
             test -s "release/npc/hashrace-npc-$index.png"
             mv "release/npc/hashrace-npc-$index.png" release/
           done
-          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator juno-kade-approach; do
+          for name in shore-energy shore-treasury shore-finance utility-operator-approach catering-coordinator event-coordinator juno-kade-approach imani-vale-approach; do
             test -s "release/npc/hashrace-$name.png"
             mv "release/npc/hashrace-$name.png" release/
           done
@@ -405,7 +405,7 @@ jobs:
           done
           rmdir release/facility
           (cd release && sha256sum "$WINDOWS" "$LINUX" > SHA256SUMS.txt)
-          SCREENSHOT="hashrace-juno-kade-approach.png"
+          SCREENSHOT="hashrace-imani-vale-approach.png"
           SCREENSHOT_URL="https://github.com/${{ github.repository }}/releases/download/$VERSION/$SCREENSHOT"
           RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/$VERSION"
           SCREENSHOT_ALT="Hash Race $VERSION gameplay screenshot"
@@ -433,6 +433,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.184 gives Imani Vale, the Power Systems Lead, a distinctive four-direction sprite and a greeting step in the default 2D campaign. Press E within reach for the existing rival contracts.
 
           v0.183 gives Juno Kade, the Silicon Operations Lead, a distinct four-facing sprite with an animated greeting in the default 2D campaign. Approach Juno when playing as a rival company and press E for the original contracts. The contracts and outcomes are unchanged.
 

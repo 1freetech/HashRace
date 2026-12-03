@@ -91,6 +91,8 @@ Turn it, store it, or redeploy it alongside the existing oil unit and mining hal
 
 v0.181 adds the uploaded four-view Electrical Substation. Open NAV → Infrastructure → Facilities → Electrical Substation. It costs $240,000, adds up to 0.8 percentage points of modeled uptime while deployed, and does not generate power. Rotate, store or redeploy it on its own pad.
 
+v0.184 gives Power Systems Lead Imani Vale a distinct four-facing sprite and greeting step in the default 2D campaign, without changing her contract menu.
+
 v0.183 gives rival representative Juno Kade original four-facing idle and walking art, with a short greeting step and the original E-key contract menu.
 
 v0.182 adds the uploaded four-view Power Container to the live 2D campaign. Open NAV → Infrastructure → Power Container. It costs $210,000, adds 2 MW nameplate and 0.70 MW modeled average output at its existing 35% capacity factor, and occupies its own pad. Rotate, store or redeploy it without replacing the diesel or hydrogen units.
