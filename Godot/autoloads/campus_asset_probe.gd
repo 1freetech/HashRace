@@ -2,6 +2,7 @@ extends Node
 ## Makes real in-game purchases on the actual desktop executable.
 
 const ARG := "--campus-asset-proof"
+const FUEL_ARG := "--fuel-reserve-proof"
 const DIESEL := "diesel_generator"
 const HYDROGEN := "hydrogen_fuel_cell"
 const OIL := "oil_field"
@@ -19,6 +20,8 @@ const Substation = preload("res://scripts/electrical_substation_art.gd")
 const SUBSTATION := Substation.ITEM_ID
 const Backup = preload("res://scripts/backup_generator_art.gd")
 const BACKUP := Backup.ITEM_ID
+const FuelTank = preload("res://scripts/fuel_tank_art.gd")
+const TANK := FuelTank.ITEM_ID
 const COOLER := DryCooler.ITEM_ID
 const AiRack = preload("res://scripts/ai_operations_rack_art.gd")
 const RACK := AiRack.ITEM_ID
@@ -29,7 +32,9 @@ const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
-    if OS.get_cmdline_user_args().has(ARG):
+    if OS.get_cmdline_user_args().has(FUEL_ARG):
+        call_deferred("_run_fuel_proof")
+    elif OS.get_cmdline_user_args().has(ARG):
         call_deferred("_run")
 
 func _check(ok: bool, reason: String) -> bool:
@@ -58,13 +63,15 @@ func _use_inventory(world: Node, inventory: InfrastructureInventory, item: Strin
     var route := ["ENERGY MARKET", "MORE SOURCES", names[COAL]] if item == COAL else ["ENERGY MARKET" if item == LPG else "DIESEL / HYDROGEN", names.get(item, "")]
     if item in [COOLER, RACK, LOOP, SUBSTATION]:
         route = ["FACILITIES", names[item]]
+    elif item == TANK:
+        route = ["DIESEL / HYDROGEN", names[DIESEL], "FUEL RESERVE"]
     elif item == BACKUP:
         route = [names[item]]
     for label in route:
         var listing := _button(row, label)
         if not _check(listing != null, "source is not purchasable in the normal shop: " + label):
             return false
-        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION, BACKUP] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
+        if item in [LPG, METHANE, COAL, COOLER, RACK, LOOP, SUBSTATION, BACKUP, TANK] and DisplayServer.get_name() != "headless" and not _check(get_tree().root.get_visible_rect().encloses(listing.get_global_rect()), "Power shop button is off screen: " + label):
             return false
         listing.pressed.emit()
         await _frames(2)
@@ -1021,3 +1028,153 @@ func _backup(world: Node2D, inventory: InfrastructureInventory, company: Diction
     company["energy_idx"] = initial_source
     company["cooling_level"] = initial_cooling
     return _check(ok, "redeploying a stored backup charged again or did not restore output and reliability")
+
+func _run_fuel_proof() -> void:
+    var tree := get_tree()
+    await _frames(5)
+    var menu := tree.current_scene
+    var start := _button(menu, "START MINING RACE") if menu != null else null
+    if not _check(start != null, "default menu missing in fuel proof"):
+        return
+    start.pressed.emit()
+    await _frames(15)
+    var world := tree.current_scene as Node2D
+    if not _check(world != null and world.scene_file_path == "res://scenes/world.tscn", "wrong world in fuel proof"):
+        return
+    var inventory := world.get("infrastructure_inventory") as InfrastructureInventory
+    if not _check(inventory != null, "no default campaign inventory in fuel proof"):
+        return
+    var company: Dictionary = world.get("player")
+    company["cash"] = 50_000_000.0
+    world.set("computer_offer_next_seconds", 3600.0)
+    var origin: Vector2 = world.call("_energy_campus_origin")
+    world.set("rep_pos", origin + Vector2(0,65))
+    world.set_meta("hashrace_whole_map_capture_camera", true)
+    world.set_meta("hashrace_whole_map_camera_target", origin)
+    if not await _use_inventory(world, inventory, BACKUP, "BUY + DEPLOY"):
+        return
+    if not await _use_inventory(world, inventory, DIESEL, "BUY + DEPLOY"):
+        return
+    if not await _use_inventory(world, inventory, DIESEL, "STORE 1"):
+        return
+    print("FUEL RESERVE PROOF: started default 2D campaign, installed a neighbor and stored diesel")
+    if not await _fuel_tank(world, inventory, company, DisplayServer.get_name() != "headless"):
+        return
+    print("FUEL RESERVE PROOF PASS: paid finite diesel reserve, no new nameplate, settlement only, four facings and owned pad; display=", DisplayServer.get_name())
+    tree.quit(0)
+
+func _fuel_tank(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
+    var cash := float(company["cash"])
+    var nominal := float(company["mw"])
+    var current := inventory.current_energy_output_mw()
+    var near: Array = world.get("backup_owned_cells") + world.get("substation_owned_cells") + world.get("pumpjack_owned_cells") + world.get("cooler_owned_cells")
+    company["cash"] = 37999.0
+    if not await _use_inventory(world, inventory, TANK, "BUY + DEPLOY"):
+        return false
+    if not _check(inventory.quantity(TANK) == 0 and company["cash"] == 37999.0, "unaffordable fuel tank changed cash or inventory"):
+        return false
+    company["cash"] = cash
+    var guard := inventory.campus_pad_available
+    inventory.campus_pad_available = func(_id: String) -> bool: return false
+    var refused := not inventory.purchase_and_deploy(TANK, company)
+    inventory.campus_pad_available = guard
+    if not _check(refused and inventory.quantity(TANK) == 0 and company["cash"] == cash, "a blocked tank pad still allowed payment"):
+        return false
+    if not await _use_inventory(world, inventory, TANK, "BUY + DEPLOY"):
+        return false
+    var anchor: Vector2 = world.get("fuel_tank_pad")
+    var rect := FuelTank.destination(anchor)
+    var cells: Array = world.get("fuel_tank_owned_cells").duplicate()
+    var nav: Variant = world.get("grid_nav")
+    if not _check(anchor != Vector2.ZERO and not cells.is_empty() and company["cash"] == cash - 38000.0 and inventory.deployed_quantity(TANK) == 1 and is_zero_approx(world.call("_reserved_fuel_mwh")) and is_equal_approx(company["mw"], nominal) and is_equal_approx(inventory.current_energy_output_mw(), current), "buy did not install empty tank without increasing passive generation"):
+        return false
+    for cell in cells:
+        if not _check(not nav.is_walkable(cell) and cell not in near, "fuel tank footprint is not independently solid"):
+            return false
+    var eligible_cash := float(company["cash"])
+    company["cash"] = 659.0
+    if not await _use_inventory(world, inventory, TANK, "FILL RESERVE"):
+        return false
+    if not _check(company["cash"] == 659.0 and is_zero_approx(world.call("_reserved_fuel_mwh")), "unaffordable fill changed cash or stock"):
+        return false
+    company["cash"] = eligible_cash
+    if not await _use_inventory(world, inventory, TANK, "FILL RESERVE"):
+        return false
+    if not _check(company["cash"] == eligible_cash - 660.0 and is_equal_approx(world.call("_reserved_fuel_mwh"), 6.0), "normal fill did not charge and supply six reserve MWh"):
+        return false
+    var bounds: Array[Rect2] = []
+    bounds.assign(world.call("_archive_prop_visual_bounds"))
+    var approach: Vector2 = world.call("_dedicated_equipment_approach", rect, anchor, bounds)
+    if not _check(approach != Vector2.INF and not nav.find_path(world.get("rep_pos"), approach).is_empty(), "fuel tank lacks reachable service approach"):
+        return false
+    world.set("rep_pos", approach)
+    world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0, -36))
+    world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.04)
+    var panel := world.get("dialog_panel") as Control
+    print("FUEL RESERVE PROOF: purchased, installed and filled tank through the shop")
+    var poses := {}
+    for step in range(4):
+        var i := (step + 2) % 4
+        var facing := String(FuelTank.FACINGS[i])
+        if step > 0 and not await _use_inventory(world, inventory, TANK, "TURN " + facing):
+            return false
+        var art := FuelTank.texture(i)
+        if not _check(art != null and world.get("fuel_tank_facing") == i and world.get("fuel_tank_pad") == anchor and world.get("fuel_tank_owned_cells") == cells, "rotating fuel tank moved collision"):
+            return false
+        poses[art.region] = true
+        if graphical:
+            panel.hide()
+            world.queue_redraw()
+            await _frames(5)
+            if not _check(world.get("fuel_tank_rect") == rect, "fuel tank was not drawn") or not _capture("fuel-tank-" + facing.to_lower()):
+                return false
+    print("FUEL RESERVE PROOF: checked all four facings")
+    if not _check(poses.size() == 4, "missing distinct fuel tank frames"):
+        return false
+    company["machines"] = 1
+    var unit_kw: float = world.call("_machine_load_kw")
+    company["machines"] = ceili((float(world.call("_generation_without_storage_mw")) + 1.0) * 1000.0 / unit_kw)
+    var without_diesel: Dictionary = world.call("_period_dispatch", 1.0)
+    if not _check(is_zero_approx(without_diesel["fuel_draw_mwh"]), "reserve invented power without diesel"):
+        return false
+    if not await _use_inventory(world, inventory, TANK, "STORE 1"):
+        return false
+    if not _check(inventory.stored_quantity(TANK) == 1 and world.get("fuel_tank_pad") == Vector2.ZERO and world.get("fuel_tank_rect") == Rect2() and is_equal_approx(world.call("_reserved_fuel_mwh"), 6.0), "store erased fuel or did not hide tank"):
+        return false
+    for cell in cells:
+        if not _check(nav.is_walkable(cell), "stored fuel tank left blocked cells"):
+            return false
+    for cell in near:
+        if not _check(not nav.is_walkable(cell), "storing tank removed another object's collision"):
+            return false
+    if graphical:
+        panel.hide()
+        world.queue_redraw()
+        await _frames(5)
+        if not _capture("fuel-tank-stored"):
+            return false
+    if not await _use_inventory(world, inventory, DIESEL, "DEPLOY STORED"):
+        return false
+    var stressed_fleet := ceili((float(world.call("_generation_without_storage_mw")) + 1.0) * 1000.0 / unit_kw)
+    company["machines"] = stressed_fleet
+    var before: Dictionary = world.call("_period_dispatch", 1.0)
+    var after_diesel_cash := float(company["cash"])
+    if not _check(is_zero_approx(before["fuel_draw_mwh"]), "stored tank supplied dispatch"):
+        return false
+    if not await _use_inventory(world, inventory, TANK, "DEPLOY STORED"):
+        return false
+    company["machines"] = 0
+    if not _check(is_zero_approx(world.call("_period_dispatch", 1.0)["fuel_draw_mwh"]), "reserve burned at no mining demand"):
+        return false
+    company["machines"] = stressed_fleet
+    var active: Dictionary = world.call("_period_dispatch", 1.0)
+    var again: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    if not _check(company["cash"] == after_diesel_cash and is_equal_approx(active["fuel_draw_mwh"], 1.44) and is_equal_approx(again["fuel_draw_mwh"], 1.44) and active["mining_service_ratio"] > before["mining_service_ratio"] and is_equal_approx(world.call("_reserved_fuel_mwh"), 6.0), "reserve preview exceeded diesel headroom or changed real stock/cash"):
+        return false
+    var elapsed: float = world.get("elapsed_campaign_days")
+    world.set("live_quarter_confirmation_pending", false)
+    world.call("_end_quarter")
+    if not _check(world.get("elapsed_campaign_days") == elapsed and is_equal_approx(world.call("_reserved_fuel_mwh"), 6.0), "first end-turn click consumed stock"):
+        return false
+    world.call("_end_quarter")
+    return _check(world.get("elapsed_campaign_days") > elapsed and float(world.call("_reserved_fuel_mwh")) < 6.0 and float(world.call("_reserved_fuel_mwh")) >= 0.0, "confirmed turn did not consume finite stock")
