@@ -44,6 +44,11 @@ opt-in check of the exported game, pass `-- --npc-release-proof` after the usual
 Godot options. The probe exercises the default menu, movement and dialogue;
 the Linux render lane also captures all six portraits.
 
+v0.167 adds a playable Diesel / Hydrogen shop under NAV → Infrastructure.
+These purchases use company cash and change site MW. The equipment appears
+on the campus only while deployed, and storing a unit clears the footprint.
+Run `-- --campus-asset-proof` to test the exact desktop executable.
+
 ## Current and historical validation
 
 The current campaign world has direct wind/solar/transformer/container/ASIC

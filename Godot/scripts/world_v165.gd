@@ -6,6 +6,14 @@ extends "res://scripts/world_v164.gd"
 # identity without changing the approved player sprite-sheet path.
 const V165_DIESEL_ASSET_ID := "diesel_generator"
 const V165_DIESEL_REVISION := 2
+const APPROVED_DIESEL_ART := preload("res://art/energy/diesel_generator.png")
+const APPROVED_HYDROGEN_ART := preload("res://art/energy/hydrogen_fuel_cell.png")
+const HYDROGEN_ASSET_ID := "hydrogen_fuel_cell"
+const HYDROGEN_BACKUP_OFFSET := Vector2(-144, 0)
+var hydrogen_rect := Rect2()
+var hydrogen_foot := Rect2()
+var hydrogen_owned_cells: Array[Vector2i] = []
+var approved_energy_late: Array[Dictionary] = []
 const V165_CLEANUP_REVISION := 1
 const V165_NPC_LABEL_DISTANCE := 300.0
 const V165_NPC_CONTRACT_REVISION := 1
@@ -62,8 +70,60 @@ func _ready() -> void:
     set_meta("hashrace_v165_whole_map_camera_aware", true)
     set_meta("hashrace_v165_field_operator_sheet", V165_FIELD_OPERATOR_SHEET != null)
 
+# The active World v0.065 inventory override is an overview, not the old
+# per-item purchase panel. Expose both systems through the real navigation UI.
+func _open_infrastructure_inventory() -> void:
+    super._open_infrastructure_inventory()
+    _append_dialog_action("DIESEL / HYDROGEN", Callable(self, "_open_campus_power_shop"), 190.0)
+
+func _open_campus_power_shop() -> void:
+    dialog_title.text = "CAMPUS POWER // BUY, DEPLOY, STORE"
+    dialog_text.text = "Buy a system from the site budget, or deploy stored equipment. Only deployed units add power or occupy space on the map."
+    _set_actions([
+        {"label":"DIESEL GENERATOR", "call":Callable(self, "_open_campus_power_item").bind(V165_DIESEL_ASSET_ID)},
+        {"label":"HYDROGEN FUEL CELL", "call":Callable(self, "_open_campus_power_item").bind(HYDROGEN_ASSET_ID)},
+        {"label":"BACK", "call":Callable(self, "_open_infrastructure_inventory")}
+    ])
+
+func _open_campus_power_item(item_id: String, note: String = "") -> void:
+    var prototype: Dictionary = infrastructure_inventory.item(item_id)
+    if prototype.is_empty():
+        return
+    var stored := infrastructure_inventory.stored_quantity(item_id)
+    var deployed := infrastructure_inventory.deployed_quantity(item_id)
+    dialog_title.text = String(prototype["name"]).to_upper()
+    dialog_text.text = "$%d per unit  |  %.1f MW nameplate\nCash $%d  |  Deployed %d  |  Stored %d" % [
+        int(prototype["price"]), float(prototype["energy_output_mw"]), int(player["cash"]), deployed, stored
+    ]
+    if not note.is_empty():
+        dialog_text.text += "\n" + note
+    var actions: Array = [
+        {"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")}
+    ]
+    if stored > 0:
+        actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
+    if deployed > 0:
+        actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
+    actions.append({"label":"BACK", "call":Callable(self, "_open_campus_power_shop")})
+    _set_actions(actions)
+
+func _campus_power_action(item_id: String, action: String) -> void:
+    var ok := false
+    match action:
+        "buy": ok = infrastructure_inventory.purchase_and_deploy(item_id, player, 1)
+        "deploy": ok = infrastructure_inventory.deploy(item_id, player, 1)
+        "store": ok = infrastructure_inventory.undeploy(item_id, player, 1)
+    _refresh_ui()
+    _refresh_energy_status()
+    queue_redraw()
+    var note := ("Returned one unit to storage." if action == "store" else "Deployed one unit on the campus.") if ok else "Action not completed. Check cash and available equipment."
+    _open_campus_power_item(item_id, note)
+
 func _v165_on_deployment_changed() -> void:
     _v165_sync_diesel_state()
+    # A diesel/hydrogen slot change must release hydrogen before another source
+    # acquires the old slot. Never clear anyone else's existing blocked cells.
+    _clear_hydrogen_footprint()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -80,12 +140,22 @@ func _v114_primary_energy_id(center: Vector2) -> String:
         and infrastructure_inventory != null \
         and infrastructure_inventory.deployed_quantity(V165_DIESEL_ASSET_ID) > 0:
         return V165_DIESEL_ASSET_ID
+    if center.distance_to(_player_hq_center()) <= 8.0 \
+        and infrastructure_inventory != null \
+        and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
+        return HYDROGEN_ASSET_ID
     return super._v114_primary_energy_id(center)
 
 func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float, orientation: String = "up") -> void:
     if asset_id == V165_DIESEL_ASSET_ID:
         _v165_clear_legacy_energy_collision()
         _v165_draw_diesel(pos, capacity_mw, orientation)
+        if infrastructure_inventory != null and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
+            _draw_approved_hydrogen(pos + HYDROGEN_BACKUP_OFFSET, capacity_mw)
+        return
+    if asset_id == HYDROGEN_ASSET_ID:
+        _v165_clear_legacy_energy_collision()
+        _draw_approved_hydrogen(pos, capacity_mw)
         return
 
     var legacy_foot := _v165_legacy_energy_footprint(asset_id, pos, capacity_mw)
@@ -115,25 +185,64 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
         for cell in v165_legacy_energy_owned_blocked_cells:
             grid_nav.set_blocked(cell, true)
 
-func _v165_draw_diesel(pos: Vector2, capacity_mw: float, orientation: String) -> void:
-    if v114_energy_texture == null:
-        return
-    var region := EnergyVisualCatalog.source_region(V165_DIESEL_ASSET_ID, orientation)
-    if region.size == Vector2.ZERO:
-        return
+func _v165_draw_diesel(pos: Vector2, capacity_mw: float, _orientation: String) -> void:
     var side := clampf(86.0 + float(_v114_footprint_tiles(capacity_mw)) * 10.0, 106.0, 150.0)
-    var size_value := Vector2(side, side)
-    var dest := Rect2(VisualStack.snap_to_pixel(pos - size_value * Vector2(0.5, 0.58)), size_value)
-    var foot := Rect2(
-        Vector2(dest.position.x + dest.size.x * 0.18, dest.position.y + dest.size.y * 0.72),
-        Vector2(dest.size.x * 0.64, dest.size.y * 0.20)
-    )
+    var dest := _approved_energy_destination(APPROVED_DIESEL_ART, pos, side)
+    var foot := _approved_energy_ground(dest)
     v165_diesel_drawn = true
     v165_diesel_rect = dest
     v165_diesel_footprint = foot
     _v165_block_diesel_collision(foot)
-    draw_ellipse_shadow(pos + Vector2(0.0, side * 0.34), side * 0.30, side * 0.07)
-    _v127_draw_region(v114_energy_texture, region, dest)
+    _draw_grounded_approved_energy(APPROVED_DIESEL_ART, dest, foot)
+
+func _draw_approved_hydrogen(pos: Vector2, capacity_mw: float) -> void:
+    var side := clampf(82.0 + float(_v114_footprint_tiles(capacity_mw)) * 10.0, 102.0, 132.0)
+    var dest := _approved_energy_destination(APPROVED_HYDROGEN_ART, pos, side)
+    var foot := _approved_energy_ground(dest)
+    if foot != hydrogen_foot:
+        _clear_hydrogen_footprint()
+        if grid_nav != null:
+            for cell in _v165_cells_for_rect(foot):
+                if grid_nav.is_walkable(cell):
+                    hydrogen_owned_cells.append(cell)
+                    grid_nav.set_blocked(cell, true)
+        hydrogen_foot = foot
+    hydrogen_rect = dest
+    _draw_grounded_approved_energy(APPROVED_HYDROGEN_ART, dest, foot)
+
+func _clear_hydrogen_footprint() -> void:
+    if grid_nav != null:
+        for cell in hydrogen_owned_cells:
+            grid_nav.set_blocked(cell, false)
+    hydrogen_owned_cells.clear()
+    hydrogen_foot = Rect2()
+    hydrogen_rect = Rect2()
+
+func _approved_energy_destination(texture: Texture2D, pos: Vector2, width: float) -> Rect2:
+    var size_value := Vector2(width, width * float(texture.get_height()) / float(texture.get_width()))
+    return Rect2(VisualStack.snap_to_pixel(pos - size_value * Vector2(0.5, 0.58)), size_value)
+
+func _approved_energy_ground(dest: Rect2) -> Rect2:
+    # Approved transparent cells retain their original padding. Only the lower
+    # equipment base is solid; the upper silhouette stays depth-sorted.
+    return Rect2(dest.position + dest.size * Vector2(0.22, 0.73), dest.size * Vector2(0.56, 0.15))
+
+func _draw_grounded_approved_energy(texture: Texture2D, dest: Rect2, foot: Rect2) -> void:
+    var player_foot_y := rep_pos.y + 43.0
+    if rep_pos.x >= dest.position.x - 24.0 and rep_pos.x <= dest.end.x + 24.0 \
+        and player_foot_y >= dest.position.y and player_foot_y < foot.end.y:
+        approved_energy_late.append({"texture": texture, "dest": dest})
+    else:
+        draw_texture_rect(texture, dest, false)
+
+func _draw_world_props_pixel() -> void:
+    approved_energy_late.clear()
+    super._draw_world_props_pixel()
+
+func _draw_rep() -> void:
+    super._draw_rep()
+    for part in approved_energy_late:
+        draw_texture_rect(part["texture"], part["dest"], false)
 
 func _v165_legacy_energy_footprint(asset_id: String, pos: Vector2, capacity_mw: float) -> Rect2:
     if asset_id == "solar_array" and V161Solar.valid_texture(v161_solar_texture):
