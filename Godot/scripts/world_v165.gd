@@ -130,6 +130,9 @@ const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
+const CharacterVariants = preload("res://scripts/character_variants.gd")
+const Palettes = preload("res://scripts/character_palettes.gd")
+var v165_player_look_key := ""
 const CampusAtmosphere = preload("res://scripts/campus_atmosphere.gd")
 var campus_atmosphere: CanvasLayer
 const SCENERY_CAMPUS_CLEARANCE := 700.0
@@ -467,6 +470,29 @@ func _v168_container_position(origin: Vector2) -> Vector2:
         if tile == TILE_WATER or tile == TILE_ROAD or sample.x < 48.0 or sample.x > WORLD_SIZE.x - 48.0:
             return base
     return VisualStack.snap_to_pixel(candidate)
+
+# The player sprite is built from the approved sheet plus a per-hair-style part
+# mask, so skin tone, hair style/colour, suit, scouter and the equipped outfit's
+# armour colour all show on the real in-game character.
+func _refresh_v144_player_texture() -> void:
+    if player.is_empty():
+        return
+    var key := CharacterCustomization.look_key(player)
+    if v144_player_texture != null and key == v165_player_look_key:
+        return
+    var texture := CharacterVariants.build_texture(CharacterCustomization.look_for(player))
+    if texture == null:
+        super._refresh_v144_player_texture()
+        return
+    v144_player_texture = texture
+    v165_player_look_key = key
+    v144_palette_key = Vector3i(
+        int(player.get("skin_tone_idx", CharacterCustomization.DEFAULT_SKIN_TONE)),
+        int(player.get("suit_color_idx", CharacterCustomization.DEFAULT_SUIT_COLOR)),
+        int(player.get("scouter_color_idx", CharacterCustomization.DEFAULT_SCOUTER_COLOR))
+    )
+    set_meta("hashrace_player_custom_palette_live", true)
+    set_meta("hashrace_player_variant_look", key)
 
 # Battery Storage: the atlas cell for "battery" is nearly empty, so the starter
 # site drew as a faint dashed line. Use the generated BESS sprite instead, at
@@ -1608,7 +1634,54 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
         return
     _v165_draw_npc_rep(pos, accent, scanner)
 
+# Representatives without authored art are drawn as members of the supporting
+# cast: the same chibi build as the player with their own skin, hair and outfit.
+# Each one keeps a stable identity and turns to face the player nearby.
+var npc_cast_current: Dictionary = {}
+var npc_cast_assignment: Dictionary = {}
+
+func _npc_cast_index(entity: Dictionary) -> int:
+    if npc_cast_assignment.is_empty():
+        var next := 0
+        for raw in entities:
+            var e: Dictionary = raw
+            var kind := String(e.get("kind", ""))
+            if kind == "partner_rep" or kind == "rival_rep":
+                npc_cast_assignment[String(e.get("name", ""))] = next % CharacterVariants.cast_size()
+                next += 1
+    var key := String(entity.get("name", ""))
+    if not npc_cast_assignment.has(key):
+        npc_cast_assignment[key] = absi(key.hash()) % CharacterVariants.cast_size()
+    return int(npc_cast_assignment[key])
+
+func _npc_cast_facing(pos: Vector2) -> String:
+    var to_player := rep_pos - pos
+    if to_player.length() > 240.0:
+        return "down"
+    if absf(to_player.x) > absf(to_player.y) * 1.2:
+        return "right" if to_player.x > 0.0 else "left"
+    return "down" if to_player.y > 0.0 else "up"
+
+func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
+    var tex := CharacterVariants.cast_texture()
+    var person := _npc_cast_index(entity)
+    var facing := _npc_cast_facing(pos)
+    var source := CharacterVariants.cast_region(person, facing, 0)
+    var scale_value := 0.94
+    var size_value := source.size * scale_value
+    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
+    var anchor := Vector2(Palettes.CAST_FOOT) * scale_value
+    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 24.0, 7.0)
+    draw_texture_rect_region(tex, Rect2(foot - anchor, size_value), source)
+    set_meta("hashrace_npc_cast_drawn", true)
+
 func _v165_draw_npc_rep(pos: Vector2, accent: Color, scanner: String) -> void:
+    if not npc_cast_current.is_empty() and CharacterVariants.cast_texture() != null:
+        _draw_npc_cast_member(pos, npc_cast_current)
+        return
+    _v165_draw_blocky_rep(pos, accent, scanner)
+
+func _v165_draw_blocky_rep(pos: Vector2, accent: Color, scanner: String) -> void:
     # Compact pixel-art field rep: readable at gameplay zoom without competing
     # with the approved player sprite. Feet remain anchored to the entity pos.
     var seed_pos := npc_visual_seed_anchor if npc_visual_seed_anchor != Vector2.INF else pos
@@ -2188,7 +2261,9 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         _draw_neon_character_name(pos, String(entity["name"]))
         return
     npc_visual_seed_anchor = entity.get("npc_visual_seed_anchor", Vector2.INF)
+    npc_cast_current = entity
     super._draw_stationary_rep(entity)
+    npc_cast_current = {}
     npc_visual_seed_anchor = Vector2.INF
 
 func _is_utility_field_operator(entity: Dictionary) -> bool:
