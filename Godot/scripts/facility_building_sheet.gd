@@ -68,6 +68,38 @@ const CONTENT_SPAN := [
 # Entrance centre per frame, for the walkway from the door to the street.
 const DOOR_X := [80.0, 80.0, 80.0, 80.0, 80.0, 94.0, 49.0, 80.0, 80.0]
 
+# Rival HQs rotate between three designs so a district of rivals does not read
+# as one stamped building: variant 0 is the sheet's warehouse frame, variants
+# 1 and 2 (hash farm, immersion hall) live in rival_hq_variants.svg.
+const RIVAL_VARIANT_PATH := "res://art/buildings/rival_hq_variants.svg"
+const RIVAL_VARIANT_COUNT := 3
+const RIVAL_VARIANT_SPAN := [
+    Vector2(8.0, 152.0),
+    Vector2(10.0, 144.0),
+]
+const RIVAL_VARIANT_DOOR_X := [80.0, 86.0]
+# Frame-space rects repainted with the rival's company colour.
+const RIVAL_VARIANT_ACCENT := [
+    [Rect2(11.0, 76.0, 138.0, 3.0)],
+    [Rect2(31.0, 76.0, 110.0, 3.0), Rect2(11.0, 66.0, 8.0, 2.0), Rect2(22.0, 66.0, 8.0, 2.0)],
+]
+static var _rival_variant_texture: Texture2D
+
+static func rival_variant(entity: Dictionary) -> int:
+    var key := String(entity.get("name", entity.get("id", "")))
+    var h := 0
+    for i in range(key.length()):
+        h = (h * 31 + key.unicode_at(i)) % 100003
+    return h % RIVAL_VARIANT_COUNT
+
+static func rival_variant_texture() -> Texture2D:
+    if _rival_variant_texture == null and ResourceLoader.exists(RIVAL_VARIANT_PATH):
+        _rival_variant_texture = load(RIVAL_VARIANT_PATH) as Texture2D
+    return _rival_variant_texture
+
+static func rival_variant_rect(variant: int) -> Rect2:
+    return Rect2(Vector2((variant - 1) * FRAME_SIZE.x, 0), Vector2(FRAME_SIZE))
+
 static func content_span(frame: int) -> Vector2:
     var safe := clampi(frame, 0, CONTENT_SPAN.size() - 1)
     return CONTENT_SPAN[safe]

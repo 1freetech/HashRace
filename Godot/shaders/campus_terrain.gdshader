@@ -92,20 +92,20 @@ float dist_to(vec2 p, int kind) {
 }
 
 vec3 grass_color(vec2 p) {
-	vec3 deep = vec3(0.278, 0.478, 0.255);
-	vec3 mid = vec3(0.318, 0.529, 0.275);
-	vec3 light = vec3(0.365, 0.576, 0.290);
-	vec3 bright = vec3(0.420, 0.627, 0.314);
-	vec3 dry = vec3(0.506, 0.584, 0.322);
+	vec3 deep = vec3(0.294, 0.494, 0.263);
+	vec3 mid = vec3(0.322, 0.529, 0.278);
+	vec3 light = vec3(0.353, 0.565, 0.290);
+	vec3 bright = vec3(0.392, 0.604, 0.306);
+	vec3 dry = vec3(0.471, 0.573, 0.318);
 
 	float broad = fbm(p / 520.0);
 	float patch = fbm(p / 110.0 + vec2(7.0, 3.0));
 	float grain = hash12(floor(p / pixel_size));
-	float v = broad * 0.55 + patch * 0.45 + (grain - 0.5) * 0.10;
+	float v = broad * 0.40 + patch * 0.45 + (grain - 0.5) * 0.16 + 0.04;
 
 	vec3 col = v < 0.40 ? deep : (v < 0.50 ? mid : (v < 0.60 ? light : bright));
 	if (fbm(p / 260.0 + vec2(40.0, 11.0)) > 0.66 && v > 0.47) {
-		col = mix(col, dry, 0.45);
+		col = mix(col, dry, 0.30);
 	}
 
 	// Grass tufts: a short lighter blade with a darker root pixel.
@@ -119,14 +119,27 @@ vec3 grass_color(vec2 p) {
 		else if (th > 0.90 && local == o + vec2(1.0, 0.0)) { col = col * 1.10; }
 	}
 
-	// Sparse wildflower meadows, clustered by a low-frequency mask.
-	float meadow = fbm(p / 180.0 + vec2(91.0, 27.0));
-	float fh = hash12(floor(p / pixel_size) + 51.0);
-	if (meadow > 0.62 && fh > 0.965) {
-		float pick = hash12(floor(p / pixel_size) + 7.0);
-		col = pick < 0.40 ? vec3(0.94, 0.93, 0.84) : (pick < 0.75 ? vec3(0.96, 0.80, 0.30) : vec3(0.88, 0.52, 0.66));
+	// Wildflowers grow in small clumps inside a few meadow patches: each bloom
+	// is a 2x2 head with a darker centre pixel, never single-pixel confetti.
+	float meadow = fbm(p / 210.0 + vec2(91.0, 27.0));
+	vec2 bloom_cell = floor(p / (pixel_size * 3.0));
+	float bh = hash12(bloom_cell + 51.0);
+	if (meadow > 0.64 && bh > 0.90 - (meadow - 0.64) * 1.2) {
+		vec2 local = floor(mod(p, pixel_size * 3.0) / pixel_size);
+		float pick = hash12(bloom_cell + 7.0);
+		vec3 petal = pick < 0.45 ? vec3(0.95, 0.94, 0.86) : (pick < 0.80 ? vec3(0.97, 0.82, 0.33) : vec3(0.90, 0.56, 0.70));
+		if (local == vec2(0.0, 0.0) || local == vec2(1.0, 1.0)) { col = petal; }
+		else if (local == vec2(1.0, 0.0)) { col = petal * 0.85; }
+		else if (local == vec2(0.0, 1.0)) { col = mix(petal, vec3(0.80, 0.55, 0.20), 0.5); }
 	}
 	return col;
+}
+
+bool is_intersection(ivec2 n) {
+	if (!is_road(tile_at_cell(n))) { return false; }
+	bool h = is_road(tile_at_cell(n + ivec2(-1, 0))) || is_road(tile_at_cell(n + ivec2(1, 0)));
+	bool v = is_road(tile_at_cell(n + ivec2(0, -1))) || is_road(tile_at_cell(n + ivec2(0, 1)));
+	return h && v;
 }
 
 vec3 road_color(vec2 p, ivec2 c) {
@@ -157,13 +170,45 @@ vec3 road_color(vec2 p, ivec2 c) {
 	vec3 paint = vec3(0.871, 0.737, 0.329);
 	bool horizontal = (l || r) && !(u || d);
 	bool vertical = (u || d) && !(l || r);
+	vec3 zebra = vec3(0.886, 0.882, 0.839);
+	float cross_w = 16.0;
+	// Crosswalks on the approach to every intersection.
+	if (horizontal) {
+		bool near_left = is_intersection(c + ivec2(-1, 0)) && local.x < cross_w;
+		bool near_right = is_intersection(c + ivec2(1, 0)) && local.x > tile_size - cross_w;
+		if (near_left || near_right) {
+			if (local.x > pixel_size && local.x < tile_size - pixel_size && mod(local.y, 8.0) < 4.0) { return zebra; }
+			return col;
+		}
+	}
+	if (vertical) {
+		bool near_top = is_intersection(c + ivec2(0, -1)) && local.y < cross_w;
+		bool near_bottom = is_intersection(c + ivec2(0, 1)) && local.y > tile_size - cross_w;
+		if (near_top || near_bottom) {
+			if (local.y > pixel_size && local.y < tile_size - pixel_size && mod(local.x, 8.0) < 4.0) { return zebra; }
+			return col;
+		}
+	}
+	// Dead ends get a striped barricade instead of a road that just stops.
+	vec3 red = vec3(0.788, 0.243, 0.212);
+	bool dead_end_h = horizontal && (l != r);
+	bool dead_end_v = vertical && (u != d);
+	if (dead_end_h) {
+		float into = r ? local.x : tile_size - local.x;
+		if (into < 20.0 && into >= 8.0) { return mod(p.x + p.y, 16.0) < 8.0 ? red : zebra; }
+		if (into < 30.0) { return col; }
+	}
+	if (dead_end_v) {
+		float into = d ? local.y : tile_size - local.y;
+		if (into < 20.0 && into >= 8.0) { return mod(p.x + p.y, 16.0) < 8.0 ? red : zebra; }
+		if (into < 30.0) { return col; }
+	}
 	if (horizontal && abs(local.y - tile_size * 0.5 + pixel_size * 0.5) < pixel_size * 0.6 && mod(p.x, tile_size) < tile_size * 0.5) {
 		col = paint;
 	}
 	if (vertical && abs(local.x - tile_size * 0.5 + pixel_size * 0.5) < pixel_size * 0.6 && mod(p.y, tile_size) < tile_size * 0.5) {
 		col = paint;
 	}
-	// Crosswalk bars at the edges of intersections.
 	if ((l || r) && (u || d)) {
 		col *= 0.97;
 	}
@@ -219,9 +264,9 @@ vec3 forest_color(vec2 p) {
 		}
 	}
 	vec2 rel = (p - best_center) / 26.0;
-	vec3 dark = vec3(0.118, 0.247, 0.157);
-	vec3 base = vec3(0.169, 0.337, 0.192);
-	vec3 lit = vec3(0.263, 0.459, 0.239);
+	vec3 dark = vec3(0.157, 0.322, 0.188);
+	vec3 base = vec3(0.208, 0.408, 0.220);
+	vec3 lit = vec3(0.294, 0.514, 0.259);
 	vec3 col = base;
 	if (rel.x + rel.y < -0.55) { col = lit; }
 	if (rel.x + rel.y > 0.65 || second - best < 3.0) { col = dark; }
@@ -266,10 +311,18 @@ void fragment() {
 		} else if (wd < bank + pixel_size * 2.0) {
 			col *= 0.90;
 		}
-		// Contact shade along curbs so roads sit into the lawn.
+		// Concrete sidewalk with expansion joints along every road, then a
+		// soft contact shade where the lawn meets the pavement.
 		float rd = dist_to(p, 1);
-		if (rd < pixel_size * 1.5) { col *= 0.80; }
-		else if (rd < pixel_size * 3.0) { col *= 0.91; }
+		float walk = pixel_size * 2.0;
+		if (rd < walk) {
+			vec3 slab = vec3(0.706, 0.702, 0.663);
+			if (hash12(floor(p / pixel_size) + 9.0) > 0.86) { slab *= 0.94; }
+			if (mod(p.x, 24.0) < pixel_size * 0.6 || mod(p.y, 24.0) < pixel_size * 0.6) { slab *= 0.86; }
+			if (rd > walk - pixel_size) { slab *= 0.82; }
+			col = slab;
+		} else if (rd < walk + pixel_size * 1.5) { col *= 0.82; }
+		else if (rd < walk + pixel_size * 3.0) { col *= 0.92; }
 	}
 	COLOR = vec4(col, 1.0);
 }

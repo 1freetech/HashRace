@@ -218,7 +218,7 @@ func _draw_building_name(entity: Dictionary, idx: int, accent: Color, y_offset: 
     if not _show_building_name(pos, idx):
         return
     var underline := accent.lightened(0.18) if idx == selected_entity_idx else accent
-    _draw_world_nameplate(Vector2(pos.x, pos.y + y_offset), String(entity["name"]), underline, 12, minf(width, 260.0))
+    _draw_world_nameplate(Vector2(pos.x, pos.y + y_offset), String(entity["name"]), underline, 15, maxf(width, 300.0))
 
 # Compact world nameplate sized to its text: a rounded dark pill with an accent
 # rule and a drop-shadowed label. Shared by facilities and representatives.

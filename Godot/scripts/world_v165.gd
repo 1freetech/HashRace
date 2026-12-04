@@ -307,9 +307,48 @@ func _build_campus_scenery() -> void:
                 var small_kind := CampusScenery.KIND_SHRUB if h % 4 != 0 else CampusScenery.KIND_ROCK
                 var small_list: Array = textures[small_kind]
                 campus_ground_scenery.append({"kind": small_kind, "base": base, "texture": small_list[h % small_list.size()]})
+    _place_campus_street_lights(avoid)
     campus_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Vector2(a["base"]).y < Vector2(b["base"]).y)
     set_meta("hashrace_campus_scenery_trees", campus_trees.size())
     queue_redraw()
+
+# Street lights stand on the sidewalk every few tiles along straight road
+# runs, alternating sides. They are thin, so they do not block navigation.
+func _place_campus_street_lights(avoid: Array[Vector3]) -> void:
+    var lamp_tex := CampusScenery.make_texture(CampusScenery.KIND_LAMP, 1)
+    var spacing := 5
+    var lamps := 0
+    for cy in range(art_rows):
+        for cx in range(art_columns):
+            var cell := Vector2i(cx, cy)
+            if int(art_cells.get(cell, TILE_GRASS)) != TILE_ROAD:
+                continue
+            var l := int(art_cells.get(cell + Vector2i(-1, 0), TILE_GRASS)) == TILE_ROAD
+            var r := int(art_cells.get(cell + Vector2i(1, 0), TILE_GRASS)) == TILE_ROAD
+            var u := int(art_cells.get(cell + Vector2i(0, -1), TILE_GRASS)) == TILE_ROAD
+            var d := int(art_cells.get(cell + Vector2i(0, 1), TILE_GRASS)) == TILE_ROAD
+            var base := Vector2.ZERO
+            if l and r and not u and not d and posmod(cx, spacing) == 2:
+                var north := posmod(cx / spacing, 2) == 0
+                base = Vector2((float(cx) + 0.5) * ART_TILE_SIZE, float(cy) * ART_TILE_SIZE - 4.0 if north else float(cy + 1) * ART_TILE_SIZE + 10.0)
+            elif u and d and not l and not r and posmod(cy, spacing) == 2:
+                var west := posmod(cy / spacing, 2) == 0
+                base = Vector2(float(cx) * ART_TILE_SIZE - 6.0 if west else float(cx + 1) * ART_TILE_SIZE + 6.0, (float(cy) + 0.5) * ART_TILE_SIZE)
+            else:
+                continue
+            var blocked := false
+            for a in avoid:
+                # Representatives and equipment need clear sidewalks; facility
+                # rings are large, so only use a tight radius for those here.
+                var radius := minf(a.z, 70.0)
+                if base.distance_to(Vector2(a.x, a.y)) < radius:
+                    blocked = true
+                    break
+            if blocked:
+                continue
+            campus_trees.append({"kind": CampusScenery.KIND_LAMP, "base": base, "texture": lamp_tex})
+            lamps += 1
+    set_meta("hashrace_campus_street_lights", lamps)
 
 func _campus_player_foot_y() -> float:
     return rep_pos.y + 43.0
@@ -321,6 +360,14 @@ func _campus_scenery_visible(base: Vector2) -> bool:
         focus = to_local(camera.get_screen_center_position())
         half /= Vector2(maxf(camera.zoom.x, 0.01), maxf(camera.zoom.y, 0.01))
     return absf(base.x - focus.x) < half.x + 80.0 and absf(base.y - focus.y) < half.y + 120.0
+
+func _campus_rect_visible(rect: Rect2) -> bool:
+    var focus := rep_pos
+    var half := get_viewport_rect().size * 0.5
+    if is_instance_valid(camera):
+        focus = to_local(camera.get_screen_center_position())
+        half /= Vector2(maxf(camera.zoom.x, 0.01), maxf(camera.zoom.y, 0.01))
+    return Rect2(focus - half, half * 2.0).grow(80.0).intersects(rect)
 
 func _draw_campus_ground_scenery() -> void:
     # Fenced gravel yards under each cluster of promoted equipment.
@@ -345,7 +392,7 @@ func _draw_campus_ground_scenery() -> void:
             yards.append(r)
         for i in range(yards.size()):
             var yard: Rect2 = yards[i].grow_individual(12.0, 6.0, 12.0, 6.0)
-            if _campus_scenery_visible(yard.get_center()):
+            if _campus_rect_visible(yard):
                 CampusScenery.draw_equipment_yard(self, yard, 4099 + i)
     # Docks under representatives whose post is out over the water.
     for raw in entities:
@@ -368,7 +415,7 @@ func _draw_campus_ground_scenery() -> void:
     var foot_y := _campus_player_foot_y()
     for item in campus_trees:
         var base: Vector2 = item["base"]
-        if _campus_scenery_visible(base):
+        if int(item["kind"]) != CampusScenery.KIND_LAMP and _campus_scenery_visible(base):
             CampusScenery.draw_tree_shadow(self, item["texture"], base)
     for item in campus_trees:
         var base: Vector2 = item["base"]
@@ -420,6 +467,28 @@ func _v168_container_position(origin: Vector2) -> Vector2:
         if tile == TILE_WATER or tile == TILE_ROAD or sample.x < 48.0 or sample.x > WORLD_SIZE.x - 48.0:
             return base
     return VisualStack.snap_to_pixel(candidate)
+
+# Battery Storage: the atlas cell for "battery" is nearly empty, so the starter
+# site drew as a faint dashed line. Use the generated BESS sprite instead, at
+# the same anchor and capacity-driven scale the atlas renderer used.
+const CAMPUS_BATTERY_PATH := "res://art/energy/battery_storage.png"
+var _campus_battery_tex: Texture2D
+
+func _campus_battery_texture() -> Texture2D:
+    if _campus_battery_tex == null and ResourceLoader.exists(CAMPUS_BATTERY_PATH):
+        _campus_battery_tex = load(CAMPUS_BATTERY_PATH) as Texture2D
+    return _campus_battery_tex
+
+func _draw_campus_battery_storage(pos: Vector2, capacity_mw: float) -> void:
+    var tex := _campus_battery_texture()
+    var base := _v114_sprite_size(capacity_mw, 300.0)
+    var w := clampf(base.x * 1.5, 144.0, 240.0)
+    var size_value := Vector2(w, w * tex.get_height() / float(tex.get_width()))
+    var ground := pos.y + base.y * 0.38
+    var dest := Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, ground - size_value.y)), size_value)
+    draw_ellipse_shadow(Vector2(pos.x + 8.0, ground - 4.0), size_value.x * 0.50, 9.0)
+    draw_texture_rect(tex, dest, false)
+    set_meta("hashrace_campus_battery_sprite", true)
 
 # The v0.157 campus anchor drew a short orphan road strip that led nowhere.
 # Facilities already sit on aprons and the terrain shader draws real roads.
@@ -868,7 +937,10 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
     # Preserve the proven v0.161/v0.164 renderers. Their first raw block_rect()
     # call is harmless because the live head records which cells were free first
     # and becomes the owner responsible for every later clear/rebind.
-    super._v114_draw_energy_source(asset_id, pos, capacity_mw, orientation)
+    if asset_id == "battery" and _campus_battery_texture() != null:
+        _draw_campus_battery_storage(pos, capacity_mw)
+    else:
+        super._v114_draw_energy_source(asset_id, pos, capacity_mw, orientation)
 
     if changed and grid_nav != null:
         v165_legacy_energy_asset_id = asset_id
@@ -1609,7 +1681,7 @@ func _draw_neon_character_name(pos: Vector2, character_name: String) -> void:
         return
     if entity_idx != selected_entity_idx and rep_pos.distance_to(pos) > V165_NPC_LABEL_DISTANCE:
         return
-    _draw_world_nameplate(VisualStack.snap_to_pixel(pos + Vector2(0.0, -88.0)), character_name, accent, 12, 200.0)
+    _draw_world_nameplate(VisualStack.snap_to_pixel(pos + Vector2(0.0, -90.0)), character_name, accent, 15, 240.0)
 
 # Partner representatives now use the same live negotiation economy as rival and
 # computer-company deals. Relationship persists on the player company and feeds

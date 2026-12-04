@@ -69,6 +69,14 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
     # walkway from the entrance. No translucent proof slab or marker bar.
     var unit := dest.size / Vector2(FacilityBuildingSheet.FRAME_SIZE)
     var span := FacilityBuildingSheet.content_span(frame)
+    var rival_variant := 0
+    var variant_tex: Texture2D = null
+    if frame == FacilityBuildingSheet.FRAME_RIVAL_HQ:
+        variant_tex = FacilityBuildingSheet.rival_variant_texture()
+        if variant_tex != null:
+            rival_variant = FacilityBuildingSheet.rival_variant(entity)
+    if rival_variant > 0:
+        span = FacilityBuildingSheet.RIVAL_VARIANT_SPAN[rival_variant - 1]
     var x0 := dest.position.x + span.x * unit.x
     var x1 := dest.position.x + span.y * unit.x
     var roof_y := dest.position.y + dest.size.y * 0.36
@@ -89,17 +97,38 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
     draw_rect(Rect2(apron.position, Vector2(apron.size.x, 2.0)), Color("b4b8ae"), true)
     draw_rect(Rect2(Vector2(apron.position.x, apron.end.y - 2.0), Vector2(apron.size.x, 2.0)), Color("62675f"), true)
     var walk_w := roundf(unit.x * 24.0)
-    var door_x := dest.position.x + float(FacilityBuildingSheet.DOOR_X[frame]) * unit.x
-    var walk := Rect2(VisualStack.snap_to_pixel(Vector2(door_x - walk_w * 0.5, apron.end.y)), Vector2(walk_w, roundf(unit.y * 9.0)))
+    var door_frame_x := float(FacilityBuildingSheet.DOOR_X[frame])
+    if rival_variant > 0:
+        door_frame_x = float(FacilityBuildingSheet.RIVAL_VARIANT_DOOR_X[rival_variant - 1])
+    var door_x := dest.position.x + door_frame_x * unit.x
+    var walk_len := roundf(unit.y * 9.0)
+    # Run the walkway on to the sidewalk when a street is just below the door.
+    var probe_y := apron.end.y
+    while probe_y < apron.end.y + 150.0:
+        var probe_cell := Vector2i(int(door_x / ART_TILE_SIZE), int(probe_y / ART_TILE_SIZE))
+        var probe_tile := int(art_cells.get(probe_cell, TILE_GRASS))
+        if probe_tile == TILE_ROAD or probe_tile == TILE_ROAD_TEMP:
+            walk_len = maxf(walk_len, float(probe_cell.y) * ART_TILE_SIZE - apron.end.y)
+            break
+        if probe_tile == TILE_WATER:
+            break
+        probe_y += 8.0
+    var walk := Rect2(VisualStack.snap_to_pixel(Vector2(door_x - walk_w * 0.5, apron.end.y)), Vector2(walk_w, walk_len))
     draw_rect(walk, Color("9a9d94"), true)
     draw_rect(Rect2(walk.position, Vector2(2.0, walk.size.y)), Color("b4b8ae"), true)
     draw_rect(Rect2(Vector2(walk.end.x - 2.0, walk.position.y), Vector2(2.0, walk.size.y)), Color("6d7169"), true)
 
-    draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
+    if rival_variant > 0:
+        draw_texture_rect_region(variant_tex, dest, FacilityBuildingSheet.rival_variant_rect(rival_variant))
+    else:
+        draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
 
     # Company identity lives on the building itself: rival HQs repaint their
     # facade band and stack bands; the player HQ keeps its authored accent.
-    if frame == FacilityBuildingSheet.FRAME_RIVAL_HQ:
+    if rival_variant > 0:
+        for accent_rect in FacilityBuildingSheet.RIVAL_VARIANT_ACCENT[rival_variant - 1]:
+            _v159_paint_frame_rect(dest, unit, accent_rect, accent.darkened(0.05))
+    elif frame == FacilityBuildingSheet.FRAME_RIVAL_HQ:
         var band := accent.darkened(0.05)
         _v159_paint_frame_rect(dest, unit, Rect2(17.0, 76.0, 126.0, 3.0), band)
         _v159_paint_frame_rect(dest, unit, Rect2(25.0, 14.0, 6.0, 3.0), band)

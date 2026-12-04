@@ -14,6 +14,7 @@ const KIND_PINE := 1
 const KIND_BIRCH := 2
 const KIND_SHRUB := 3
 const KIND_ROCK := 4
+const KIND_LAMP := 5
 
 static func _blob_shade(local: Vector2, radius: float) -> int:
 	# 0 = rim light, 1 = light, 2 = mid, 3 = shadow
@@ -83,6 +84,8 @@ static func make_texture(kind: int, seed_value: int) -> ImageTexture:
 			image = _make_shrub(rng)
 		KIND_ROCK:
 			image = _make_rock(rng)
+		KIND_LAMP:
+			image = _make_lamp()
 		_:
 			image = _make_oak(rng)
 	return ImageTexture.create_from_image(image)
@@ -192,6 +195,35 @@ static func _make_rock(rng: RandomNumberGenerator) -> Image:
 	var blobs := [Vector3(6, 6, 4.5), Vector3(9, 6.5, 3.8)]
 	var image := _crown_image(size, blobs, greys, rng)
 	_outline(image, Color("2b2a27"))
+	return image
+
+static func _make_lamp() -> Image:
+	# Street light: dark pole, cast-iron base, curved arm, warm lamp head.
+	var size := Vector2i(14, 36)
+	var image := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var pole := Color("3b4349")
+	var pole_lit := Color("6b757c")
+	for y in range(6, 33):
+		image.set_pixel(4, y, pole_lit)
+		image.set_pixel(5, y, pole)
+	for x in range(2, 8):
+		image.set_pixel(x, 33, pole)
+		image.set_pixel(x, 34, Color("2a3035"))
+	for x in range(3, 7):
+		image.set_pixel(x, 32, pole_lit)
+	# arm
+	for x in range(5, 11):
+		image.set_pixel(x, 5, pole)
+	image.set_pixel(5, 4, pole)
+	image.set_pixel(4, 5, pole_lit)
+	# lamp head
+	for x in range(8, 13):
+		image.set_pixel(x, 6, Color("2a3035"))
+	for x in range(9, 12):
+		image.set_pixel(x, 7, Color("ffe7a3"))
+	image.set_pixel(10, 8, Color("fff6d6"))
+	_outline(image, Color("161b1f"))
 	return image
 
 # ---------------------------------------------------------------------------
