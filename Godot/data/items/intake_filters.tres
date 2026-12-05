@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "intake_filters"
+display_name = "Intake Louvers + Dust Filters"
+category = "COOLING"
+slot_type = "COOLING"
+price = 9500.0
+deployable = true
+effect = "uptime"
+effect_amount = 0.0015
+effect_unit = "uptime"
+visual = "intake_filters"
+description = "Storm louvers and MERV filters. Dust and pollen are a leading cause of hashboard failure."

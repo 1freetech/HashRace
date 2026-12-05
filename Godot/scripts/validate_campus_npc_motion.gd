@@ -20,13 +20,17 @@ func _run() -> void:
         if not _require(state.offset == Vector2.ZERO and state.draw_facing == direction, "blocked step lost idle facing"):
             return
         state.step(0.08, unit * 120.0, "left", true)
-        if not _require(state.walking and state.draw_facing == direction and state.walk_pose() == 1, "missing directional walk frame"):
+        if not _require(state.walking and state.draw_facing == direction and state.walk_pose() == 0, "missing directional walk frame"):
             return
-        state.step(0.4, unit * 120.0, "left", true)
+        # Distance-based cadence: one pose per STRIDE_PER_POSE pixels walked.
+        state.step(Motion.STRIDE_PER_POSE / Motion.SPEED, unit * 120.0, "left", true)
+        if not _require(state.walking and state.walk_pose() == 1, "walk cycle did not advance with distance"):
+            return
+        state.step(1.0, unit * 120.0, "left", true)
         state.step(0.08, unit * 120.0, "left", true)
         if not _require(not state.walking and state.offset == unit * Motion.REACH, "bounded step did not settle to idle"):
             return
-        state.step(0.4, unit * 200.0, "left", true)
+        state.step(1.0, unit * 200.0, "left", true)
         if not _require(state.offset == Vector2.ZERO and not state.greeted, "departing player did not reset the motion"):
             return
 

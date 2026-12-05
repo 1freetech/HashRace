@@ -2,10 +2,14 @@ extends RefCounted
 ## Brief acknowledgement steps for working representatives. Dialogue and
 ## targeting keep the original entity anchors; only the sprite's feet move.
 
-const REACH := 8.0
+# A real greeting step: two full strides toward you at a relaxed walk.
+const REACH := 26.0
 const START_RANGE := 152.0
 const RESET_RANGE := 172.0
-const SPEED := 28.0
+const SPEED := 42.0
+# Distance-based cadence like the player (72 px cycle at player scale): one
+# pose every 11 px, about 3.8 poses/s, so feet plant instead of skating.
+const STRIDE_PER_POSE := 11.0
 const DIRECTIONS := ["down", "up", "left", "right"]
 
 var offset := Vector2.ZERO
@@ -50,4 +54,4 @@ func step(delta: float, toward_player: Vector2, fallback: String, allow_approach
         draw_facing = face(Vector2.ZERO, fallback)
 
 func walk_pose() -> int:
-    return int(floor(distance_walked / 2.0)) % 4
+    return int(floor(distance_walked / STRIDE_PER_POSE)) % 4

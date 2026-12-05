@@ -41,6 +41,15 @@ func _capture() -> void:
         _fail("negotiation scene controller is not ready")
         return
 
+    # Literal input: the meter must follow the typed number.
+    scene.call("debug_type_offer", "4,000")
+    var low := float(Dictionary(scene.call("debug_snapshot"))["likelihood"])
+    scene.call("debug_type_offer", "15.5k")
+    var high := float(Dictionary(scene.call("debug_snapshot"))["likelihood"])
+    if not (high > low) or not is_equal_approx(float(Dictionary(scene.call("debug_snapshot"))["draft_offer"]), 15500.0):
+        _fail("deal likelihood meter does not follow the typed offer (%.1f -> %.1f)" % [low, high])
+        return
+    scene.call("debug_type_offer", "11800")
     scene.call("_make_offer")
     await create_timer(0.12).timeout
 

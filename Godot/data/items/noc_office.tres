@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "noc_office"
+display_name = "Site Office + NOC"
+category = "FACILITY"
+slot_type = "FACILITY"
+price = 120000.0
+deployable = true
+effect = "uptime"
+effect_amount = 0.0030
+effect_unit = "uptime"
+visual = "noc_office"
+description = "On-site office, break room and network operations center with 24/7 dashboards."

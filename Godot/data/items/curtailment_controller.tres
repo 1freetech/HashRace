@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "curtailment_controller"
+display_name = "Curtailment + Demand-Response Controller"
+category = "POWER"
+slot_type = "POWER"
+price = 40000.0
+deployable = true
+effect = "power_cost"
+effect_amount = -0.0060
+effect_unit = "price"
+visual = "curtailment_controller"
+description = "Automatically curtails miners during price spikes and sells flexibility back to the grid operator."

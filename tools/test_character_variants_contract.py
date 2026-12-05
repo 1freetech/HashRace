@@ -58,11 +58,24 @@ def main() -> None:
     assert committed.shape == (gen.SHEET_H * len(gen.HAIR_STYLES), gen.SHEET_W, 4), committed.shape
     assert np.array_equal(committed, np.concatenate(masks, 0)), "player_style_masks.png is stale; rerun the generator"
 
+    gear = gen.build_gear(sheet)
+    committed_gear = np.array(Image.open(gen.GEAR_OUT).convert("RGBA"))
+    assert np.array_equal(committed_gear, np.concatenate(gear, 0)), "player_gear_layers.png is stale; rerun the generator"
+    # Every runtime frame carries the backpack layer.
+    for name in ("pack_front",):
+        layer = gear[gen.PPE.LAYERS.index(name)]
+        for facing in gen.FACINGS:
+            for idx in gen.EFFECTIVE:
+                x, y, w, h = gen.FRAME_REGIONS[facing][idx]
+                if name == "pack_front" and facing in ("left", "right"):
+                    continue
+                assert (layer[y:y + h, x:x + w, 0] // 16 == gen.PPE.S_MAIN).sum() + (layer[y:y + h, x:x + w, 0] // 16 == gen.PPE.S_DARK).sum() > 20, (name, facing, idx)
+
     cast = np.array(Image.open(gen.CAST_OUT).convert("RGBA"))
     block_w, block_h = gen.CAST_CELL[0] * 5, gen.CAST_CELL[1] * 4
     rows = (len(gen.NPC_CAST) + 3) // 4
     assert cast.shape == (block_h * rows, block_w * 4, 4), cast.shape
-    first = gen.cast_block(sheet, masks, gen.NPC_CAST[0])
+    first = gen.cast_block(sheet, masks, gen.NPC_CAST[0], gear)
     assert np.array_equal(cast[:block_h, :block_w], first), "npc_cast_atlas.png is stale"
 
     # Styles really differ, and skin tones are clearly separated.

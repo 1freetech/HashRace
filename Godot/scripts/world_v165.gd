@@ -20,6 +20,8 @@ const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const BackupArt = preload("res://scripts/backup_generator_art.gd")
 const TransformerArt = preload("res://scripts/kva_transformer_art.gd")
+const GasTurbineArt = preload("res://scripts/gas_turbine_art.gd")
+const NuclearSmrArt = preload("res://scripts/nuclear_smr_art.gd")
 const FEEDER_LOSS_SAVING := 0.02
 const FEEDER_LIMIT_MW := 2.0
 const FuelTankArt = preload("res://scripts/fuel_tank_art.gd")
@@ -38,7 +40,30 @@ const DEDICATED_POWER_ART := {
     BackupArt.ITEM_ID: BackupArt,
     FuelTankArt.ITEM_ID: FuelTankArt,
     TransformerArt.ITEM_ID: TransformerArt,
+    GasTurbineArt.ITEM_ID: GasTurbineArt,
+    NuclearSmrArt.ITEM_ID: NuclearSmrArt,
 }
+# Generation blocks with their own campus pad. These are never also drawn as the
+# HQ contract visual, so a deployed unit cannot appear twice.
+const PAD_GENERATION_IDS := ["coal_plant", "gas_turbine", "nuclear_smr"]
+# Modules placed by the even-spread finder instead of the clustered campus offsets.
+const SPREAD_ENERGY_IDS := ["gas_turbine", "nuclear_smr"]
+const SPREAD_GRID_STEP := 96.0
+# Open ground kept walkable around every spread unit so the character can
+# always circle it and nothing seals off a lane.
+const SPREAD_WALK_RING := 48.0
+# Spacing beyond this no longer counts as "more even"; nearer the campus wins.
+const SPREAD_TARGET_GAP := 640.0
+var gas_turbine_facing := 1
+var gas_turbine_pad := Vector2.ZERO
+var gas_turbine_rect := Rect2()
+var gas_turbine_owned_cells: Array[Vector2i] = []
+
+var nuclear_smr_facing := 1
+var nuclear_smr_pad := Vector2.ZERO
+var nuclear_smr_rect := Rect2()
+var nuclear_smr_owned_cells: Array[Vector2i] = []
+
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
 var ai_rack_rect := Rect2()
@@ -112,7 +137,11 @@ const V165_RIVAL_CONTRACT_REVISION := 1
 # authored NPC sheet used by the live campaign rather than a procedural stand-in.
 const V165_WHOLE_MAP_RENDER_REVISION := 1
 const V165_FIELD_OPERATOR_SHEET: Texture2D = preload("res://art/sprites/hashrace_field_operator_16frame.png")
-const V165_FIELD_OPERATOR_COLUMNS := 4
+const V165_FIELD_OPERATOR_COLUMNS := 5
+# Every crew member is the player model, drawn at the player's own scale so
+# the cast reads as one consistent set of people (160x240 cells, feet at 232).
+const CREW_DRAW_SIZE := Vector2(160.0, 240.0) * 0.44
+const CREW_DRAW_ANCHOR := Vector2(80.0, 232.0) * 0.44
 const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_ROWS_BY_FACING := {"down": 0, "left": 1, "right": 2, "up": 3}
 var field_operator_motion := CampusNpcMotion.new()
@@ -144,6 +173,10 @@ var campus_ground_scenery: Array[Dictionary] = []
 var campus_tree_blocked_cells: Array[Vector2i] = []
 const CampusNpcMotion = preload("res://scripts/campus_npc_motion.gd")
 const CampusNpcPlacement = preload("res://scripts/campus_npc_placement.gd")
+const DatacenterAudit = preload("res://scripts/datacenter_audit.gd")
+# v0.190 site safety: per-quarter passes for sites entered without full PPE.
+var v190_site_passes: Dictionary = {}
+var v190_safety_citations := 0
 var relocated_npc_anchors: Dictionary = {}
 var npc_visual_seed_anchor := Vector2.INF
 # Stable identities, not screen position or an array offset. The utility field
@@ -181,12 +214,12 @@ func _ready() -> void:
         var walk_directions := {}
         for facing in CampusNpcMotion.DIRECTIONS:
             directions[facing] = CampusNpcArt.make_texture(role, facing)
-            # Both passing phases share the same artwork in the source sheet.
+            # The player model's own four-pose walk cycle.
             var poses: Array[Texture2D] = [
-                directions[facing],
                 CampusNpcArt.make_texture(role, facing, 1),
-                directions[facing],
+                CampusNpcArt.make_texture(role, facing, 2),
                 CampusNpcArt.make_texture(role, facing, 3),
+                CampusNpcArt.make_texture(role, facing, 4),
             ]
             walk_directions[facing] = poses
         campus_role_textures[role] = directions
@@ -775,6 +808,10 @@ func _energy_action_label(item_id: String, mw: float) -> String:
         return "GEOTHERMAL %.0f MW" % mw
     if item_id == LpgGeneratorArt.ITEM_ID:
         return "LPG %.0f MW" % mw
+    if item_id == GasTurbineArt.ITEM_ID:
+        return "GAS TURBINE %.0f MW" % mw
+    if item_id == NuclearSmrArt.ITEM_ID:
+        return "NUCLEAR SMR %.0f MW" % mw
     return super._energy_action_label(item_id, mw)
 
 func _buy_and_deploy_energy(item_id: String) -> void:
@@ -821,9 +858,9 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
         if deployed > 0:
             actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
     var previous_menu := "_open_campus_power_shop"
-    if item_id == LpgGeneratorArt.ITEM_ID:
+    if item_id in [LpgGeneratorArt.ITEM_ID, GasTurbineArt.ITEM_ID]:
         previous_menu = "_open_energy_market"
-    elif item_id == CoalPlantArt.ITEM_ID:
+    elif item_id in [CoalPlantArt.ITEM_ID, NuclearSmrArt.ITEM_ID]:
         previous_menu = "_open_energy_market_more"
     elif item_id == BackupArt.ITEM_ID:
         previous_menu = "_open_infrastructure_inventory"
@@ -841,6 +878,8 @@ func _dedicated_power_facing(item_id: String) -> int:
         MethaneGeneratorArt.ITEM_ID: return methane_facing
         CoalPlantArt.ITEM_ID: return coal_facing
         BackupArt.ITEM_ID: return backup_facing
+        GasTurbineArt.ITEM_ID: return gas_turbine_facing
+        NuclearSmrArt.ITEM_ID: return nuclear_smr_facing
         _: return pumpjack_facing
 
 func _turn_dedicated_power(item_id: String) -> void:
@@ -851,6 +890,8 @@ func _turn_dedicated_power(item_id: String) -> void:
         MethaneGeneratorArt.ITEM_ID: methane_facing = facing
         CoalPlantArt.ITEM_ID: coal_facing = facing
         BackupArt.ITEM_ID: backup_facing = facing
+        GasTurbineArt.ITEM_ID: gas_turbine_facing = facing
+        NuclearSmrArt.ITEM_ID: nuclear_smr_facing = facing
         OilPumpjack.ITEM_ID: pumpjack_facing = facing
     queue_redraw()
     _open_campus_power_item(item_id)
@@ -892,6 +933,8 @@ func _v165_on_deployment_changed() -> void:
     _sync_backup_pad()
     _sync_fuel_tank_pad()
     _sync_kva_transformer_pad()
+    _sync_gas_turbine_pad()
+    _sync_nuclear_smr_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -913,18 +956,23 @@ func _v114_primary_energy_id(center: Vector2) -> String:
         and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
         return HYDROGEN_ASSET_ID
     var primary := super._v114_primary_energy_id(center)
-    if center.distance_to(_player_hq_center()) <= 8.0 and primary == CoalPlantArt.ITEM_ID:
-        # The Coal Power Block already has its own pad; do not draw it twice.
+    if center.distance_to(_player_hq_center()) <= 8.0 and primary in PAD_GENERATION_IDS \
+        and infrastructure_inventory.deployed_quantity(primary) > 0:
+        # Coal, gas turbine and SMR units already have their own pad; do not draw them twice.
         for id in ["solar_array", "wind_farm", OilPumpjack.ITEM_ID, "battery"]:
             if infrastructure_inventory.deployed_quantity(id) > 0:
                 return id
         var contract := String(ENERGIES[int(player.get("energy_idx", 0))]["name"])
-        return {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+        var contract_visual: String = {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+        if contract_visual in PAD_GENERATION_IDS and infrastructure_inventory.deployed_quantity(contract_visual) > 0:
+            return "battery"
+        return contract_visual
     return primary
 
 func _v117_deployed_energy_ids() -> Array[String]:
     var ids := super._v117_deployed_energy_ids()
-    ids.erase(CoalPlantArt.ITEM_ID)
+    for pad_id in PAD_GENERATION_IDS:
+        ids.erase(pad_id)
     if ids.is_empty():
         ids.append(_v114_primary_energy_id(_player_hq_center()))
     return ids
@@ -1076,9 +1124,15 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(TransformerArt.destination(kva_transformer_pad).grow(10.0))
     if item_id != FuelTankArt.ITEM_ID and fuel_tank_pad != Vector2.ZERO:
         campus_exclusions.append(FuelTankArt.destination(fuel_tank_pad).grow(10.0))
+    if item_id != GasTurbineArt.ITEM_ID and gas_turbine_pad != Vector2.ZERO:
+        campus_exclusions.append(GasTurbineArt.destination(gas_turbine_pad).grow(10.0))
+    if item_id != NuclearSmrArt.ITEM_ID and nuclear_smr_pad != Vector2.ZERO:
+        campus_exclusions.append(NuclearSmrArt.destination(nuclear_smr_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
+    if item_id in SPREAD_ENERGY_IDS:
+        return _find_spread_energy_pad(item_id, campus_exclusions)
     for offset in offsets:
         var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(origin + offset)) + Vector2(0.0, 8.0)
         var dest: Rect2 = art.destination(base).grow(8.0)
@@ -1120,15 +1174,138 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        if not clear or not _dedicated_has_standing_room(art.destination(base), base, campus_exclusions):
+            continue
+        if item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF:
             return base
     return Vector2.ZERO
+
+# Even-spread placement for the gas turbine and SMR. Candidates come from a
+# regular grid over the whole map. A candidate must sit on clear grass (no road,
+# water, building, NPC or other equipment under the sprite), keep a walkable
+# ring around its plinth, and be reachable on foot. Among those, the pad that
+# is farthest from every existing power source wins (capped at
+# SPREAD_TARGET_GAP), so units fan out evenly instead of clustering.
+func _find_spread_energy_pad(item_id: String, exclusions: Array[Rect2]) -> Vector2:
+    var art: GDScript = DEDICATED_POWER_ART[item_id]
+    var origin := _energy_campus_origin()
+    var others: Array[Vector2] = [origin]
+    for pad in [pumpjack_pad, geothermal_pad, lpg_pad, methane_pad, coal_pad, cooler_pad, ai_rack_pad,
+            hydro_loop_pad, substation_pad, backup_pad, kva_transformer_pad, fuel_tank_pad]:
+        if pad != Vector2.ZERO:
+            others.append(pad)
+    if item_id != GasTurbineArt.ITEM_ID and gas_turbine_pad != Vector2.ZERO:
+        others.append(gas_turbine_pad)
+    if item_id != NuclearSmrArt.ITEM_ID and nuclear_smr_pad != Vector2.ZERO:
+        others.append(nuclear_smr_pad)
+    var bounds := Rect2(Vector2(64.0, 64.0), WORLD_SIZE - Vector2(128.0, 128.0))
+    var candidates: Array = []
+    var y := SPREAD_GRID_STEP
+    while y < WORLD_SIZE.y:
+        var x := SPREAD_GRID_STEP
+        while x < WORLD_SIZE.x:
+            var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(Vector2(x, y))) + Vector2(0.0, 8.0)
+            x += SPREAD_GRID_STEP
+            var dest: Rect2 = art.destination(base)
+            if not bounds.encloses(dest) or not _spread_pad_clear(art, base, dest, exclusions):
+                continue
+            var gap := INF
+            for other in others:
+                gap = minf(gap, base.distance_to(other))
+            var score := minf(gap, SPREAD_TARGET_GAP) - 0.12 * base.distance_to(origin)
+            candidates.append([score, base])
+        y += SPREAD_GRID_STEP
+    candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+    var tried := 0
+    for entry in candidates:
+        var base: Vector2 = entry[1]
+        var approach: Vector2 = base + Vector2(0.0, SPREAD_WALK_RING * 0.75)
+        if not grid_nav.find_path(rep_pos, approach).is_empty():
+            return base
+        tried += 1
+        if tried >= 160:
+            break
+    return Vector2.ZERO
+
+func _spread_pad_clear(art: GDScript, base: Vector2, dest: Rect2, exclusions: Array[Rect2]) -> bool:
+    var padded := dest.grow(24.0)
+    for existing in exclusions:
+        if padded.intersects(existing):
+            return false
+    # Half a tile of grass between the sprite and any road, lamp row or shore.
+    for cell in _v165_cells_for_rect(dest.grow(grid_nav.cell_size * 0.5)):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_WATER or tile == TILE_ROAD:
+            return false
+    var foot: Rect2 = art.ground(base)
+    if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
+        return false
+    var foot_cells := _v165_cells_for_rect(foot)
+    for cell in foot_cells:
+        var foot_tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if not grid_nav.is_walkable(cell) or foot_tile == TILE_WATER or foot_tile == TILE_ROAD:
+            return false
+    # Walking ring: every side of the plinth must stay passable and most of the
+    # ring open, so the unit never seals a lane or traps the character.
+    var ring := foot.grow(SPREAD_WALK_RING)
+    var ring_cells := _v165_cells_for_rect(ring)
+    var open := 0
+    var total := 0
+    for cell in ring_cells:
+        if cell in foot_cells:
+            continue
+        total += 1
+        if grid_nav.is_walkable(cell):
+            open += 1
+    if total == 0 or float(open) / float(total) < 0.8:
+        return false
+    var half_ring := SPREAD_WALK_RING * 0.5
+    for side in [Vector2(foot.get_center().x, foot.position.y - half_ring), Vector2(foot.get_center().x, foot.end.y + half_ring),
+            Vector2(foot.position.x - half_ring, foot.get_center().y), Vector2(foot.end.x + half_ring, foot.get_center().y)]:
+        if not grid_nav.world_is_walkable(side):
+            return false
+    for raw_entity in entities:
+        var entity: Dictionary = raw_entity
+        var kind := String(entity.get("kind", ""))
+        var at := Vector2(entity.get("pos", Vector2.ZERO))
+        var half := Vector2(70.0, 65.0)
+        if WorldScale.is_building_kind(kind):
+            half = WorldScale.size_for_kind(kind) * 0.5 + Vector2(24.0, 26.0)
+        if padded.intersects(Rect2(at - half, half * 2.0)):
+            return false
+    return true
 
 func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(HydroLoopArt.destination(base), base, existing)
 
 func _substation_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(SubstationArt.destination(base), base, existing)
+
+# Every dedicated unit needs a spot of open, reachable grass right beside it so
+# the character can walk up to it (and so it never hugs a road with no verge).
+const STANDING_OFFSETS := [Vector2(75, 42), Vector2(-75, 42), Vector2(56, 68), Vector2(-56, 68), Vector2(0, 78),
+    Vector2(112, 15), Vector2(-112, 15), Vector2(88, -32), Vector2(-88, -32)]
+
+func _dedicated_has_standing_room(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> bool:
+    var cover: Array[Rect2] = existing.duplicate()
+    cover.append(destination)
+    cover.append(Rect2(_energy_campus_origin() + Vector2(-384, -332), Vector2(316, 272)))
+    for nearby in entities:
+        if WorldScale.is_building_kind(nearby["kind"]):
+            cover.append(WorldScale.visual_rect(nearby["kind"], nearby["pos"]))
+    for offset in STANDING_OFFSETS:
+        var at: Vector2 = base + offset
+        if not CampusNpcPlacement.on_land(self, at):
+            continue
+        var figure := Rect2(at - Vector2(24, 28), Vector2(48, 72))
+        var clear := true
+        for b in cover:
+            if figure.intersects(b):
+                clear = false
+                break
+        if clear and not grid_nav.find_path(rep_pos, at).is_empty():
+            return true
+    return false
 
 func _dedicated_equipment_approach(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> Vector2:
     var bounds: Array[Rect2] = existing.duplicate()
@@ -1500,6 +1677,66 @@ func _draw_kva_transformer_equipment() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, kva_transformer_rect, TransformerArt.ground(kva_transformer_pad))
 
+func _sync_gas_turbine_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(GasTurbineArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in gas_turbine_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        gas_turbine_owned_cells.clear()
+        gas_turbine_pad = Vector2.ZERO
+        gas_turbine_rect = Rect2()
+        return
+    if gas_turbine_pad != Vector2.ZERO:
+        return
+    gas_turbine_pad = _find_dedicated_power_pad(GasTurbineArt.ITEM_ID)
+    if gas_turbine_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(GasTurbineArt.ground(gas_turbine_pad)):
+        if grid_nav.is_walkable(cell):
+            gas_turbine_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_gas_turbine_plant() -> void:
+    gas_turbine_rect = Rect2()
+    if gas_turbine_pad == Vector2.ZERO or not _campus_rect_visible(GasTurbineArt.destination(gas_turbine_pad)):
+        return
+    var frame := GasTurbineArt.texture(gas_turbine_facing)
+    if frame == null:
+        return
+    gas_turbine_rect = GasTurbineArt.destination(gas_turbine_pad)
+    draw_ellipse_shadow(gas_turbine_pad, 52.0, 8.0)
+    _draw_grounded_approved_energy(frame, gas_turbine_rect, GasTurbineArt.ground(gas_turbine_pad))
+
+func _sync_nuclear_smr_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(NuclearSmrArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in nuclear_smr_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        nuclear_smr_owned_cells.clear()
+        nuclear_smr_pad = Vector2.ZERO
+        nuclear_smr_rect = Rect2()
+        return
+    if nuclear_smr_pad != Vector2.ZERO:
+        return
+    nuclear_smr_pad = _find_dedicated_power_pad(NuclearSmrArt.ITEM_ID)
+    if nuclear_smr_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(NuclearSmrArt.ground(nuclear_smr_pad)):
+        if grid_nav.is_walkable(cell):
+            nuclear_smr_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_nuclear_smr_plant() -> void:
+    nuclear_smr_rect = Rect2()
+    if nuclear_smr_pad == Vector2.ZERO or not _campus_rect_visible(NuclearSmrArt.destination(nuclear_smr_pad)):
+        return
+    var frame := NuclearSmrArt.texture(nuclear_smr_facing)
+    if frame == null:
+        return
+    nuclear_smr_rect = NuclearSmrArt.destination(nuclear_smr_pad)
+    draw_ellipse_shadow(nuclear_smr_pad, 72.0, 10.0)
+    _draw_grounded_approved_energy(frame, nuclear_smr_rect, NuclearSmrArt.ground(nuclear_smr_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1553,6 +1790,8 @@ func _draw_world_props_pixel() -> void:
     _draw_backup_equipment()
     _draw_fuel_tank_equipment()
     _draw_kva_transformer_equipment()
+    _draw_gas_turbine_plant()
+    _draw_nuclear_smr_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
@@ -1693,7 +1932,7 @@ func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
     var person := _npc_cast_index(entity)
     var facing := _npc_cast_facing(pos)
     var source := CharacterVariants.cast_region(person, facing, 0)
-    var scale_value := 0.94
+    var scale_value := 0.88  # half-res cast cells at the player's 0.44 scale
     var size_value := source.size * scale_value
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
     var anchor := Vector2(Palettes.CAST_FOOT) * scale_value
@@ -1752,13 +1991,7 @@ func _v165_draw_blocky_rep(pos: Vector2, accent: Color, scanner: String) -> void
     draw_rect(Rect2(foot + Vector2(4.0, -66.0), Vector2(3.0, 3.0)), Color("101317"), true)
     draw_rect(Rect2(foot + Vector2(-2.0, -59.0), Vector2(5.0, 2.0)), skin_shadow, true)
 
-    # Scanner/tablet gives every rep a clear gameplay role.
-    var lens_x := -10.0 if scanner == "left" else 2.0
-    var temple_x := -13.0 if scanner == "left" else 10.0
-    draw_rect(Rect2(foot + Vector2(lens_x, -68.0), Vector2(8.0, 6.0)), Color(accent.r, accent.g, accent.b, 0.95), true)
-    draw_rect(Rect2(foot + Vector2(temple_x, -69.0), Vector2(3.0, 9.0)), accent, true)
-    draw_rect(Rect2(foot + Vector2(15.0, -42.0), Vector2(9.0, 12.0)), Color("0d171c"), true)
-    draw_rect(Rect2(foot + Vector2(17.0, -40.0), Vector2(5.0, 7.0)), safety, true)
+    # v0.190: work clothes, no scanner lens (glasses and scouters are optional gear).
 
 func _draw_neon_character_name(pos: Vector2, character_name: String) -> void:
     # The player already has a dedicated HUD identity. Show NPC names only when
@@ -1928,6 +2161,8 @@ func _open_rival_rep(entity: Dictionary) -> void:
     super._open_rival_rep(entity)
     var contract_count := _v165_rival_contract_count(rival_idx)
     dialog_text.text += "\n\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d\nBetter history improves deal leverage and merger positioning. Choose the resource you actually need." % [relationship, contract_count]
+    if PpeCatalog.is_equipped(player, "scouter"):
+        dialog_text.text += "\nSCOUTER SCAN: %d machines • %.2f MW • %.1f acres • cash $%s." % [int(rival.get("machines", 0)), float(rival.get("mw", 0.0)), float(rival.get("acres", 0.0)), PpeCatalog._money(float(rival.get("cash", 0.0)))]
     var actions: Array = [
         {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
         {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
@@ -2076,18 +2311,211 @@ func debug_v165_rival_relationship_ready() -> bool:
         and has_method("_v165_rival_relationship") \
         and is_instance_valid(negotiation_manager)
 
-# Equipment reliability is authored by the live ArchiveSpriteProps interaction
-# layer through player["equipment_uptime_penalty"]. Applying it here means the
-# existing v0.090 turn/dispatch economics automatically reduce mined BTC and
-# revenue while a physical campus fault remains unresolved.
+# The archive equipment-fault layer (hydrant, truck scale, cable reel props and
+# their survey) was removed. Older saves can still carry a fault that no longer
+# has anything on the map to repair, so clear it instead of applying it.
 func _equipment_uptime_penalty() -> float:
-    if player.is_empty():
-        return 0.0
-    return clampf(float(player.get("equipment_uptime_penalty", 0.0)), 0.0, 0.12)
+    if not player.is_empty():
+        player.erase("equipment_uptime_penalty")
+        player.erase("equipment_fault_repair_cost")
+    return 0.0
 
 func _uptime_without_grid_penalty() -> float:
     var base := super._uptime_without_grid_penalty()
-    return clampf(base - _equipment_uptime_penalty(), 0.60, 0.999)
+    return clampf(base - _equipment_uptime_penalty() + _ppe_uptime_adjustment(), 0.60, 0.999)
+
+# v0.190: you lead the crew by example. Every missing piece of mining-site PPE
+# costs 1% uptime (stop-work orders and near-miss stand-downs, capped at 3%);
+# a worn HashScan Scouter adds 0.5% from predictive fault scanning.
+func _ppe_uptime_adjustment() -> float:
+    if player.is_empty():
+        return 0.0
+    var missing := PpeCatalog.missing_for(player, "mining").size()
+    var adjustment := -minf(0.03, 0.01 * float(missing))
+    if PpeCatalog.is_equipped(player, "scouter"):
+        adjustment += 0.005
+    return adjustment
+
+# ------------------------------------------------------------------
+# v0.190 site safety check, institution equipment and Site Supply
+# ------------------------------------------------------------------
+func _open_entity(idx: int) -> void:
+    if idx < 0 or idx >= entities.size():
+        super._open_entity(idx)
+        return
+    var entity: Dictionary = entities[idx]
+    var profile := PpeCatalog.profile_for(entity, PARTNERS)
+    if profile != "" and profile != "office" and not PpeCatalog.missing_for(player, profile).is_empty() \
+        and int(v190_site_passes.get(idx, -1)) != turn:
+        _open_site_safety_check(idx, profile)
+        return
+    super._open_entity(idx)
+    _v190_annotate_site(entity, profile)
+
+func _open_site_safety_check(idx: int, profile: String) -> void:
+    selected_entity_idx = idx
+    var entity: Dictionary = entities[idx]
+    var info: Dictionary = PpeCatalog.SITE_PROFILES[profile]
+    var missing := PpeCatalog.missing_for(player, profile)
+    var cost := PpeCatalog.gear_up_cost(player, profile)
+    dialog_title.text = "SITE SAFETY CHECK // %s" % String(entity["name"])
+    dialog_text.text = "%s. %s\nRequired PPE: %s.\nYou are missing: %s.\nGearing up costs about $%s at Site Supply. Walking in without it is a $%s citation." % [
+        String(info["label"]), String(info["why"]), PpeCatalog.describe_tags(info["require"]), PpeCatalog.describe_tags(missing),
+        PpeCatalog._money(cost), PpeCatalog._money(float(info["fine"]))]
+    _set_actions([
+        {"label":"GEAR UP $%s" % PpeCatalog._money(cost), "call":Callable(self, "_v190_gear_up_and_enter").bind(idx, profile)},
+        {"label":"SITE SUPPLY", "call":Callable(self, "_v190_open_site_supply").bind(profile)},
+        {"label":"ENTER ANYWAY (-$%s)" % PpeCatalog._money(float(info["fine"])), "call":Callable(self, "_v190_enter_without_ppe").bind(idx, profile)},
+    ])
+    if navigation_installed:
+        _activate_workspace("dialog")
+    set_meta("hashrace_v190_last_safety_check", profile)
+
+func _v190_gear_up_and_enter(idx: int, profile: String) -> void:
+    var result := PpeCatalog.gear_up(player, profile)
+    queue_redraw()
+    _refresh_ui()
+    if not Array(result["missing"]).is_empty():
+        _feedback("Not enough cash to gear up. Still missing: %s." % PpeCatalog.describe_tags(result["missing"]))
+        _open_site_safety_check(idx, profile)
+        return
+    _feedback("Geared up: %s ($%s)." % [", ".join(result["items"]), PpeCatalog._money(float(result["spent"]))])
+    _open_entity(idx)
+
+func _v190_open_site_supply(profile: String = "mining") -> void:
+    _show_gear_locker(profile)
+
+func _v190_enter_without_ppe(idx: int, profile: String) -> void:
+    var fine := float(Dictionary(PpeCatalog.SITE_PROFILES[profile])["fine"])
+    player["cash"] = float(player["cash"]) - fine
+    v190_safety_citations += 1
+    player["safety_citations"] = v190_safety_citations
+    v190_site_passes[idx] = turn
+    _feedback("Safety citation: $%s for entering a %s without PPE (%d this campaign)." % [PpeCatalog._money(fine), String(PpeCatalog.SITE_PROFILES[profile]["label"]).to_lower(), v190_safety_citations])
+    _refresh_ui()
+    _open_entity(idx)
+
+func _v190_annotate_site(entity: Dictionary, profile: String) -> void:
+    if not is_instance_valid(dialog_text):
+        return
+    var kind := String(entity.get("kind", ""))
+    var lines: Array = []
+    if profile != "":
+        var info: Dictionary = PpeCatalog.SITE_PROFILES[profile]
+        if Array(info["require"]).is_empty():
+            lines.append("SITE SAFETY // %s: no site PPE needed." % String(info["label"]))
+        else:
+            var missing := PpeCatalog.missing_for(player, profile)
+            lines.append("SITE SAFETY // %s: %s" % [String(info["label"]), "PPE compliant." if missing.is_empty() else "WORKING WITHOUT " + PpeCatalog.describe_tags(missing).to_upper()])
+    if kind == "hq":
+        var audit := DatacenterAudit.report(infrastructure_inventory, player)
+        var ppe_adjust := _ppe_uptime_adjustment()
+        lines[0] = "SITE // PPE %s  •  DATA CENTER %d/%d systems%s" % [
+            "OK" if PpeCatalog.missing_for(player, "mining").is_empty() else "MISSING (%.1f%% uptime)" % (-minf(ppe_adjust, 0.0) * 100.0),
+            Array(audit["ready"]).size(), int(audit["total"]), "  •  SITE AUDIT for details" if not Array(audit["missing"]).is_empty() else ""]
+        _v190_add_action("SITE AUDIT", Callable(self, "_v190_open_site_audit"))
+    else:
+        var key := PpeCatalog.equipment_key(entity, PARTNERS)
+        if PpeCatalog.INSTITUTION_EQUIPMENT.has(key):
+            lines.append("ON SITE: " + ", ".join(PpeCatalog.INSTITUTION_EQUIPMENT[key]) + ".")
+    if kind == "machines":
+        _v190_add_action("SITE SUPPLY (PPE)", Callable(self, "_v190_open_site_supply").bind("mining"))
+    if not lines.is_empty():
+        if kind == "hq":
+            dialog_text.text = "\n".join(lines) + "\n\n" + dialog_text.text
+        else:
+            dialog_text.text += "\n\n" + "\n".join(lines)
+
+func _v190_open_site_audit() -> void:
+    var rows: Array = []
+    var ready := 0
+    for raw in DatacenterAudit.SYSTEMS:
+        var system: Dictionary = raw
+        var ok := DatacenterAudit.system_ready(system, infrastructure_inventory, player)
+        if ok:
+            ready += 1
+        var names: Array = []
+        for id in system["items"]:
+            var info: Dictionary = infrastructure_inventory.item(String(id))
+            if not info.is_empty():
+                names.append(String(info["name"]))
+        rows.append({"ok":ok, "text":"%s  %s\n      %s" % ["[OK]" if ok else "[  ]", String(system["name"]).to_upper(), ", ".join(names)]})
+    var ppe_missing := PpeCatalog.missing_for(player, "mining")
+    rows.append({"ok":ppe_missing.is_empty(), "text":"%s  CREW PPE\n      %s" % ["[OK]" if ppe_missing.is_empty() else "[  ]", "Hard hat, safety glasses, hearing protection, safety-toe boots" if ppe_missing.is_empty() else "Missing " + PpeCatalog.describe_tags(ppe_missing)]})
+    _show_report_panel("DATA CENTER AUDIT // %d OF %d SYSTEMS" % [ready, DatacenterAudit.SYSTEMS.size()], rows)
+    dialog_title.text = "DATA CENTER AUDIT // EVERY SYSTEM ON SITE"
+    dialog_text.text = "%d of %d data center systems are in place. Green rows are done; amber rows list the equipment that completes them." % [ready, DatacenterAudit.SYSTEMS.size()]
+    _set_actions([
+        {"label":"INFRASTRUCTURE", "call":Callable(self, "_v190_open_infrastructure")},
+        {"label":"SITE SUPPLY (PPE)", "call":Callable(self, "_v190_open_site_supply").bind("mining")},
+    ])
+    if navigation_installed:
+        _activate_workspace("dialog")
+
+func _v190_open_infrastructure() -> void:
+    _open_infrastructure_inventory()
+
+func _v190_add_action(label: String, callback: Callable) -> void:
+    if not is_instance_valid(action_row):
+        return
+    var button := Button.new()
+    button.custom_minimum_size = Vector2(190.0, 42.0)
+    button.text = label
+    button.add_theme_font_size_override("font_size", 12)
+    button.add_theme_color_override("font_color", Color("c6f03a"))
+    button.pressed.connect(callback)
+    action_row.add_child(button)
+
+const CAST_PORTRAITS_PATH := "res://art/characters/npc_cast_portraits.png"
+
+# v0.190 negotiation table: full-resolution portrait frames of the player model
+# and the counterparty. Each portrait gives an idle frame and an "action"
+# frame (mid-stride, leaning in) that the scene shows when that side moves.
+func negotiation_portraits(context: Dictionary) -> Dictionary:
+    _refresh_v144_player_texture()
+    var out := {}
+    if v144_player_texture != null:
+        out["player_portrait"] = {"texture":v144_player_texture,
+            "idle":Rect2(DefaultPlayerSheetV144.frame_region("down", 0)),
+            "action":Rect2(DefaultPlayerSheetV144.frame_region("down", 2))}
+    var entity := {}
+    var rival_idx := int(context.get("rival_idx", -1))
+    var partner_idx := int(context.get("partner_idx", -1))
+    for raw in entities:
+        var e: Dictionary = raw
+        var kind := String(e.get("kind", ""))
+        if rival_idx >= 0 and kind == "rival_rep" and int(e.get("rival_idx", -1)) == rival_idx:
+            entity = e
+        elif partner_idx >= 0 and kind == "partner_rep" and int(e.get("partner_idx", -1)) == partner_idx:
+            entity = e
+    if not entity.is_empty():
+        # Sit across from the actual representative, not just a company name.
+        if String(entity.get("kind", "")) == "rival_rep":
+            out["opponent_name"] = String(entity.get("name", context.get("opponent_name", "")))
+            out["counterparty_role"] = String(entity.get("subtitle", "RIVAL MINER")).to_upper()
+        var portrait := _v190_crew_portrait(entity)
+        if not portrait.is_empty():
+            out["opponent_portrait"] = portrait
+    return out
+
+func _v190_crew_portrait(entity: Dictionary) -> Dictionary:
+    var cell := Vector2(160, 240)
+    for art in [JunoArt, ImaniArt, RookArt]:
+        if art.matches(entity) and art.sheet() != null:
+            return {"texture":art.sheet(), "idle":Rect2(Vector2.ZERO, cell), "action":Rect2(Vector2(cell.x * 2, 0), cell)}
+    if _is_utility_field_operator(entity):
+        return {"texture":V165_FIELD_OPERATOR_SHEET, "idle":Rect2(Vector2.ZERO, cell), "action":Rect2(Vector2(cell.x * 2, 0), cell)}
+    var role := _campus_role_for(entity)
+    if role >= 0 and ResourceLoader.exists(CampusNpcArt.ATLAS_PATH):
+        return {"texture":load(CampusNpcArt.ATLAS_PATH), "idle":Rect2(CampusNpcArt.region(role, "down", 0)), "action":Rect2(CampusNpcArt.region(role, "down", 2))}
+    if ResourceLoader.exists(CAST_PORTRAITS_PATH):
+        var person := _npc_cast_index(entity)
+        return {"texture":load(CAST_PORTRAITS_PATH), "idle":Rect2(Vector2(0, cell.y * person), cell), "action":Rect2(Vector2(cell.x * 2, cell.y * person), cell)}
+    return {}
+
+func debug_v190_ppe_ready() -> bool:
+    return PpeCatalog.ITEMS.size() >= 18 and DatacenterAudit.SYSTEMS.size() >= 12 \
+        and CharacterVariants.gear_ready() and debug_gear_locker_ready()
 
 func debug_v165_npc_identity_ready() -> bool:
     var names: Dictionary = {}
@@ -2240,7 +2668,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
         var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
+        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), JunoArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         juno_frame_drawn = cell
         return
@@ -2249,7 +2677,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + imani_motion.offset)
         var cell := ImaniArt.frame(imani_motion.draw_facing, imani_motion.walking, imani_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), ImaniArt.region(cell))
+        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), ImaniArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         imani_frame_drawn = cell
         return
@@ -2258,7 +2686,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + rook_motion.offset)
         var cell := RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), RookArt.region(cell))
+        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), RookArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         rook_frame_drawn = cell
         return
@@ -2273,9 +2701,8 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
             texture = campus_walk_textures[role][facing][motion.walk_pose()]
         # Keep the existing sorted entity pass and the original hit target.
         var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0) + motion.offset)
-        var size := Vector2(60.0, 90.0)
-        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
-        draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)
+        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 18.0, 6.0)
+        draw_texture_rect(texture, Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), false)
         _draw_neon_character_name(position_on_map, String(entity["name"]))
         campus_roles_drawn[role] = facing
         return
@@ -2300,8 +2727,8 @@ func _is_utility_field_operator(entity: Dictionary) -> bool:
 
 func _field_operator_frame(motion: CampusNpcMotion) -> Vector2i:
     var row: int = V165_FIELD_OPERATOR_ROWS_BY_FACING.get(motion.draw_facing, 0)
-    # In this sheet columns 1–3 are walking poses; column 0 is a true idle.
-    var column: int = [2, 1, 2, 3][motion.walk_pose()] if motion.walking else 0
+    # Player-model crew sheet: column 0 is idle, 1-4 the four-pose walk cycle.
+    var column: int = 1 + motion.walk_pose() if motion.walking else 0
     return Vector2i(column, row)
 
 func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
@@ -2312,13 +2739,13 @@ func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
     var frame := _field_operator_frame(motion)
     var source := Rect2(Vector2(frame) * frame_size, frame_size)
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0) + motion.offset)
-    var destination := Rect2(foot - Vector2(40.0, 80.0), Vector2(80.0, 80.0))
-    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 18.0, 5.0)
+    var destination := Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE)
+    draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
     draw_texture_rect_region(V165_FIELD_OPERATOR_SHEET, destination, source, Color.WHITE, false, true)
     field_operator_frame_drawn = frame
 
 func debug_v165_field_operator_ready() -> bool:
-    return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 256         and V165_FIELD_OPERATOR_SHEET.get_height() == 256         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))
+    return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 800         and V165_FIELD_OPERATOR_SHEET.get_height() == 960         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))
 
 # Existing generators can briefly use their idle nameplate headroom. The tank
 # stores prepaid fuel, expressed as its deliverable electricity equivalent,

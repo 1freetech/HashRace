@@ -284,16 +284,16 @@ func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String
                 return false
             rival_idx = i
     var sheet: Texture2D = art.sheet()
-    if not _check(rival_idx >= 0 and sheet != null and sheet.get_size() == Vector2(480, 960), name + " absent or atlas invalid"):
+    if not _check(rival_idx >= 0 and sheet != null and sheet.get_size() == Vector2(800, 960), name + " absent or atlas invalid"):
         return false
     var src := sheet.get_image()
     var frames := {}
     for facing in art.ROWS:
-        for pose in [0, 1, 3]:
-            var cell: Vector2i = art.frame(facing, pose != 0, pose)
+        for pose in [-1, 0, 1, 2, 3]:
+            var cell: Vector2i = art.frame(facing, pose >= 0, maxi(pose, 0))
             var image := src.get_region(Rect2i(art.region(cell)))
             frames[image.get_data().hex_encode().sha256_text()] = true
-    if not _check(frames.size() == 12, name + " requires twelve distinct idle and step frames"):
+    if not _check(frames.size() == 20, name + " requires twenty distinct idle and walk-cycle frames"):
         return false
     var entity: Dictionary = entities[rival_idx]
     var anchor: Vector2 = entity.pos

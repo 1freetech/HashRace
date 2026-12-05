@@ -6,11 +6,12 @@ const DEFAULT_GENDER: int = 0
 const DEFAULT_OUTFIT: int = 0
 const DEFAULT_SCOUTER_COLOR: int = 0
 const DEFAULT_SCOUTER_EYE: int = 1
-const DEFAULT_SUIT_COLOR: int = 1
+const DEFAULT_SUIT_COLOR: int = 0
 const DEFAULT_HAIR_STYLE: int = 0
 const DEFAULT_HAIR_COLOR: int = 0
 const DEFAULT_PRESET: int = 0
 const Palettes = preload("res://scripts/character_palettes.gd")
+const Ppe = preload("res://scripts/ppe_catalog.gd")
 
 const SKIN_TONES: Array = [
     {"id":"deep", "name":"Deep", "skin":Color("5d3526"), "highlight":Color("875239")},
@@ -27,9 +28,9 @@ const GENDERS: Array = [
     {"id":"man", "name":"Man"}
 ]
 
-# The eye scouter is independent from the suit palette. Players can pick its
-# lens color and which eye wears it during campaign setup, then change both
-# later from the same in-game character customization panel.
+# The scouter is no longer part of the starting look: it is a HashScan Scouter
+# bought from the Site Supply counter. Once owned, its lens colour and eye can
+# be changed for free from the wardrobe.
 const SCOUTER_COLORS: Array = [
     {"id":"neon_green", "name":"Neon Green", "color":Color("39ff75")},
     {"id":"cyan", "name":"Cyan", "color":Color("52e7ff")},
@@ -46,28 +47,30 @@ const SCOUTER_EYES: Array = [
     {"id":"right", "name":"Right Eye", "scanner":"right"}
 ]
 
-# Free suit-color choices recolor only the orange armor panels in the approved
-# player sheet. White armor, black outlines, shading and animation geometry are
-# preserved from the exact validated PNG.
+# Free work-shirt colours. (Kept under the SUIT_* names the rest of the game
+# already passes around.)
 const SUIT_COLORS: Array = [
-    {"id":"orange", "name":"Original Orange", "color":Color("ff6a00")},
-    {"id":"neon_green", "name":"Neon Green", "color":Color("39ff75")},
-    {"id":"electric_blue", "name":"Electric Blue", "color":Color("4b7cff")},
-    {"id":"cyan", "name":"Cyan", "color":Color("52e7ff")},
-    {"id":"violet", "name":"Violet", "color":Color("bd8cff")},
-    {"id":"red", "name":"Red", "color":Color("ff5c68")}
+    {"id":"navy", "name":"Navy Work Shirt", "color":Palettes.SHIRT_COLORS["navy"]},
+    {"id":"khaki", "name":"Khaki Work Shirt", "color":Palettes.SHIRT_COLORS["khaki"]},
+    {"id":"charcoal", "name":"Charcoal Work Shirt", "color":Palettes.SHIRT_COLORS["charcoal"]},
+    {"id":"denim", "name":"Denim Work Shirt", "color":Palettes.SHIRT_COLORS["denim"]},
+    {"id":"brick", "name":"Brick Red Work Shirt", "color":Palettes.SHIRT_COLORS["brick"]},
+    {"id":"forest", "name":"Forest Work Shirt", "color":Palettes.SHIRT_COLORS["forest"]},
+    {"id":"hivis", "name":"Hi-Vis Work Shirt", "color":Palettes.SHIRT_COLORS["hivis"]},
+    {"id":"sand", "name":"Sand Work Shirt", "color":Palettes.SHIRT_COLORS["sand"]}
 ]
 
-# Skin tone, gender/presentation and scouter settings are free identity choices.
-# Outfit skins are gameplay cosmetics purchased with company cash after the
-# campaign begins.
+# Skin tone, presentation, hair and shirt colour are free identity choices.
+# Workwear sets are gameplay cosmetics bought with company cash; "shirt" set
+# to null keeps the player's own shirt colour. ("primary"/"secondary"/"neon"/
+# "armor" stay for the legacy block renderer.)
 const OUTFITS: Array = [
-    {"id":"operator", "name":"Neon Operator Armor", "cost":0.0, "primary":Color("171b20"), "secondary":Color("39ff75"), "neon":Color("39ff75"), "armor":Color("f4f6f7")},
-    {"id":"grid_runner", "name":"Grid Runner", "cost":12000.0, "primary":Color("17273a"), "secondary":Color("315d78"), "neon":Color("52e7ff"), "armor":Color("4a7fae")},
-    {"id":"silicon_tech", "name":"Silicon Tech", "cost":18000.0, "primary":Color("21182f"), "secondary":Color("60447a"), "neon":Color("bd8cff"), "armor":Color("7a5c9e")},
-    {"id":"hydro_tech", "name":"Hydro Tech", "cost":24000.0, "primary":Color("0f2930"), "secondary":Color("276b75"), "neon":Color("4df0ff"), "armor":Color("3a8f94")},
-    {"id":"executive_miner", "name":"Executive Miner", "cost":35000.0, "primary":Color("2a2418"), "secondary":Color("725c2f"), "neon":Color("ffd36e"), "armor":Color("d1b064")},
-    {"id":"night_shift", "name":"Night Shift", "cost":50000.0, "primary":Color("120f1d"), "secondary":Color("3f315b"), "neon":Color("ff66c4"), "armor":Color("3a3450")}
+    {"id":"starter", "name":"Starter Workwear", "cost":0.0, "pants":Palettes.PANTS_COLORS["charcoal"], "shirt":null, "primary":Color("3b4048"), "secondary":Color("5a6168"), "neon":Color("c6f03a"), "armor":Color("2e5b8a")},
+    {"id":"duck_canvas", "name":"Duck Canvas Carpenter", "cost":12000.0, "pants":Palettes.PANTS_COLORS["brown"], "shirt":Palettes.SHIRT_COLORS["khaki"], "primary":Color("5e4630"), "secondary":Color("8f7a4f"), "neon":Color("ffb02e"), "armor":Color("b59a62")},
+    {"id":"denim", "name":"Denim + Chambray", "cost":18000.0, "pants":Palettes.PANTS_COLORS["denim"], "shirt":Palettes.SHIRT_COLORS["denim"], "primary":Color("34507a"), "secondary":Color("4f78a8"), "neon":Color("52e7ff"), "armor":Color("4f78a8")},
+    {"id":"fr_coverall", "name":"FR Coverall (Arc-Rated)", "cost":24000.0, "pants":Color("2c3e63"), "shirt":Color("2c3e63"), "primary":Color("2c3e63"), "secondary":Color("3d5a8a"), "neon":Color("c9d3da"), "armor":Color("2c3e63")},
+    {"id":"site_manager", "name":"Site Manager Khakis", "cost":35000.0, "pants":Palettes.PANTS_COLORS["khaki"], "shirt":Color("e9ecef"), "primary":Color("8f7a4f"), "secondary":Color("d4c49a"), "neon":Color("ffd36e"), "armor":Color("e9ecef")},
+    {"id":"night_shift", "name":"Hi-Vis Night Shift", "cost":50000.0, "pants":Palettes.PANTS_COLORS["black"], "shirt":Palettes.SHIRT_COLORS["hivis"], "primary":Color("26282c"), "secondary":Color("3f315b"), "neon":Color("e8f040"), "armor":Color("e8f040")}
 ]
 
 # Ready-made people in the player's build. Picking one fills in every identity
@@ -103,20 +106,30 @@ static func preset(index: int) -> Dictionary:
 static func outfit_armor(index: int) -> Color:
     return Color(outfit(index).get("armor", Color("f4f6f7")))
 
-## Everything the sprite builder needs from a player-like dictionary.
+## Everything the sprite builder needs from a player-like dictionary: identity,
+## workwear and whatever PPE is currently worn (see ppe_catalog.gd).
 static func look_for(state: Dictionary) -> Dictionary:
-    return {
+    var outfit_data := outfit(int(state.get("outfit_idx", DEFAULT_OUTFIT)))
+    var shirt: Color = Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"])
+    if outfit_data.get("shirt") != null:
+        shirt = Color(outfit_data["shirt"])
+    var look := {
         "skin": int(state.get("skin_tone_idx", DEFAULT_SKIN_TONE)),
         "hair_style": int(state.get("hair_style_idx", DEFAULT_HAIR_STYLE)),
         "hair_color": int(state.get("hair_color_idx", DEFAULT_HAIR_COLOR)),
-        "accent": Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"]),
-        "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
+        "shirt": shirt,
+        "pants": Color(outfit_data.get("pants", Palettes.PANTS_COLORS["charcoal"])),
         "lens": scouter_lens_color(int(state.get("scouter_color_idx", DEFAULT_SCOUTER_COLOR))),
+        # Legacy keys kept for older callers.
+        "accent": shirt,
+        "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
     }
+    look.merge(Ppe.look_gear(state), true)
+    return look
 
 static func look_key(state: Dictionary) -> String:
     var look := look_for(state)
-    return "%d|%d|%d|%s|%s|%s" % [look["skin"], look["hair_style"], look["hair_color"], Color(look["accent"]).to_html(), Color(look["armor"]).to_html(), Color(look["lens"]).to_html()]
+    return "%d|%d|%d|%s|%s|%s|%s" % [look["skin"], look["hair_style"], look["hair_color"], Color(look["shirt"]).to_html(), Color(look["pants"]).to_html(), Color(look["lens"]).to_html(), Ppe.gear_key(state)]
 
 static func skin_tone(index: int) -> Dictionary:
     return SKIN_TONES[clampi(index, 0, SKIN_TONES.size() - 1)]
