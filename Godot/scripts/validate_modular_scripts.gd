@@ -33,6 +33,8 @@ const SCRIPTS: Array[String] = [
     "res://scripts/industrial_road_catalog.gd",
     "res://scripts/utility_props_catalog.gd",
     "res://scripts/wind_turbine_catalog.gd",
+    "res://scripts/gas_turbine_art.gd",
+    "res://scripts/nuclear_smr_art.gd",
     "res://scripts/asic_air_s19j_catalog.gd",
     "res://scripts/electrical_distribution_catalog.gd",
     "res://scripts/substation_transformer_sprite.gd",

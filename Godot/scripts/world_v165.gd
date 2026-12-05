@@ -20,6 +20,8 @@ const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const BackupArt = preload("res://scripts/backup_generator_art.gd")
 const TransformerArt = preload("res://scripts/kva_transformer_art.gd")
+const GasTurbineArt = preload("res://scripts/gas_turbine_art.gd")
+const NuclearSmrArt = preload("res://scripts/nuclear_smr_art.gd")
 const FEEDER_LOSS_SAVING := 0.02
 const FEEDER_LIMIT_MW := 2.0
 const FuelTankArt = preload("res://scripts/fuel_tank_art.gd")
@@ -38,7 +40,30 @@ const DEDICATED_POWER_ART := {
     BackupArt.ITEM_ID: BackupArt,
     FuelTankArt.ITEM_ID: FuelTankArt,
     TransformerArt.ITEM_ID: TransformerArt,
+    GasTurbineArt.ITEM_ID: GasTurbineArt,
+    NuclearSmrArt.ITEM_ID: NuclearSmrArt,
 }
+# Generation blocks with their own campus pad. These are never also drawn as the
+# HQ contract visual, so a deployed unit cannot appear twice.
+const PAD_GENERATION_IDS := ["coal_plant", "gas_turbine", "nuclear_smr"]
+# Modules placed by the even-spread finder instead of the clustered campus offsets.
+const SPREAD_ENERGY_IDS := ["gas_turbine", "nuclear_smr"]
+const SPREAD_GRID_STEP := 96.0
+# Open ground kept walkable around every spread unit so the character can
+# always circle it and nothing seals off a lane.
+const SPREAD_WALK_RING := 48.0
+# Spacing beyond this no longer counts as "more even"; nearer the campus wins.
+const SPREAD_TARGET_GAP := 640.0
+var gas_turbine_facing := 1
+var gas_turbine_pad := Vector2.ZERO
+var gas_turbine_rect := Rect2()
+var gas_turbine_owned_cells: Array[Vector2i] = []
+
+var nuclear_smr_facing := 1
+var nuclear_smr_pad := Vector2.ZERO
+var nuclear_smr_rect := Rect2()
+var nuclear_smr_owned_cells: Array[Vector2i] = []
+
 var ai_rack_facing := 0
 var ai_rack_pad := Vector2.ZERO
 var ai_rack_rect := Rect2()
@@ -775,6 +800,10 @@ func _energy_action_label(item_id: String, mw: float) -> String:
         return "GEOTHERMAL %.0f MW" % mw
     if item_id == LpgGeneratorArt.ITEM_ID:
         return "LPG %.0f MW" % mw
+    if item_id == GasTurbineArt.ITEM_ID:
+        return "GAS TURBINE %.0f MW" % mw
+    if item_id == NuclearSmrArt.ITEM_ID:
+        return "NUCLEAR SMR %.0f MW" % mw
     return super._energy_action_label(item_id, mw)
 
 func _buy_and_deploy_energy(item_id: String) -> void:
@@ -821,9 +850,9 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
         if deployed > 0:
             actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
     var previous_menu := "_open_campus_power_shop"
-    if item_id == LpgGeneratorArt.ITEM_ID:
+    if item_id in [LpgGeneratorArt.ITEM_ID, GasTurbineArt.ITEM_ID]:
         previous_menu = "_open_energy_market"
-    elif item_id == CoalPlantArt.ITEM_ID:
+    elif item_id in [CoalPlantArt.ITEM_ID, NuclearSmrArt.ITEM_ID]:
         previous_menu = "_open_energy_market_more"
     elif item_id == BackupArt.ITEM_ID:
         previous_menu = "_open_infrastructure_inventory"
@@ -841,6 +870,8 @@ func _dedicated_power_facing(item_id: String) -> int:
         MethaneGeneratorArt.ITEM_ID: return methane_facing
         CoalPlantArt.ITEM_ID: return coal_facing
         BackupArt.ITEM_ID: return backup_facing
+        GasTurbineArt.ITEM_ID: return gas_turbine_facing
+        NuclearSmrArt.ITEM_ID: return nuclear_smr_facing
         _: return pumpjack_facing
 
 func _turn_dedicated_power(item_id: String) -> void:
@@ -851,6 +882,8 @@ func _turn_dedicated_power(item_id: String) -> void:
         MethaneGeneratorArt.ITEM_ID: methane_facing = facing
         CoalPlantArt.ITEM_ID: coal_facing = facing
         BackupArt.ITEM_ID: backup_facing = facing
+        GasTurbineArt.ITEM_ID: gas_turbine_facing = facing
+        NuclearSmrArt.ITEM_ID: nuclear_smr_facing = facing
         OilPumpjack.ITEM_ID: pumpjack_facing = facing
     queue_redraw()
     _open_campus_power_item(item_id)
@@ -892,6 +925,8 @@ func _v165_on_deployment_changed() -> void:
     _sync_backup_pad()
     _sync_fuel_tank_pad()
     _sync_kva_transformer_pad()
+    _sync_gas_turbine_pad()
+    _sync_nuclear_smr_pad()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -913,18 +948,23 @@ func _v114_primary_energy_id(center: Vector2) -> String:
         and infrastructure_inventory.deployed_quantity(HYDROGEN_ASSET_ID) > 0:
         return HYDROGEN_ASSET_ID
     var primary := super._v114_primary_energy_id(center)
-    if center.distance_to(_player_hq_center()) <= 8.0 and primary == CoalPlantArt.ITEM_ID:
-        # The Coal Power Block already has its own pad; do not draw it twice.
+    if center.distance_to(_player_hq_center()) <= 8.0 and primary in PAD_GENERATION_IDS \
+        and infrastructure_inventory.deployed_quantity(primary) > 0:
+        # Coal, gas turbine and SMR units already have their own pad; do not draw them twice.
         for id in ["solar_array", "wind_farm", OilPumpjack.ITEM_ID, "battery"]:
             if infrastructure_inventory.deployed_quantity(id) > 0:
                 return id
         var contract := String(ENERGIES[int(player.get("energy_idx", 0))]["name"])
-        return {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+        var contract_visual: String = {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+        if contract_visual in PAD_GENERATION_IDS and infrastructure_inventory.deployed_quantity(contract_visual) > 0:
+            return "battery"
+        return contract_visual
     return primary
 
 func _v117_deployed_energy_ids() -> Array[String]:
     var ids := super._v117_deployed_energy_ids()
-    ids.erase(CoalPlantArt.ITEM_ID)
+    for pad_id in PAD_GENERATION_IDS:
+        ids.erase(pad_id)
     if ids.is_empty():
         ids.append(_v114_primary_energy_id(_player_hq_center()))
     return ids
@@ -1076,9 +1116,15 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(TransformerArt.destination(kva_transformer_pad).grow(10.0))
     if item_id != FuelTankArt.ITEM_ID and fuel_tank_pad != Vector2.ZERO:
         campus_exclusions.append(FuelTankArt.destination(fuel_tank_pad).grow(10.0))
+    if item_id != GasTurbineArt.ITEM_ID and gas_turbine_pad != Vector2.ZERO:
+        campus_exclusions.append(GasTurbineArt.destination(gas_turbine_pad).grow(10.0))
+    if item_id != NuclearSmrArt.ITEM_ID and nuclear_smr_pad != Vector2.ZERO:
+        campus_exclusions.append(NuclearSmrArt.destination(nuclear_smr_pad).grow(10.0))
     # Archive equipment is depth-sorted separately from ordinary entities.
     # Reserve its visible pixels too, including small non-blocking equipment.
     campus_exclusions.append_array(_archive_prop_visual_bounds())
+    if item_id in SPREAD_ENERGY_IDS:
+        return _find_spread_energy_pad(item_id, campus_exclusions)
     for offset in offsets:
         var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(origin + offset)) + Vector2(0.0, 8.0)
         var dest: Rect2 = art.destination(base).grow(8.0)
@@ -1094,10 +1140,12 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         var foot: Rect2 = art.ground(base)
         if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
             continue
+        # Tall generation blocks must not overhang service roads or lamps either.
+        var keep_off_roads: bool = item_id in [GasTurbineArt.ITEM_ID, NuclearSmrArt.ITEM_ID]
         for cell in _v165_cells_for_rect(dest):
             var sample: Vector2 = grid_nav.cell_to_world(cell)
             var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
-            if tile == TILE_WATER:
+            if tile == TILE_WATER or (keep_off_roads and tile == TILE_ROAD):
                 clear = false
                 break
         if not clear:
@@ -1123,6 +1171,101 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
             return base
     return Vector2.ZERO
+
+# Even-spread placement for the gas turbine and SMR. Candidates come from a
+# regular grid over the whole map. A candidate must sit on clear grass (no road,
+# water, building, NPC or other equipment under the sprite), keep a walkable
+# ring around its plinth, and be reachable on foot. Among those, the pad that
+# is farthest from every existing power source wins (capped at
+# SPREAD_TARGET_GAP), so units fan out evenly instead of clustering.
+func _find_spread_energy_pad(item_id: String, exclusions: Array[Rect2]) -> Vector2:
+    var art: GDScript = DEDICATED_POWER_ART[item_id]
+    var origin := _energy_campus_origin()
+    var others: Array[Vector2] = [origin]
+    for pad in [pumpjack_pad, geothermal_pad, lpg_pad, methane_pad, coal_pad, cooler_pad, ai_rack_pad,
+            hydro_loop_pad, substation_pad, backup_pad, kva_transformer_pad, fuel_tank_pad]:
+        if pad != Vector2.ZERO:
+            others.append(pad)
+    if item_id != GasTurbineArt.ITEM_ID and gas_turbine_pad != Vector2.ZERO:
+        others.append(gas_turbine_pad)
+    if item_id != NuclearSmrArt.ITEM_ID and nuclear_smr_pad != Vector2.ZERO:
+        others.append(nuclear_smr_pad)
+    var bounds := Rect2(Vector2(64.0, 64.0), WORLD_SIZE - Vector2(128.0, 128.0))
+    var candidates: Array = []
+    var y := SPREAD_GRID_STEP
+    while y < WORLD_SIZE.y:
+        var x := SPREAD_GRID_STEP
+        while x < WORLD_SIZE.x:
+            var base: Vector2 = grid_nav.cell_to_world(grid_nav.world_to_cell(Vector2(x, y))) + Vector2(0.0, 8.0)
+            x += SPREAD_GRID_STEP
+            var dest: Rect2 = art.destination(base)
+            if not bounds.encloses(dest) or not _spread_pad_clear(art, base, dest, exclusions):
+                continue
+            var gap := INF
+            for other in others:
+                gap = minf(gap, base.distance_to(other))
+            var score := minf(gap, SPREAD_TARGET_GAP) - 0.12 * base.distance_to(origin)
+            candidates.append([score, base])
+        y += SPREAD_GRID_STEP
+    candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+    var tried := 0
+    for entry in candidates:
+        var base: Vector2 = entry[1]
+        var approach: Vector2 = base + Vector2(0.0, SPREAD_WALK_RING * 0.75)
+        if not grid_nav.find_path(rep_pos, approach).is_empty():
+            return base
+        tried += 1
+        if tried >= 160:
+            break
+    return Vector2.ZERO
+
+func _spread_pad_clear(art: GDScript, base: Vector2, dest: Rect2, exclusions: Array[Rect2]) -> bool:
+    var padded := dest.grow(24.0)
+    for existing in exclusions:
+        if padded.intersects(existing):
+            return false
+    # Half a tile of grass between the sprite and any road, lamp row or shore.
+    for cell in _v165_cells_for_rect(dest.grow(grid_nav.cell_size * 0.5)):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_WATER or tile == TILE_ROAD:
+            return false
+    var foot: Rect2 = art.ground(base)
+    if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
+        return false
+    var foot_cells := _v165_cells_for_rect(foot)
+    for cell in foot_cells:
+        var foot_tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if not grid_nav.is_walkable(cell) or foot_tile == TILE_WATER or foot_tile == TILE_ROAD:
+            return false
+    # Walking ring: every side of the plinth must stay passable and most of the
+    # ring open, so the unit never seals a lane or traps the character.
+    var ring := foot.grow(SPREAD_WALK_RING)
+    var ring_cells := _v165_cells_for_rect(ring)
+    var open := 0
+    var total := 0
+    for cell in ring_cells:
+        if cell in foot_cells:
+            continue
+        total += 1
+        if grid_nav.is_walkable(cell):
+            open += 1
+    if total == 0 or float(open) / float(total) < 0.8:
+        return false
+    var half_ring := SPREAD_WALK_RING * 0.5
+    for side in [Vector2(foot.get_center().x, foot.position.y - half_ring), Vector2(foot.get_center().x, foot.end.y + half_ring),
+            Vector2(foot.position.x - half_ring, foot.get_center().y), Vector2(foot.end.x + half_ring, foot.get_center().y)]:
+        if not grid_nav.world_is_walkable(side):
+            return false
+    for raw_entity in entities:
+        var entity: Dictionary = raw_entity
+        var kind := String(entity.get("kind", ""))
+        var at := Vector2(entity.get("pos", Vector2.ZERO))
+        var half := Vector2(70.0, 65.0)
+        if WorldScale.is_building_kind(kind):
+            half = WorldScale.size_for_kind(kind) * 0.5 + Vector2(24.0, 26.0)
+        if padded.intersects(Rect2(at - half, half * 2.0)):
+            return false
+    return true
 
 func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(HydroLoopArt.destination(base), base, existing)
@@ -1500,6 +1643,66 @@ func _draw_kva_transformer_equipment() -> void:
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
     _draw_grounded_approved_energy(frame, kva_transformer_rect, TransformerArt.ground(kva_transformer_pad))
 
+func _sync_gas_turbine_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(GasTurbineArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in gas_turbine_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        gas_turbine_owned_cells.clear()
+        gas_turbine_pad = Vector2.ZERO
+        gas_turbine_rect = Rect2()
+        return
+    if gas_turbine_pad != Vector2.ZERO:
+        return
+    gas_turbine_pad = _find_dedicated_power_pad(GasTurbineArt.ITEM_ID)
+    if gas_turbine_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(GasTurbineArt.ground(gas_turbine_pad)):
+        if grid_nav.is_walkable(cell):
+            gas_turbine_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_gas_turbine_plant() -> void:
+    gas_turbine_rect = Rect2()
+    if gas_turbine_pad == Vector2.ZERO or not _campus_rect_visible(GasTurbineArt.destination(gas_turbine_pad)):
+        return
+    var frame := GasTurbineArt.texture(gas_turbine_facing)
+    if frame == null:
+        return
+    gas_turbine_rect = GasTurbineArt.destination(gas_turbine_pad)
+    draw_ellipse_shadow(gas_turbine_pad, 52.0, 8.0)
+    _draw_grounded_approved_energy(frame, gas_turbine_rect, GasTurbineArt.ground(gas_turbine_pad))
+
+func _sync_nuclear_smr_pad() -> void:
+    if infrastructure_inventory.deployed_quantity(NuclearSmrArt.ITEM_ID) == 0:
+        if grid_nav != null:
+            for cell in nuclear_smr_owned_cells:
+                grid_nav.set_blocked(cell, false)
+        nuclear_smr_owned_cells.clear()
+        nuclear_smr_pad = Vector2.ZERO
+        nuclear_smr_rect = Rect2()
+        return
+    if nuclear_smr_pad != Vector2.ZERO:
+        return
+    nuclear_smr_pad = _find_dedicated_power_pad(NuclearSmrArt.ITEM_ID)
+    if nuclear_smr_pad == Vector2.ZERO:
+        return
+    for cell in _v165_cells_for_rect(NuclearSmrArt.ground(nuclear_smr_pad)):
+        if grid_nav.is_walkable(cell):
+            nuclear_smr_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_nuclear_smr_plant() -> void:
+    nuclear_smr_rect = Rect2()
+    if nuclear_smr_pad == Vector2.ZERO or not _campus_rect_visible(NuclearSmrArt.destination(nuclear_smr_pad)):
+        return
+    var frame := NuclearSmrArt.texture(nuclear_smr_facing)
+    if frame == null:
+        return
+    nuclear_smr_rect = NuclearSmrArt.destination(nuclear_smr_pad)
+    draw_ellipse_shadow(nuclear_smr_pad, 72.0, 10.0)
+    _draw_grounded_approved_energy(frame, nuclear_smr_rect, NuclearSmrArt.ground(nuclear_smr_pad))
+
 func _sync_ai_rack_pad() -> void:
     if infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID) == 0:
         if grid_nav != null:
@@ -1553,6 +1756,8 @@ func _draw_world_props_pixel() -> void:
     _draw_backup_equipment()
     _draw_fuel_tank_equipment()
     _draw_kva_transformer_equipment()
+    _draw_gas_turbine_plant()
+    _draw_nuclear_smr_plant()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
@@ -2076,14 +2281,14 @@ func debug_v165_rival_relationship_ready() -> bool:
         and has_method("_v165_rival_relationship") \
         and is_instance_valid(negotiation_manager)
 
-# Equipment reliability is authored by the live ArchiveSpriteProps interaction
-# layer through player["equipment_uptime_penalty"]. Applying it here means the
-# existing v0.090 turn/dispatch economics automatically reduce mined BTC and
-# revenue while a physical campus fault remains unresolved.
+# The archive equipment-fault layer (hydrant, truck scale, cable reel props and
+# their survey) was removed. Older saves can still carry a fault that no longer
+# has anything on the map to repair, so clear it instead of applying it.
 func _equipment_uptime_penalty() -> float:
-    if player.is_empty():
-        return 0.0
-    return clampf(float(player.get("equipment_uptime_penalty", 0.0)), 0.0, 0.12)
+    if not player.is_empty():
+        player.erase("equipment_uptime_penalty")
+        player.erase("equipment_fault_repair_cost")
+    return 0.0
 
 func _uptime_without_grid_penalty() -> float:
     var base := super._uptime_without_grid_penalty()
