@@ -163,16 +163,26 @@ func build_menu() -> void:
     hair_color_option = _identity_option(panel, Vector2(368, 487), 142.0, CharacterCustomization.hair_color_count(),
         func(i: int) -> String: return CharacterCustomization.hair_color_name(i), CharacterCustomization.DEFAULT_HAIR_COLOR)
 
-    # Row 3: suit and scouter.
-    _small_label(panel, "SUIT COLOR", Vector2(78, 535), 135.0)
+    # Row 3: work shirt. Since v0.190 the scouter is not part of the starting
+    # look: it is gear you buy in-game (Gear Locker / Site Supply), so its
+    # lens and eye controls stay hidden here and keep their defaults.
+    _small_label(panel, "WORK SHIRT", Vector2(78, 535), 135.0)
     suit_color_option = _identity_option(panel, Vector2(78, 556), 135.0, CharacterCustomization.SUIT_COLORS.size(),
         func(i: int) -> String: return String(CharacterCustomization.SUIT_COLORS[i]["name"]), CharacterCustomization.DEFAULT_SUIT_COLOR)
-    _small_label(panel, "SCOUTER COLOR", Vector2(223, 535), 135.0)
     scouter_color_option = _identity_option(panel, Vector2(223, 556), 135.0, CharacterCustomization.SCOUTER_COLORS.size(),
         func(i: int) -> String: return String(CharacterCustomization.SCOUTER_COLORS[i]["name"]), CharacterCustomization.DEFAULT_SCOUTER_COLOR)
-    _small_label(panel, "SCOUTER EYE", Vector2(368, 535), 142.0)
     scouter_eye_option = _identity_option(panel, Vector2(368, 556), 142.0, CharacterCustomization.SCOUTER_EYES.size(),
         func(i: int) -> String: return String(CharacterCustomization.SCOUTER_EYES[i]["name"]), CharacterCustomization.DEFAULT_SCOUTER_EYE)
+    scouter_color_option.visible = false
+    scouter_eye_option.visible = false
+    var gear_note := Label.new()
+    gear_note.position = Vector2(223, 535)
+    gear_note.size = Vector2(287, 48)
+    gear_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    gear_note.text = "You start in work clothes with a backpack. Hard hat, vest, glasses, boots, gloves and the scouter are bought in-game."
+    gear_note.add_theme_font_size_override("font_size", 10)
+    gear_note.add_theme_color_override("font_color", Color("c6f03a"))
+    panel.add_child(gear_note)
 
     character_summary = Label.new()
     character_summary.position = Vector2(78, 602)
@@ -211,7 +221,7 @@ func build_menu() -> void:
     var rule := Label.new()
     rule.position = Vector2(78, 756)
     rule.size = Vector2(684, 22)
-    rule.text = "Identity choices are free. Extra outfit skins are bought with in-game company cash from the Wardrobe menu."
+    rule.text = "Identity choices are free. Site PPE, the scouter and extra workwear are bought with in-game company cash."
     rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     rule.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     rule.add_theme_font_size_override("font_size", 12)
@@ -300,14 +310,12 @@ func _on_character_changed(_index: int) -> void:
     if not _preset_matches():
         person_name = "Custom"
     preset_label.text = person_name
-    character_summary.text = "%s skin  •  %s %s hair  •  %s suit  •  %s\n%s scouter / %s" % [
+    character_summary.text = "%s skin  •  %s %s hair  •  %s  •  %s\nStarter kit: work clothes + field backpack" % [
         String(CharacterCustomization.skin_tone(skin_idx)["name"]),
         CharacterCustomization.hair_color_name(hair_color_idx),
         CharacterCustomization.hair_style_name(hair_style_idx).to_lower(),
         String(CharacterCustomization.suit_color(suit_color_idx)["name"]),
-        String(CharacterCustomization.gender(gender_idx)["name"]),
-        String(CharacterCustomization.scouter_color(scouter_color_idx)["name"]),
-        String(CharacterCustomization.scouter_eye(scouter_eye_idx)["name"])
+        String(CharacterCustomization.gender(gender_idx)["name"])
     ]
     if is_instance_valid(character_preview):
         character_preview.set_character(

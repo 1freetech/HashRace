@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "busway"
+display_name = "Busway + Cable Tray Run"
+category = "POWER"
+slot_type = "POWER"
+price = 34000.0
+deployable = true
+effect = "efficiency"
+effect_amount = 0.9900
+effect_unit = "J/TH"
+visual = "busway"
+description = "Copper busway and ladder cable tray feeding miner rows. Shorter, fatter runs cut resistive losses at 415/480 V."

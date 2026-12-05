@@ -169,6 +169,10 @@ var campus_ground_scenery: Array[Dictionary] = []
 var campus_tree_blocked_cells: Array[Vector2i] = []
 const CampusNpcMotion = preload("res://scripts/campus_npc_motion.gd")
 const CampusNpcPlacement = preload("res://scripts/campus_npc_placement.gd")
+const DatacenterAudit = preload("res://scripts/datacenter_audit.gd")
+# v0.190 site safety: per-quarter passes for sites entered without full PPE.
+var v190_site_passes: Dictionary = {}
+var v190_safety_citations := 0
 var relocated_npc_anchors: Dictionary = {}
 var npc_visual_seed_anchor := Vector2.INF
 # Stable identities, not screen position or an array offset. The utility field
@@ -1983,11 +1987,12 @@ func _v165_draw_blocky_rep(pos: Vector2, accent: Color, scanner: String) -> void
     draw_rect(Rect2(foot + Vector2(4.0, -66.0), Vector2(3.0, 3.0)), Color("101317"), true)
     draw_rect(Rect2(foot + Vector2(-2.0, -59.0), Vector2(5.0, 2.0)), skin_shadow, true)
 
-    # Scanner/tablet gives every rep a clear gameplay role.
-    var lens_x := -10.0 if scanner == "left" else 2.0
-    var temple_x := -13.0 if scanner == "left" else 10.0
-    draw_rect(Rect2(foot + Vector2(lens_x, -68.0), Vector2(8.0, 6.0)), Color(accent.r, accent.g, accent.b, 0.95), true)
-    draw_rect(Rect2(foot + Vector2(temple_x, -69.0), Vector2(3.0, 9.0)), accent, true)
+    # v0.190 site PPE: hard hat and safety glasses instead of a scanner lens.
+    var hat := Color("f5c518") if scanner == "left" else Color("f2f4f5")
+    draw_rect(Rect2(foot + Vector2(-12.0, -81.0), Vector2(24.0, 8.0)), Color("080b0e"), true)
+    draw_rect(Rect2(foot + Vector2(-10.0, -80.0), Vector2(20.0, 6.0)), hat, true)
+    draw_rect(Rect2(foot + Vector2(-14.0, -75.0), Vector2(28.0, 3.0)), hat.darkened(0.25), true)
+    draw_rect(Rect2(foot + Vector2(-8.0, -67.0), Vector2(16.0, 3.0)), Color(0.75, 0.9, 1.0, 0.55), true)
     draw_rect(Rect2(foot + Vector2(15.0, -42.0), Vector2(9.0, 12.0)), Color("0d171c"), true)
     draw_rect(Rect2(foot + Vector2(17.0, -40.0), Vector2(5.0, 7.0)), safety, true)
 
@@ -2159,6 +2164,8 @@ func _open_rival_rep(entity: Dictionary) -> void:
     super._open_rival_rep(entity)
     var contract_count := _v165_rival_contract_count(rival_idx)
     dialog_text.text += "\n\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d\nBetter history improves deal leverage and merger positioning. Choose the resource you actually need." % [relationship, contract_count]
+    if PpeCatalog.is_equipped(player, "scouter"):
+        dialog_text.text += "\nSCOUTER SCAN: %d machines • %.2f MW • %.1f acres • cash $%s." % [int(rival.get("machines", 0)), float(rival.get("mw", 0.0)), float(rival.get("acres", 0.0)), PpeCatalog._money(float(rival.get("cash", 0.0)))]
     var actions: Array = [
         {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
         {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
@@ -2318,7 +2325,153 @@ func _equipment_uptime_penalty() -> float:
 
 func _uptime_without_grid_penalty() -> float:
     var base := super._uptime_without_grid_penalty()
-    return clampf(base - _equipment_uptime_penalty(), 0.60, 0.999)
+    return clampf(base - _equipment_uptime_penalty() + _ppe_uptime_adjustment(), 0.60, 0.999)
+
+# v0.190: you lead the crew by example. Every missing piece of mining-site PPE
+# costs 1% uptime (stop-work orders and near-miss stand-downs, capped at 3%);
+# a worn HashScan Scouter adds 0.5% from predictive fault scanning.
+func _ppe_uptime_adjustment() -> float:
+    if player.is_empty():
+        return 0.0
+    var missing := PpeCatalog.missing_for(player, "mining").size()
+    var adjustment := -minf(0.03, 0.01 * float(missing))
+    if PpeCatalog.is_equipped(player, "scouter"):
+        adjustment += 0.005
+    return adjustment
+
+# ------------------------------------------------------------------
+# v0.190 site safety check, institution equipment and Site Supply
+# ------------------------------------------------------------------
+func _open_entity(idx: int) -> void:
+    if idx < 0 or idx >= entities.size():
+        super._open_entity(idx)
+        return
+    var entity: Dictionary = entities[idx]
+    var profile := PpeCatalog.profile_for(entity, PARTNERS)
+    if profile != "" and profile != "office" and not PpeCatalog.missing_for(player, profile).is_empty() \
+        and int(v190_site_passes.get(idx, -1)) != turn:
+        _open_site_safety_check(idx, profile)
+        return
+    super._open_entity(idx)
+    _v190_annotate_site(entity, profile)
+
+func _open_site_safety_check(idx: int, profile: String) -> void:
+    selected_entity_idx = idx
+    var entity: Dictionary = entities[idx]
+    var info: Dictionary = PpeCatalog.SITE_PROFILES[profile]
+    var missing := PpeCatalog.missing_for(player, profile)
+    var cost := PpeCatalog.gear_up_cost(player, profile)
+    dialog_title.text = "SITE SAFETY CHECK // %s" % String(entity["name"])
+    dialog_text.text = "%s. %s\nRequired PPE: %s.\nYou are missing: %s.\nGearing up costs about $%s at Site Supply. Walking in without it is a $%s citation." % [
+        String(info["label"]), String(info["why"]), PpeCatalog.describe_tags(info["require"]), PpeCatalog.describe_tags(missing),
+        PpeCatalog._money(cost), PpeCatalog._money(float(info["fine"]))]
+    _set_actions([
+        {"label":"GEAR UP $%s" % PpeCatalog._money(cost), "call":Callable(self, "_v190_gear_up_and_enter").bind(idx, profile)},
+        {"label":"SITE SUPPLY", "call":Callable(self, "_v190_open_site_supply").bind(profile)},
+        {"label":"ENTER ANYWAY (-$%s)" % PpeCatalog._money(float(info["fine"])), "call":Callable(self, "_v190_enter_without_ppe").bind(idx, profile)},
+    ])
+    if navigation_installed:
+        _activate_workspace("dialog")
+    set_meta("hashrace_v190_last_safety_check", profile)
+
+func _v190_gear_up_and_enter(idx: int, profile: String) -> void:
+    var result := PpeCatalog.gear_up(player, profile)
+    queue_redraw()
+    _refresh_ui()
+    if not Array(result["missing"]).is_empty():
+        _feedback("Not enough cash to gear up. Still missing: %s." % PpeCatalog.describe_tags(result["missing"]))
+        _open_site_safety_check(idx, profile)
+        return
+    _feedback("Geared up: %s ($%s)." % [", ".join(result["items"]), PpeCatalog._money(float(result["spent"]))])
+    _open_entity(idx)
+
+func _v190_open_site_supply(profile: String = "mining") -> void:
+    _show_gear_locker(profile)
+
+func _v190_enter_without_ppe(idx: int, profile: String) -> void:
+    var fine := float(Dictionary(PpeCatalog.SITE_PROFILES[profile])["fine"])
+    player["cash"] = float(player["cash"]) - fine
+    v190_safety_citations += 1
+    player["safety_citations"] = v190_safety_citations
+    v190_site_passes[idx] = turn
+    _feedback("Safety citation: $%s for entering a %s without PPE (%d this campaign)." % [PpeCatalog._money(fine), String(PpeCatalog.SITE_PROFILES[profile]["label"]).to_lower(), v190_safety_citations])
+    _refresh_ui()
+    _open_entity(idx)
+
+func _v190_annotate_site(entity: Dictionary, profile: String) -> void:
+    if not is_instance_valid(dialog_text):
+        return
+    var kind := String(entity.get("kind", ""))
+    var lines: Array = []
+    if profile != "":
+        var info: Dictionary = PpeCatalog.SITE_PROFILES[profile]
+        if Array(info["require"]).is_empty():
+            lines.append("SITE SAFETY // %s: no site PPE needed." % String(info["label"]))
+        else:
+            var missing := PpeCatalog.missing_for(player, profile)
+            lines.append("SITE SAFETY // %s: %s" % [String(info["label"]), "PPE compliant." if missing.is_empty() else "WORKING WITHOUT " + PpeCatalog.describe_tags(missing).to_upper()])
+    if kind == "hq":
+        var audit := DatacenterAudit.report(infrastructure_inventory, player)
+        var ppe_adjust := _ppe_uptime_adjustment()
+        lines[0] = "SITE // PPE %s  •  DATA CENTER %d/%d systems%s" % [
+            "OK" if PpeCatalog.missing_for(player, "mining").is_empty() else "MISSING (%.1f%% uptime)" % (-minf(ppe_adjust, 0.0) * 100.0),
+            Array(audit["ready"]).size(), int(audit["total"]), "  •  SITE AUDIT for details" if not Array(audit["missing"]).is_empty() else ""]
+        _v190_add_action("SITE AUDIT", Callable(self, "_v190_open_site_audit"))
+    else:
+        var key := PpeCatalog.equipment_key(entity, PARTNERS)
+        if PpeCatalog.INSTITUTION_EQUIPMENT.has(key):
+            lines.append("ON SITE: " + ", ".join(PpeCatalog.INSTITUTION_EQUIPMENT[key]) + ".")
+    if kind == "machines":
+        _v190_add_action("SITE SUPPLY (PPE)", Callable(self, "_v190_open_site_supply").bind("mining"))
+    if not lines.is_empty():
+        if kind == "hq":
+            dialog_text.text = "\n".join(lines) + "\n\n" + dialog_text.text
+        else:
+            dialog_text.text += "\n\n" + "\n".join(lines)
+
+func _v190_open_site_audit() -> void:
+    var rows: Array = []
+    var ready := 0
+    for raw in DatacenterAudit.SYSTEMS:
+        var system: Dictionary = raw
+        var ok := DatacenterAudit.system_ready(system, infrastructure_inventory, player)
+        if ok:
+            ready += 1
+        var names: Array = []
+        for id in system["items"]:
+            var info: Dictionary = infrastructure_inventory.item(String(id))
+            if not info.is_empty():
+                names.append(String(info["name"]))
+        rows.append({"ok":ok, "text":"%s  %s\n      %s" % ["[OK]" if ok else "[  ]", String(system["name"]).to_upper(), ", ".join(names)]})
+    var ppe_missing := PpeCatalog.missing_for(player, "mining")
+    rows.append({"ok":ppe_missing.is_empty(), "text":"%s  CREW PPE\n      %s" % ["[OK]" if ppe_missing.is_empty() else "[  ]", "Hard hat, hi-vis vest, safety glasses, hearing protection, safety-toe boots" if ppe_missing.is_empty() else "Missing " + PpeCatalog.describe_tags(ppe_missing)]})
+    _show_report_panel("DATA CENTER AUDIT // %d OF %d SYSTEMS" % [ready, DatacenterAudit.SYSTEMS.size()], rows)
+    dialog_title.text = "DATA CENTER AUDIT // EVERY SYSTEM ON SITE"
+    dialog_text.text = "%d of %d data center systems are in place. Green rows are done; amber rows list the equipment that completes them." % [ready, DatacenterAudit.SYSTEMS.size()]
+    _set_actions([
+        {"label":"INFRASTRUCTURE", "call":Callable(self, "_v190_open_infrastructure")},
+        {"label":"SITE SUPPLY (PPE)", "call":Callable(self, "_v190_open_site_supply").bind("mining")},
+    ])
+    if navigation_installed:
+        _activate_workspace("dialog")
+
+func _v190_open_infrastructure() -> void:
+    _open_infrastructure_inventory()
+
+func _v190_add_action(label: String, callback: Callable) -> void:
+    if not is_instance_valid(action_row):
+        return
+    var button := Button.new()
+    button.custom_minimum_size = Vector2(190.0, 42.0)
+    button.text = label
+    button.add_theme_font_size_override("font_size", 12)
+    button.add_theme_color_override("font_color", Color("c6f03a"))
+    button.pressed.connect(callback)
+    action_row.add_child(button)
+
+func debug_v190_ppe_ready() -> bool:
+    return PpeCatalog.ITEMS.size() >= 20 and DatacenterAudit.SYSTEMS.size() >= 12 \
+        and CharacterVariants.gear_ready() and debug_gear_locker_ready()
 
 func debug_v165_npc_identity_ready() -> bool:
     var names: Dictionary = {}

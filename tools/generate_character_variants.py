@@ -23,6 +23,17 @@ the original frame boxes, and writes:
       Generated palette ramps, style names and the NPC cast list shared with
       the runtime builder.
 
+  art/characters/player_gear_layers.png
+      Six 1536x1024 PPE layers stacked vertically (see tools/character_ppe.py):
+      pack_back, vest, pack_front, helmet, glasses, scouter. The game draws each
+      one only while that item is equipped.
+
+Since v0.190 the body mask is a workwear segmentation (R = class * 16):
+0 removed, 1 keep sheet colour, 2 skin, 3 hair, 4 shirt, 5 pants, 6 eye,
+7 outline, 8 hands (gloves or skin), 9 boot, 10 toe cap, 11 sole, 12 ear cup,
+13 knee pad. The approved armour sheet is never modified; the scouter lens is
+now an optional item, so by default the eye under it is restored.
+
 Run: python3 tools/generate_character_variants.py [--preview out.png]
 """
 from __future__ import annotations
@@ -34,10 +45,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import character_ppe as PPE  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 GODOT = ROOT / "Godot"
 SHEET = GODOT / "art/characters/default_player_sheet.png"
 MASK_OUT = GODOT / "art/characters/player_style_masks.png"
+GEAR_OUT = GODOT / "art/characters/player_gear_layers.png"
 CAST_OUT = GODOT / "art/characters/npc_cast_atlas.png"
 PALETTE_OUT = GODOT / "scripts/character_palettes.gd"
 
@@ -83,21 +98,31 @@ ARMOR_COLORS = [
     ("Teal", "3f8f8a"), ("Burgundy", "8a3446"), ("Denim", "5d7fa8"), ("Sand", "e0d3b4"),
 ]
 
-# Supporting cast in the player's build. (name, skin, hair style, hair colour,
-# armour colour index, accent hex, lens hex)
+# Site hard-hat colour code used across the cast (and sold in the gear shop).
+HELMETS = {"white": "f2f4f5", "yellow": "f5c518", "orange": "ff7f1f", "blue": "2f6fd6", "green": "2fa34a", "brown": "7a4a26", "red": "d63333"}
+VESTS = {"lime": "c6f03a", "orange": "ff7a1a"}
+SHIRTS = {"navy": "2e5b8a", "khaki": "b59a62", "charcoal": "4a4f57", "denim": "4f78a8", "brick": "9c3b2e", "forest": "3d6b45", "hivis": "e8f040", "sand": "d4c49a"}
+PANTS = {"charcoal": "3b4048", "khaki": "8f7a4f", "denim": "34507a", "black": "26282c", "brown": "5e4630"}
+PACKS = {"olive": "3f5d44", "black": "2b2f36", "navy": "2c3e63", "orange": "e06a1f", "tan": "a88a5a"}
+GLOVES = {"leather": "c49a5e", "cut": "8d969e", "rubber": "e86a1a"}
+BOOTS = {"none": ("a6a39c", "a6a39c"), "composite": ("6b4428", "2a2b30"), "steel": ("5a3a22", "b9c2cc")}
+EAR = {"muffs": "f2a92b"}
+
+# Supporting cast in the player's build, every one in full site PPE.
+# (name, skin, hair style, hair colour, shirt, pants, helmet, vest, pack, gloves, boots, scouter)
 NPC_CAST = [
-    ("Maya Okafor", 0, 2, 0, 2, "f2c230", "52e7ff"),
-    ("Theo Lindqvist", 5, 1, 3, 1, "4b7cff", "52e7ff"),
-    ("Priya Raman", 2, 3, 0, 4, "ff66c4", "ffd36e"),
-    ("Diego Alvarez", 3, 4, 1, 0, "ff5c68", "39ff75"),
-    ("Hana Sato", 4, 2, 0, 5, "bd8cff", "bd8cff"),
-    ("Kwame Mensah", 1, 1, 0, 3, "39ff75", "39ff75"),
-    ("Elena Petrova", 5, 3, 4, 6, "52e7ff", "52e7ff"),
-    ("Jamal Brooks", 0, 0, 1, 1, "ff8d28", "ff8d28"),
-    ("Sofia Reyes", 3, 2, 2, 7, "3fb6a0", "ffd36e"),
-    ("Arjun Mehta", 2, 1, 0, 2, "ffd36e", "52e7ff"),
-    ("Nia Walker", 1, 3, 6, 0, "ff66c4", "ff66c4"),
-    ("Lukas Weber", 4, 4, 5, 1, "39ff75", "39ff75"),
+    ("Maya Okafor", 0, 2, 0, "navy", "charcoal", "white", "lime", "black", "leather", "steel", False),
+    ("Theo Lindqvist", 5, 1, 3, "denim", "khaki", "blue", "orange", "navy", "cut", "composite", True),
+    ("Priya Raman", 2, 3, 0, "forest", "charcoal", "green", "lime", "olive", "leather", "composite", False),
+    ("Diego Alvarez", 3, 4, 1, "brick", "denim", "yellow", "orange", "black", "leather", "steel", False),
+    ("Hana Sato", 4, 2, 0, "charcoal", "black", "white", "lime", "tan", "cut", "composite", True),
+    ("Kwame Mensah", 1, 1, 0, "khaki", "brown", "brown", "orange", "olive", "leather", "steel", False),
+    ("Elena Petrova", 5, 3, 4, "navy", "denim", "blue", "lime", "navy", "rubber", "composite", False),
+    ("Jamal Brooks", 0, 0, 1, "hivis", "charcoal", "orange", "orange", "black", "leather", "steel", False),
+    ("Sofia Reyes", 3, 2, 2, "sand", "khaki", "yellow", "lime", "orange", "cut", "composite", False),
+    ("Arjun Mehta", 2, 1, 0, "denim", "charcoal", "white", "orange", "black", "leather", "steel", True),
+    ("Nia Walker", 1, 3, 6, "charcoal", "denim", "red", "lime", "tan", "rubber", "composite", False),
+    ("Lukas Weber", 4, 4, 5, "forest", "black", "green", "orange", "olive", "leather", "steel", False),
 ]
 
 CAST_CELL = (80, 120)
@@ -284,6 +309,36 @@ def restyle(facing: str, cell: np.ndarray, style: int):
     return cls, shade
 
 
+_GEO_CACHE: dict = {}
+
+
+def _gen():
+    """This module's helpers for character_ppe (works however it was loaded)."""
+    import types
+    return types.SimpleNamespace(**globals())
+
+
+def frame_geometry(sheet: np.ndarray, facing: str, idx: int) -> dict:
+    key = (facing, idx)
+    if key not in _GEO_CACHE:
+        x, y, w, h = FRAME_REGIONS[facing][idx]
+        _GEO_CACHE[key] = PPE.geometry(_gen(), facing, sheet[y:y + h, x:x + w])
+    return _GEO_CACHE[key]
+
+
+def body_frame(sheet: np.ndarray, facing: str, idx: int, style: int):
+    x, y, w, h = FRAME_REGIONS[facing][idx]
+    cell = sheet[y:y + h, x:x + w]
+    cls, shade = restyle(facing, cell, style)
+    body, bshade = PPE.body_classes(_gen(), facing, cell, cls, shade, frame_geometry(sheet, facing, idx))
+    a = cell[..., 3].copy()
+    a[cls == C_REMOVED] = 0
+    added = (cell[..., 3] == 0) & (cls != C_REMOVED) & (cls != C_BASE)
+    a[added] = 255
+    a[(cls == C_OUTLINE) & (a < 200)] = 255
+    return body, bshade, a
+
+
 def build_masks():
     sheet = np.array(Image.open(SHEET).convert("RGBA"))
     assert sheet.shape[:2] == (SHEET_H, SHEET_W), sheet.shape
@@ -293,18 +348,25 @@ def build_masks():
         for facing in FACINGS:
             for idx in EFFECTIVE:
                 x, y, w, h = FRAME_REGIONS[facing][idx]
-                cell = sheet[y:y + h, x:x + w]
-                cls, shade = restyle(facing, cell, style)
-                a = cell[..., 3].copy()
-                a[cls == C_REMOVED] = 0
-                added = (cell[..., 3] == 0) & (cls != C_REMOVED) & (cls != C_BASE)
-                a[added] = 255
-                a[(cls == C_OUTLINE) & (a < 200)] = 255
-                m[y:y + h, x:x + w, 0] = cls * 32
-                m[y:y + h, x:x + w, 1] = (shade * 255).astype(np.uint8)
+                body, bshade, a = body_frame(sheet, facing, idx, style)
+                m[y:y + h, x:x + w, 0] = body * 16
+                m[y:y + h, x:x + w, 1] = (np.clip(bshade, 0, 1) * 255).astype(np.uint8)
                 m[y:y + h, x:x + w, 3] = a
         masks.append(m)
     return sheet, masks
+
+
+def build_gear(sheet: np.ndarray):
+    """One stacked image of the PPE layers (order: PPE.LAYERS)."""
+    layers = {name: np.zeros((SHEET_H, SHEET_W, 4), np.uint8) for name in PPE.LAYERS}
+    for facing in FACINGS:
+        for idx in EFFECTIVE:
+            x, y, w, h = FRAME_REGIONS[facing][idx]
+            body, _shade, _a = body_frame(sheet, facing, idx, 0)
+            cell = sheet[y:y + h, x:x + w]
+            for name, layer in PPE.gear_layers(facing, frame_geometry(sheet, facing, idx), body, cell).items():
+                layers[name][y:y + h, x:x + w] = layer.encode()
+    return [layers[name] for name in PPE.LAYERS]
 
 
 def ramp_color(stops: list[str], t: np.ndarray) -> np.ndarray:
@@ -322,34 +384,115 @@ def tint_ramp(base_hex: str, t: np.ndarray, lo: float = 0.45, hi: float = 1.12) 
     return np.clip(out, 0, 255)
 
 
-def colourize(sheet_px: np.ndarray, mask: np.ndarray, skin: int, hair: int, armor_hex: str, accent_hex: str, lens_hex: str) -> np.ndarray:
-    """Python mirror of HashRaceCharacterVariants.colourize (runtime)."""
+EYE_WHITE = np.array([236, 238, 240], np.float32)
+EYE_MID = np.array([70, 72, 80], np.float32)
+EYE_DARK = np.array([22, 20, 24], np.float32)
+OUTLINE_RGB = (14, 13, 13)
+# Material tint windows, shared with the runtime (character_palettes.gd).
+BODY_WINDOWS = {"shirt": (0.42, 1.10), "pants": (0.45, 1.15), "knee": (0.60, 1.40), "boot": (0.40, 1.10),
+                "toe": (0.45, 1.15), "sole": (0.80, 1.30), "gloves": (0.45, 1.15), "ear": (0.50, 1.10), "lens": (0.45, 1.15)}
+KNEE_HEX = "2a2d33"
+SOLE_HEX = "1c1a18"
+SLOT_WINDOWS = {
+    "helmet": {PPE.S_MAIN: (0.40, 1.12), PPE.S_TRIM: (0.90, 1.25), PPE.S_METAL: (0.60, 1.10)},
+    "vest": {PPE.S_MAIN: (0.55, 1.10), PPE.S_TRIM: (0.70, 1.20), PPE.S_DARK: (0.60, 1.40)},
+    "pack": {PPE.S_MAIN: (0.45, 1.15), PPE.S_TRIM: (0.70, 1.10), PPE.S_DARK: (0.70, 1.60), PPE.S_METAL: (0.60, 1.10)},
+    "glasses": {PPE.S_LENS: (0.70, 1.20), PPE.S_DARK: (0.70, 1.60)},
+    "scouter": {PPE.S_MAIN: (0.45, 1.15)},
+}
+FIXED_SLOT_HEX = {("helmet", PPE.S_METAL): "dfe6ee", ("vest", PPE.S_TRIM): "c9d3da", ("vest", PPE.S_DARK): "2a2a2a",
+                  ("pack", PPE.S_TRIM): "ffb02e", ("pack", PPE.S_DARK): "1d2024", ("pack", PPE.S_METAL): "c9cdd2",
+                  ("glasses", PPE.S_LENS): "bfe8ff", ("glasses", PPE.S_DARK): "1c1f24"}
+LAYER_ITEM = {"pack_back": "pack", "vest": "vest", "pack_front": "pack", "helmet": "helmet", "glasses": "glasses", "scouter": "scouter"}
+
+
+def colourize(sheet_px: np.ndarray, mask: np.ndarray, look: dict, gear_layers=None) -> np.ndarray:
+    """Python mirror of HashRaceCharacterVariants.build_texture (runtime).
+
+    look: skin, hair (ints); shirt, pants (hex); and gear entries: helmet,
+    vest, pack, gloves, ear (hex or None), boot/toe (hex), glasses, scouter
+    (bool), lens (hex)."""
     out = sheet_px.astype(np.float32).copy()
-    cls = mask[..., 0] // 32
+    cls = mask[..., 0] // 16
     t = mask[..., 1].astype(np.float32) / 255.0
     out[..., 3] = mask[..., 3]
-    for c, fn in (
-        (C_SKIN, lambda tt: ramp_color(SKIN_RAMPS[skin][1], tt)),
-        (C_HAIR, lambda tt: ramp_color(HAIR_RAMPS[hair][1], tt)),
-        (C_ARMOR, lambda tt: tint_ramp(armor_hex, tt, 0.62, 1.04)),
-        (C_ACCENT, lambda tt: tint_ramp(accent_hex, tt, 0.55, 1.10)),
-        (C_SCOUTER, lambda tt: tint_ramp(lens_hex, tt, 0.45, 1.15)),
-    ):
+    skin, hair = look["skin"], look["hair"]
+    w = BODY_WINDOWS
+    mats = {
+        PPE.B_SKIN: lambda tt: ramp_color(SKIN_RAMPS[skin][1], tt),
+        PPE.B_HAIR: lambda tt: ramp_color(HAIR_RAMPS[hair][1], tt),
+        PPE.B_SHIRT: lambda tt: tint_ramp(look["shirt"], tt, *w["shirt"]),
+        PPE.B_PANTS: lambda tt: tint_ramp(look["pants"], tt, *w["pants"]),
+        PPE.B_KNEE: lambda tt: tint_ramp(KNEE_HEX, tt, *w["knee"]),
+        PPE.B_BOOT: lambda tt: tint_ramp(look["boot"], tt, *w["boot"]),
+        PPE.B_TOE: lambda tt: tint_ramp(look["toe"], tt, *w["toe"]),
+        PPE.B_SOLE: lambda tt: tint_ramp(SOLE_HEX, tt, *w["sole"]),
+        PPE.B_HANDS: (lambda tt: tint_ramp(look["gloves"], tt, *w["gloves"])) if look.get("gloves")
+        else (lambda tt: ramp_color(SKIN_RAMPS[skin][1], 0.25 + tt * 0.7)),
+        PPE.B_EAR: (lambda tt: tint_ramp(look["ear"], tt, *w["ear"])) if look.get("ear")
+        else (lambda tt: ramp_color(SKIN_RAMPS[skin][1], 0.15 + tt * 0.55)),
+    }
+    for c, fn in mats.items():
         m = cls == c
         if m.any():
             out[..., :3][m] = fn(t[m])
-    out[..., :3][cls == C_OUTLINE] = (14, 13, 13)
-    out[cls == C_REMOVED] = 0
+    m = cls == PPE.B_EYE
+    if m.any():
+        # The eye is always restored; a worn scouter is its own gear layer.
+        tt = t[m][:, None]
+        out[..., :3][m] = np.where(tt > 0.62, EYE_WHITE, np.where(tt > 0.34, EYE_MID, EYE_DARK))
+    out[..., :3][cls == PPE.B_OUTLINE] = OUTLINE_RGB
+    out[cls == PPE.B_REMOVED] = 0
+    if gear_layers is not None:
+        for name, layer in zip(PPE.LAYERS, gear_layers):
+            item = LAYER_ITEM[name]
+            if not look.get(item):
+                continue
+            slot = layer[..., 0] // 16
+            lt = layer[..., 1].astype(np.float32) / 255.0
+            la = layer[..., 3]
+            behind = name == "pack_back"
+            out[slot == PPE.S_HIDE] = 0
+            for sl, (lo, hi) in SLOT_WINDOWS[item].items():
+                m = slot == sl
+                if behind:
+                    m &= out[..., 3] < 128
+                if not m.any():
+                    continue
+                worn = look.get("lens", "39ff75") if item == "scouter" else look[item]
+                hexs = FIXED_SLOT_HEX.get((item, sl), worn if isinstance(worn, str) else "ffffff")
+                col = tint_ramp(hexs, lt[m], lo, hi)
+                if sl == PPE.S_LENS:
+                    a = la[m][:, None].astype(np.float32) / 255.0
+                    out[..., :3][m] = col * a + out[..., :3][m] * (1 - a)
+                    out[..., 3][m] = np.maximum(out[..., 3][m], la[m])
+                else:
+                    out[..., :3][m] = col
+                    out[..., 3][m] = 255
+            m = slot == PPE.S_OUTLINE
+            if behind:
+                m &= out[..., 3] < 128
+            out[..., :3][m] = OUTLINE_RGB
+            out[..., 3][m] = 255
     return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def cast_look(person) -> dict:
+    _, skin, _style, hair, shirt, pants, helmet, vest, pack, gloves, boots, scouter = person
+    boot, toe = BOOTS[boots]
+    return {"skin": skin, "hair": hair, "shirt": SHIRTS[shirt], "pants": PANTS[pants],
+            "helmet": HELMETS[helmet], "vest": VESTS[vest], "pack": PACKS[pack], "gloves": GLOVES[gloves],
+            "boot": boot, "toe": toe, "glasses": True, "ear": EAR["muffs"], "scouter": scouter, "lens": "52e7ff"}
 
 
 def frame_offset(w: int, h: int):
     return (FRAME_W - w) // 2, FOOT[1] - h
 
 
-def cast_block(sheet: np.ndarray, masks, person) -> np.ndarray:
-    _, skin, style, hair, armor_i, accent, lens = person
-    coloured = colourize(sheet, masks[style], skin, hair, ARMOR_COLORS[armor_i][1], accent, lens)
+def cast_block(sheet: np.ndarray, masks, person, gear=None) -> np.ndarray:
+    if gear is None:
+        gear = build_gear(sheet)
+    coloured = colourize(sheet, masks[person[2]], cast_look(person), gear)
     cw, ch = CAST_CELL
     block = np.zeros((ch * 4, cw * 5, 4), np.uint8)
     for row, facing in enumerate(FACINGS):
@@ -376,22 +519,62 @@ def write_palettes() -> None:
             rows.append('    {"name":"%s", "ramp":[%s]},' % (name, ", ".join('Color("%s")' % s for s in stops)))
         return "\n".join(rows)
     cast_rows = []
-    for name, skin, style, hair, armor_i, accent, lens in NPC_CAST:
-        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "armor":%d, "accent":Color("%s"), "lens":Color("%s")},'
-                         % (name, skin, style, hair, armor_i, accent, lens))
+    for person in NPC_CAST:
+        name, skin, style, hair, shirt, pants, helmet, vest, pack, gloves, boots, scouter = person
+        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "shirt":"%s", "pants":"%s", "helmet":"%s", "vest":"%s", "pack":"%s", "gloves":"%s", "boots":"%s", "scouter":%s},'
+                         % (name, skin, style, hair, shirt, pants, helmet, vest, pack, gloves, boots, "true" if scouter else "false"))
+    def hex_map(name, d):
+        return "const %s: Dictionary = {%s}" % (name, ", ".join('"%s":Color("%s")' % (k, v) for k, v in d.items()))
+    boots_map = "const BOOT_COLORS: Dictionary = {%s}" % ", ".join('"%s":[Color("%s"), Color("%s")]' % (k, a, b) for k, (a, b) in BOOTS.items())
+    def win_map(name, d):
+        return "const %s: Dictionary = {%s}" % (name, ", ".join('"%s":Vector2(%.2f, %.2f)' % (k, a, b) for k, (a, b) in d.items()))
     text = f'''extends RefCounted
 class_name HashRaceCharacterPalettes
 # Generated by tools/generate_character_variants.py. Edit the generator, not this file.
 
+# Workwear body mask classes (R = class * 16).
 const CLASS_REMOVED := 0
 const CLASS_BASE := 1
 const CLASS_SKIN := 2
 const CLASS_HAIR := 3
-const CLASS_ACCENT := 4
-const CLASS_ARMOR := 5
-const CLASS_SCOUTER := 6
+const CLASS_SHIRT := 4
+const CLASS_PANTS := 5
+const CLASS_EYE := 6
 const CLASS_OUTLINE := 7
+const CLASS_HANDS := 8
+const CLASS_BOOT := 9
+const CLASS_TOE := 10
+const CLASS_SOLE := 11
+const CLASS_EAR := 12
+const CLASS_KNEE := 13
 const OUTLINE_COLOR := Color("0e0d0d")
+const EYE_WHITE := Color8(236, 238, 240)
+const EYE_MID := Color8(70, 72, 80)
+const EYE_DARK := Color8(22, 20, 24)
+const KNEE_COLOR := Color("{KNEE_HEX}")
+const SOLE_COLOR := Color("{SOLE_HEX}")
+
+# PPE gear layers in art/characters/player_gear_layers.png, in this order.
+const GEAR_LAYERS: Array = {PPE.LAYERS!r}
+const SLOT_HIDE := {PPE.S_HIDE}
+const SLOT_MAIN := {PPE.S_MAIN}
+const SLOT_TRIM := {PPE.S_TRIM}
+const SLOT_DARK := {PPE.S_DARK}
+const SLOT_LENS := {PPE.S_LENS}
+const SLOT_METAL := {PPE.S_METAL}
+const SLOT_OUTLINE := {PPE.S_OUTLINE}
+{win_map("BODY_WINDOWS", BODY_WINDOWS)}
+const SLOT_WINDOWS: Dictionary = {{{", ".join('"%s":{%s}' % (item, ", ".join("%d:Vector2(%.2f, %.2f)" % (sl, a, b) for sl, (a, b) in d.items())) for item, d in SLOT_WINDOWS.items())}}}
+const FIXED_SLOT_COLORS: Dictionary = {{{", ".join('"%s:%d":Color("%s")' % (item, sl, hx) for (item, sl), hx in FIXED_SLOT_HEX.items())}}}
+
+{hex_map("HELMET_COLORS", HELMETS)}
+{hex_map("VEST_COLORS", VESTS)}
+{hex_map("SHIRT_COLORS", SHIRTS)}
+{hex_map("PANTS_COLORS", PANTS)}
+{hex_map("PACK_COLORS", PACKS)}
+{hex_map("GLOVE_COLORS", GLOVES)}
+{boots_map}
+const EARMUFF_COLOR := Color("{EAR["muffs"]}")
 
 const HAIR_STYLES: Array = {HAIR_STYLES!r}
 
@@ -407,7 +590,8 @@ const ARMOR_COLORS: Array = [
 {chr(10).join('    {"name":"%s", "color":Color("%s")},' % (n, c) for n, c in ARMOR_COLORS)}
 ]
 
-# Supporting cast baked into art/characters/npc_cast_atlas.png in this order.
+# Supporting cast baked into art/characters/npc_cast_atlas.png in this order,
+# every member in full site PPE (hard-hat colour = site role).
 const NPC_CAST: Array = [
 {chr(10).join(cast_rows)}
 ]
@@ -423,7 +607,9 @@ def main() -> None:
     sheet, masks = build_masks()
     stack = np.concatenate(masks, 0)
     Image.fromarray(stack, "RGBA").save(MASK_OUT, optimize=True)
-    blocks = [cast_block(sheet, masks, p) for p in NPC_CAST]
+    gear = build_gear(sheet)
+    Image.fromarray(np.concatenate(gear, 0), "RGBA").save(GEAR_OUT, optimize=True)
+    blocks = [cast_block(sheet, masks, p, gear) for p in NPC_CAST]
     cols = 4
     rows = (len(blocks) + cols - 1) // cols
     bh, bw = blocks[0].shape[:2]
@@ -437,7 +623,7 @@ def main() -> None:
         out = sys.argv[sys.argv.index("--preview") + 1]
         tiles = []
         for style in range(len(HAIR_STYLES)):
-            col = colourize(sheet, masks[style], style % 6, style % len(HAIR_RAMPS), ARMOR_COLORS[0][1], "ff6a00", "39ff75")
+            col = colourize(sheet, masks[style], cast_look(NPC_CAST[style]) | {"skin": style % 6, "hair": style % len(HAIR_RAMPS)}, gear)
             row = []
             for facing in FACINGS:
                 x, y, w, h = FRAME_REGIONS[facing][0]
@@ -453,7 +639,7 @@ def main() -> None:
         comp = (grid[..., :3] * a + bg[..., :3] * (1 - a)).astype(np.uint8)
         Image.fromarray(comp).resize((comp.shape[1] * 2, comp.shape[0] * 2), Image.NEAREST).save(out)
         Image.fromarray(atlas).save(out.replace(".png", "-cast.png"))
-    print("wrote", MASK_OUT.name, CAST_OUT.name, PALETTE_OUT.name)
+    print("wrote", MASK_OUT.name, GEAR_OUT.name, CAST_OUT.name, PALETTE_OUT.name)
 
 
 if __name__ == "__main__":

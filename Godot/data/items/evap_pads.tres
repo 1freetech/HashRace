@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="HashRaceItemResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_resource.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "evap_pads"
+display_name = "Evaporative Cooling Pads"
+category = "COOLING"
+slot_type = "COOLING"
+price = 18000.0
+deployable = true
+cooling_capacity_mw = 0.25
+effect = "efficiency"
+effect_amount = 0.9900
+effect_unit = "J/TH"
+visual = "evap_pads"
+description = "Wetted intake media that drop inlet air temperature in dry climates so chips run cooler and more efficiently."
