@@ -2050,18 +2050,19 @@ func debug_v165_rival_relationship_ready() -> bool:
         and has_method("_v165_rival_relationship") \
         and is_instance_valid(negotiation_manager)
 
-# Equipment reliability is authored by the live ArchiveSpriteProps interaction
-# layer through player["equipment_uptime_penalty"]. Applying it here means the
-# existing v0.090 turn/dispatch economics automatically reduce mined BTC and
-# revenue while a physical campus fault remains unresolved.
-func _equipment_uptime_penalty() -> float:
-    if player.is_empty():
-        return 0.0
-    return clampf(float(player.get("equipment_uptime_penalty", 0.0)), 0.0, 0.12)
+# The generated equipment-yard props (and their inspect/fault/repair layer) were
+# removed. Saves from before that can still hold an open fault that nothing in
+# the world can repair any more, so drop those fields once the player exists.
+const STALE_EQUIPMENT_FAULT_KEYS := [
+    "equipment_uptime_penalty", "equipment_fault_key", "equipment_fault_repair_cost",
+    "equipment_fault_severity",
+]
 
-func _uptime_without_grid_penalty() -> float:
-    var base := super._uptime_without_grid_penalty()
-    return clampf(base - _equipment_uptime_penalty(), 0.60, 0.999)
+func _clear_stale_equipment_faults() -> void:
+    if player.is_empty() or not player.has("equipment_uptime_penalty"):
+        return
+    for key in STALE_EQUIPMENT_FAULT_KEYS:
+        player.erase(key)
 
 func debug_v165_npc_identity_ready() -> bool:
     var names: Dictionary = {}
@@ -2096,7 +2097,7 @@ func debug_v165_runtime_state() -> Dictionary:
         "npc_identity": debug_v165_npc_identity_ready(),
         "rival_relationships": debug_v165_rival_relationship_ready(),
         "npc_contracts": debug_v165_npc_contract_ready(),
-        "clean_equipment_uptime": _equipment_uptime_penalty() == 0.0,
+        "clean_equipment_uptime": not player.has("equipment_uptime_penalty"),
         "field_operator": debug_v165_field_operator_ready(),
     }
 
@@ -2127,6 +2128,7 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    _clear_stale_equipment_faults()
     if not campus_scenery_built:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
