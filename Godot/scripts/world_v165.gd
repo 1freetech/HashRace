@@ -2466,6 +2466,53 @@ func _v190_add_action(label: String, callback: Callable) -> void:
     button.pressed.connect(callback)
     action_row.add_child(button)
 
+const CAST_PORTRAITS_PATH := "res://art/characters/npc_cast_portraits.png"
+
+# v0.190 negotiation table: full-resolution portrait frames of the player model
+# and the counterparty. Each portrait gives an idle frame and an "action"
+# frame (mid-stride, leaning in) that the scene shows when that side moves.
+func negotiation_portraits(context: Dictionary) -> Dictionary:
+    _refresh_v144_player_texture()
+    var out := {}
+    if v144_player_texture != null:
+        out["player_portrait"] = {"texture":v144_player_texture,
+            "idle":Rect2(DefaultPlayerSheetV144.frame_region("down", 0)),
+            "action":Rect2(DefaultPlayerSheetV144.frame_region("down", 2))}
+    var entity := {}
+    var rival_idx := int(context.get("rival_idx", -1))
+    var partner_idx := int(context.get("partner_idx", -1))
+    for raw in entities:
+        var e: Dictionary = raw
+        var kind := String(e.get("kind", ""))
+        if rival_idx >= 0 and kind == "rival_rep" and int(e.get("rival_idx", -1)) == rival_idx:
+            entity = e
+        elif partner_idx >= 0 and kind == "partner_rep" and int(e.get("partner_idx", -1)) == partner_idx:
+            entity = e
+    if not entity.is_empty():
+        # Sit across from the actual representative, not just a company name.
+        if String(entity.get("kind", "")) == "rival_rep":
+            out["opponent_name"] = String(entity.get("name", context.get("opponent_name", "")))
+            out["counterparty_role"] = String(entity.get("subtitle", "RIVAL MINER")).to_upper()
+        var portrait := _v190_crew_portrait(entity)
+        if not portrait.is_empty():
+            out["opponent_portrait"] = portrait
+    return out
+
+func _v190_crew_portrait(entity: Dictionary) -> Dictionary:
+    var cell := Vector2(160, 240)
+    for art in [JunoArt, ImaniArt, RookArt]:
+        if art.matches(entity) and art.sheet() != null:
+            return {"texture":art.sheet(), "idle":Rect2(Vector2.ZERO, cell), "action":Rect2(Vector2(cell.x * 2, 0), cell)}
+    if _is_utility_field_operator(entity):
+        return {"texture":V165_FIELD_OPERATOR_SHEET, "idle":Rect2(Vector2.ZERO, cell), "action":Rect2(Vector2(cell.x * 2, 0), cell)}
+    var role := _campus_role_for(entity)
+    if role >= 0 and ResourceLoader.exists(CampusNpcArt.ATLAS_PATH):
+        return {"texture":load(CampusNpcArt.ATLAS_PATH), "idle":Rect2(CampusNpcArt.region(role, "down", 0)), "action":Rect2(CampusNpcArt.region(role, "down", 2))}
+    if ResourceLoader.exists(CAST_PORTRAITS_PATH):
+        var person := _npc_cast_index(entity)
+        return {"texture":load(CAST_PORTRAITS_PATH), "idle":Rect2(Vector2(0, cell.y * person), cell), "action":Rect2(Vector2(cell.x * 2, cell.y * person), cell)}
+    return {}
+
 func debug_v190_ppe_ready() -> bool:
     return PpeCatalog.ITEMS.size() >= 18 and DatacenterAudit.SYSTEMS.size() >= 12 \
         and CharacterVariants.gear_ready() and debug_gear_locker_ready()

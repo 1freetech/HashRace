@@ -110,7 +110,7 @@ func _run() -> void:
         return
     if not _require(String(first_context.get("counterparty_role", "")) == "PARTNER REPRESENTATIVE", "partner negotiation role was not preserved in context"):
         return
-    var opponent_tag := first_scene.get_node_or_null("OpponentCard/Margin/VBox/OpponentTag") as Label
+    var opponent_tag := first_scene.find_child("OpponentTag", true, false) as Label
     if not _require(opponent_tag != null and opponent_tag.text == "COUNTERPARTY // PARTNER REPRESENTATIVE", "partner representative is mislabeled as a rival miner"):
         return
     if not _require(int(first_context.get("player_leverage", -1)) == 100, "stored relationship did not contribute to initial leverage"):

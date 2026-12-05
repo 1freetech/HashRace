@@ -87,6 +87,14 @@ def main() -> None:
     assert "PPE CREW PROOF PASS" in proof
     workflow = read(".github/workflows/ppe-crew-proof.yml")
     assert "capture_ppe_crew.gd" in workflow
+    # Negotiation table: real portraits, literal offers, live likelihood meter.
+    scene = read("Godot/scripts/negotiation_scene.gd")
+    for token in ["OfferInput", "_parse_money", "_deal_likelihood", "_reservation_price", "DEAL LIKELIHOOD", "_install_portrait",
+                  "_bust_region", "_act(", "PATIENCE_ROUNDS", "MATCH ASK", "_make_offer", "_counter_offer", "_walk_away"]:
+        assert token in scene, token
+    assert "negotiation_portraits" in read("Godot/systems/negotiation_manager.gd")
+    assert "func negotiation_portraits(context: Dictionary)" in world and "_v190_crew_portrait" in world
+    assert "debug_type_offer" in read("Godot/scripts/capture_negotiation_scene.gd")
     print("V0.190 PPE CREW CONTRACT PASS")
 
 

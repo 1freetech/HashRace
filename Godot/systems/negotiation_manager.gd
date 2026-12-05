@@ -21,6 +21,10 @@ func launch(host: Node, context: Dictionary) -> Node:
         return null
 
     active_context = context.duplicate(true)
+    # The table shows the real people: the host supplies full-resolution
+    # portrait frames of the player model and the counterparty.
+    if host.has_method("negotiation_portraits"):
+        active_context.merge(host.call("negotiation_portraits", active_context), true)
     scene.call("configure", active_context)
     scene.connect("negotiation_finished", Callable(self, "_on_negotiation_finished"))
     scene.connect("scene_closed", Callable(self, "_on_scene_closed"))

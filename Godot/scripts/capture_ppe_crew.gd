@@ -162,5 +162,25 @@ func _run() -> void:
         _fail("institution equipment not listed")
         return
 
+    # Negotiation table: the live player model and the real counterparty.
+    var negotiation: Node = scene.call("start_negotiation", 0)
+    if negotiation == null:
+        _fail("negotiation did not open")
+        return
+    await create_timer(1.3).timeout
+    var context_ok: bool = bool(negotiation.call("debug_ready"))
+    var mine: TextureRect = negotiation.get("player_portrait")
+    var live_texture: Texture2D = scene.get("v144_player_texture")
+    if not context_ok or mine == null or (mine.texture as AtlasTexture).atlas != live_texture:
+        _fail("negotiation portrait is not the live player model")
+        return
+    negotiation.call("debug_type_offer", "9,500")
+    await _frames(2)
+    if not await _shot("06-negotiation-table"):
+        _fail("capture failed")
+        return
+    negotiation.queue_free()
+    await _frames(2)
+
     print("PPE CREW PROOF PASS: starter workwear + backpack, no default scouter, HQ safety check, gear-up purchase, audit, uptime %.4f -> %.4f, electrical citation, locker; %s" % [base_uptime, geared_uptime, ProjectSettings.globalize_path(OUTPUT_DIR)])
     quit(0)

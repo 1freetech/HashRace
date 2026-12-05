@@ -150,6 +150,9 @@ ROLE_CREW = [
 ]
 CREW_CELL = (160, 240)
 ROLE_ATLAS_OUT = GODOT / "art/characters/campus_role_atlas.png"
+# Full-resolution front-facing rows (idle + walk) of every NPC_CAST member, for
+# negotiation-table portraits: one 800x240 row per person, in NPC_CAST order.
+CAST_PORTRAITS_OUT = GODOT / "art/characters/npc_cast_portraits.png"
 SPRITES = GODOT / "art/sprites"
 
 CAST_CELL = (80, 120)
@@ -671,6 +674,8 @@ def main() -> None:
     for stem, img in named.items():
         Image.fromarray(img, "RGBA").save(SPRITES / f"{stem}.png", optimize=True)
     Image.fromarray(roles, "RGBA").save(ROLE_ATLAS_OUT, optimize=True)
+    portraits = np.concatenate([crew_sheet(sheet, masks, gear, p)[:CREW_CELL[1]] for p in NPC_CAST], 0)
+    Image.fromarray(portraits, "RGBA").save(CAST_PORTRAITS_OUT, optimize=True)
     write_palettes()
     if "--preview" in sys.argv:
         out = sys.argv[sys.argv.index("--preview") + 1]
