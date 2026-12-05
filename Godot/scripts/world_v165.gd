@@ -1140,12 +1140,10 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         var foot: Rect2 = art.ground(base)
         if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
             continue
-        # Tall generation blocks must not overhang service roads or lamps either.
-        var keep_off_roads: bool = item_id in [GasTurbineArt.ITEM_ID, NuclearSmrArt.ITEM_ID]
         for cell in _v165_cells_for_rect(dest):
             var sample: Vector2 = grid_nav.cell_to_world(cell)
             var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
-            if tile == TILE_WATER or (keep_off_roads and tile == TILE_ROAD):
+            if tile == TILE_WATER:
                 clear = false
                 break
         if not clear:
@@ -1168,7 +1166,9 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        if not clear or not _dedicated_has_standing_room(art.destination(base), base, campus_exclusions):
+            continue
+        if item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF:
             return base
     return Vector2.ZERO
 
@@ -1272,6 +1272,32 @@ func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
 
 func _substation_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(SubstationArt.destination(base), base, existing)
+
+# Every dedicated unit needs a spot of open, reachable grass right beside it so
+# the character can walk up to it (and so it never hugs a road with no verge).
+const STANDING_OFFSETS := [Vector2(75, 42), Vector2(-75, 42), Vector2(56, 68), Vector2(-56, 68), Vector2(0, 78),
+    Vector2(112, 15), Vector2(-112, 15), Vector2(88, -32), Vector2(-88, -32)]
+
+func _dedicated_has_standing_room(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> bool:
+    var cover: Array[Rect2] = existing.duplicate()
+    cover.append(destination)
+    cover.append(Rect2(_energy_campus_origin() + Vector2(-384, -332), Vector2(316, 272)))
+    for nearby in entities:
+        if WorldScale.is_building_kind(nearby["kind"]):
+            cover.append(WorldScale.visual_rect(nearby["kind"], nearby["pos"]))
+    for offset in STANDING_OFFSETS:
+        var at: Vector2 = base + offset
+        if not CampusNpcPlacement.on_land(self, at):
+            continue
+        var figure := Rect2(at - Vector2(24, 28), Vector2(48, 72))
+        var clear := true
+        for b in cover:
+            if figure.intersects(b):
+                clear = false
+                break
+        if clear and not grid_nav.find_path(rep_pos, at).is_empty():
+            return true
+    return false
 
 func _dedicated_equipment_approach(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> Vector2:
     var bounds: Array[Rect2] = existing.duplicate()
