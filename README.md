@@ -123,4 +123,6 @@ v0.186 adds the uploaded four-direction kVA Transformer. Open Infrastructure →
 
 v0.187 gives Site Infrastructure Lead Rook Calder original four-facing idle and walking art, a clear-ground greeting step and the same E-key rival contract menu.
 
+v0.189 brings the original uploaded C-01 cooling container, kVA transformer, and methane rig art into the live 2D campus. Once you buy and deploy the corresponding equipment, choose **Original Design** in its normal shop menu. **Four-View Design** switches back. The art does not change equipment cost or operating effects.
+
 v0.188 lets you pick from ten named characters at the start (skin tone, hair style, hair color and suit), shows skin tones with full palettes, turns blocky street reps into a varied cast in the player's build, makes bought Wardrobe outfits visible, and adds sidewalks, crosswalks, street lights, three rival HQ designs and a proper Battery Storage site.

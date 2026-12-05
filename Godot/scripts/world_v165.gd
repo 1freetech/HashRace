@@ -19,6 +19,7 @@ const AiRackArt = preload("res://scripts/ai_operations_rack_art.gd")
 const HydroLoopArt = preload("res://scripts/hydro_loop_art.gd")
 const SubstationArt = preload("res://scripts/electrical_substation_art.gd")
 const BackupArt = preload("res://scripts/backup_generator_art.gd")
+const OwnerModuleArt = preload("res://scripts/owner_campus_module_art.gd")
 const TransformerArt = preload("res://scripts/kva_transformer_art.gd")
 const FEEDER_LOSS_SAVING := 0.02
 const FEEDER_LIMIT_MW := 2.0
@@ -578,6 +579,37 @@ func _open_facilities_market() -> void:
     _append_dialog_action("HYDRO COOLING LOOP", Callable(self, "_open_hydro_loop"), 190.0)
     _append_dialog_action("ELECTRICAL SUBSTATION", Callable(self, "_open_substation"), 190.0)
 
+func _owner_module_art_selected(item_id: String) -> bool:
+    var choices: Dictionary = player.get("campus_module_art", {})
+    return bool(choices.get(item_id, false)) and OwnerModuleArt.frame(item_id) != null
+
+func _owner_module_art_actions(item_id: String, actions: Array, reopening: Callable) -> void:
+    if OwnerModuleArt.frame(item_id) == null:
+        return
+    var uploaded := _owner_module_art_selected(item_id)
+    dialog_text.text += "\nDesign: " + ("Original upload (fixed view)" if uploaded else "Directional (four views)")
+    actions.append({"label":"FOUR-VIEW DESIGN" if uploaded else "ORIGINAL DESIGN",
+        "call":Callable(self, "_toggle_owner_module_art").bind(item_id, reopening)})
+
+func _toggle_owner_module_art(item_id: String, reopening: Callable) -> void:
+    if infrastructure_inventory.deployed_quantity(item_id) == 0 or OwnerModuleArt.frame(item_id) == null:
+        return
+    var choices: Dictionary = player.get("campus_module_art", {})
+    choices[item_id] = not _owner_module_art_selected(item_id)
+    player["campus_module_art"] = choices
+    queue_redraw()
+    reopening.call()
+
+func _rendered_module_frame(item_id: String, standard: Texture2D) -> Texture2D:
+    if _owner_module_art_selected(item_id):
+        return OwnerModuleArt.frame(item_id)
+    return standard
+
+func _rendered_module_destination(item_id: String, frame: Texture2D, standard: Rect2, foot: Rect2) -> Rect2:
+    if _owner_module_art_selected(item_id):
+        return OwnerModuleArt.destination(frame, standard, foot)
+    return standard
+
 func _open_dry_cooler(note: String = "") -> void:
     var item = infrastructure_inventory.item_resource(DryCoolerArt.ITEM_ID)
     var deployed := infrastructure_inventory.deployed_quantity(DryCoolerArt.ITEM_ID)
@@ -590,7 +622,9 @@ func _open_dry_cooler(note: String = "") -> void:
     dialog_text.text += "The cooler reduces excess heat while deployed. It does not generate electricity.\n" + note
     var actions: Array = []
     if deployed > 0:
-        actions.append({"label":"TURN " + DryCoolerArt.FACINGS[(cooler_facing + 1) % 4], "call":Callable(self, "_turn_dry_cooler")})
+        if not _owner_module_art_selected(DryCoolerArt.ITEM_ID):
+            actions.append({"label":"TURN " + DryCoolerArt.FACINGS[(cooler_facing + 1) % 4], "call":Callable(self, "_turn_dry_cooler")})
+        _owner_module_art_actions(DryCoolerArt.ITEM_ID, actions, Callable(self, "_open_dry_cooler"))
         actions.append({"label":"STORE 1", "call":Callable(self, "_manage_dry_cooler").bind("store")})
     elif stored > 0:
         actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_dry_cooler").bind("deploy")})
@@ -739,7 +773,9 @@ func _open_kva_transformer(note: String = "") -> void:
     dialog_text.text += "Only the first 2 MW of identifiable contracted load qualify. No generation, uptime, or tariff increase.\n" + note
     var actions: Array = []
     if deployed > 0:
-        actions.append({"label":"TURN " + TransformerArt.FACINGS[(kva_transformer_facing + 1) % 4], "call":Callable(self, "_turn_kva_transformer")})
+        if not _owner_module_art_selected(TransformerArt.ITEM_ID):
+            actions.append({"label":"TURN " + TransformerArt.FACINGS[(kva_transformer_facing + 1) % 4], "call":Callable(self, "_turn_kva_transformer")})
+        _owner_module_art_actions(TransformerArt.ITEM_ID, actions, Callable(self, "_open_kva_transformer"))
         actions.append({"label":"STORE 1", "call":Callable(self, "_manage_kva_transformer").bind("store")})
     elif stored > 0:
         actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_manage_kva_transformer").bind("deploy")})
@@ -833,7 +869,10 @@ func _open_campus_power_item(item_id: String, note: String = "") -> void:
             else:
                 actions.append({"label":"DEPLOY STORED", "call":Callable(self, "_campus_power_action").bind(item_id, "deploy")})
         else:
-            actions.append({"label":"TURN " + facings[(facing + 1) % 4], "call":Callable(self, "_turn_dedicated_power").bind(item_id)})
+            if not _owner_module_art_selected(item_id):
+                actions.append({"label":"TURN " + facings[(facing + 1) % 4], "call":Callable(self, "_turn_dedicated_power").bind(item_id)})
+            if item_id == MethaneGeneratorArt.ITEM_ID:
+                _owner_module_art_actions(item_id, actions, Callable(self, "_open_campus_power_item").bind(item_id))
             actions.append({"label":"STORE 1", "call":Callable(self, "_campus_power_action").bind(item_id, "store")})
     else:
         actions.append({"label":"BUY + DEPLOY", "call":Callable(self, "_campus_power_action").bind(item_id, "buy")})
@@ -1286,10 +1325,10 @@ func _draw_methane_plant() -> void:
     methane_rect = Rect2()
     if methane_pad == Vector2.ZERO or rep_pos.distance_to(methane_pad) > 560.0:
         return
-    var frame := MethaneGeneratorArt.texture(methane_facing)
+    var frame := _rendered_module_frame(MethaneGeneratorArt.ITEM_ID, MethaneGeneratorArt.texture(methane_facing))
     if frame == null:
         return
-    methane_rect = MethaneGeneratorArt.destination(methane_pad)
+    methane_rect = _rendered_module_destination(MethaneGeneratorArt.ITEM_ID, frame, MethaneGeneratorArt.destination(methane_pad), MethaneGeneratorArt.ground(methane_pad))
     draw_ellipse_shadow(methane_pad, 41.0, 7.0)
     _draw_grounded_approved_energy(frame, methane_rect, MethaneGeneratorArt.ground(methane_pad))
 
@@ -1347,10 +1386,10 @@ func _draw_cooler_plant() -> void:
     if cooler_pad == Vector2.ZERO or rep_pos.distance_to(cooler_pad) > 560.0:
         return
     var foot := DryCoolerArt.ground(cooler_pad)
-    var frame := DryCoolerArt.texture(cooler_facing)
+    var frame := _rendered_module_frame(DryCoolerArt.ITEM_ID, DryCoolerArt.texture(cooler_facing))
     if frame == null:
         return
-    cooler_rect = DryCoolerArt.destination(cooler_pad)
+    cooler_rect = _rendered_module_destination(DryCoolerArt.ITEM_ID, frame, DryCoolerArt.destination(cooler_pad), DryCoolerArt.ground(cooler_pad))
     draw_ellipse_shadow(cooler_pad, 62.0, 9.0)
     draw_rect(foot, Color("6a7776"), true)
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)
@@ -1512,10 +1551,10 @@ func _draw_kva_transformer_equipment() -> void:
     if kva_transformer_pad == Vector2.ZERO or rep_pos.distance_to(kva_transformer_pad) > 560.0:
         return
     var foot := TransformerArt.ground(kva_transformer_pad)
-    var frame := TransformerArt.texture(kva_transformer_facing)
+    var frame := _rendered_module_frame(TransformerArt.ITEM_ID, TransformerArt.texture(kva_transformer_facing))
     if frame == null:
         return
-    kva_transformer_rect = TransformerArt.destination(kva_transformer_pad)
+    kva_transformer_rect = _rendered_module_destination(TransformerArt.ITEM_ID, frame, TransformerArt.destination(kva_transformer_pad), TransformerArt.ground(kva_transformer_pad))
     draw_ellipse_shadow(kva_transformer_pad, 53.0, 8.0)
     draw_rect(foot, Color("6a7776"), true)
     draw_rect(Rect2(foot.position, Vector2(foot.size.x, 3)), Color("b1b8b3"), true)

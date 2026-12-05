@@ -1,6 +1,8 @@
 extends Node
 ## Makes real in-game purchases on the actual desktop executable.
 
+const OWNER_ARG := "--owner-modules-proof"
+const OwnerModuleArt = preload("res://scripts/owner_campus_module_art.gd")
 const ARG := "--campus-asset-proof"
 const KVA_ARG := "--kva-transformer-proof"
 const Kva = preload("res://scripts/kva_transformer_art.gd")
@@ -35,7 +37,9 @@ const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const PumpArt = preload("res://scripts/oil_pumpjack.gd")
 
 func _ready() -> void:
-    if OS.get_cmdline_user_args().has(KVA_ARG):
+    if OS.get_cmdline_user_args().has(OWNER_ARG):
+        call_deferred("_run_owner_modules_proof")
+    elif OS.get_cmdline_user_args().has(KVA_ARG):
         call_deferred("_run_kva_proof")
     elif OS.get_cmdline_user_args().has(FUEL_ARG):
         call_deferred("_run_fuel_proof")
@@ -1298,3 +1302,70 @@ func _run_kva_proof() -> void:
         return
     print("KVA TRANSFORMER PROOF PASS: paid deployment, four facings, grid-only bounded saving and owned collision; display=", DisplayServer.get_name())
     tree.quit(0)
+
+func _run_owner_modules_proof() -> void:
+    await _frames(5)
+    var start := _button(get_tree().current_scene, "START MINING RACE")
+    if not _check(start != null, "owner modules: menu missing"):
+        return
+    start.pressed.emit()
+    await _frames(15)
+    var world := get_tree().current_scene as Node2D
+    var inventory := world.get("infrastructure_inventory") as InfrastructureInventory
+    var company: Dictionary = world.get("player")
+    var panel := world.get("dialog_panel") as Control
+    var nav: Variant = world.get("grid_nav")
+    company["cash"] = 25000000.0
+    var graphical := DisplayServer.get_name() != "headless"
+    for spec in [[METHANE, MethaneArt, "methane"], [COOLER, DryCooler, "cooler"], [KVA, Kva, "kva_transformer"]]:
+        var id: String = spec[0]
+        var art: GDScript = spec[1]
+        var key: String = spec[2]
+        var cash_before := float(company["cash"])
+        var price: float = inventory.item_resource(id).price
+        if not await _use_inventory(world, inventory, id, "BUY + DEPLOY"):
+            return
+        var anchor: Vector2 = world.get(key + "_pad")
+        var owned: Array = (world.get(key + "_owned_cells") as Array).duplicate()
+        if not _check(anchor != Vector2.ZERO and owned.size() > 0 and inventory.deployed_quantity(id) == 1             and is_equal_approx(float(company["cash"]), cash_before - price), id + ": not actually bought and deployed"):
+            return
+        var cash := float(company["cash"])
+        var nameplate := float(company["mw"])
+        var average := inventory.current_energy_output_mw()
+        var cooling := inventory.total_cooling_capacity_mw()
+        if not await _use_inventory(world, inventory, id, "ORIGINAL DESIGN"):
+            return
+        var texture := OwnerModuleArt.frame(id)
+        var normal: Rect2 = art.destination(anchor)
+        var foot: Rect2 = art.ground(anchor)
+        var rendered: Rect2 = world.call("_rendered_module_destination", id, texture, normal, foot)
+        if not _check(texture != null and world.call("_owner_module_art_selected", id)             and world.call("_rendered_module_frame", id, art.texture(0)) == texture, id + ": wrong artwork selected"):
+            return
+        if not _check(rendered.size.x <= foot.size.x and rendered.size.y <= normal.size.y             and rendered.end.y <= foot.end.y and world.get(key + "_pad") == anchor             and world.get(key + "_owned_cells") == owned and float(company["cash"]) == cash             and is_equal_approx(float(company["mw"]), nameplate) and is_equal_approx(inventory.current_energy_output_mw(), average)             and is_equal_approx(inventory.total_cooling_capacity_mw(), cooling), id + ": design changed cost, output or collision"):
+            return
+        var view := _find_power_view_position(world, anchor, nav, rendered)
+        if not _check(view != Vector2.INF, id + ": deployed module is not reachable"):
+            return
+        if graphical:
+            world.set("rep_pos", view)
+            world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(1, -26))
+            world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+            panel.hide()
+            world.queue_redraw()
+            await _frames(6)
+            if not _check(world.get(key + "_rect") == rendered, id + ": alternate was not drawn")                 or not _capture("owner-" + key):
+                return
+        if not await _use_inventory(world, inventory, id, "STORE 1"):
+            return
+        if not _check(inventory.stored_quantity(id) == 1 and world.get(key + "_pad") == Vector2.ZERO             and (world.get(key + "_owned_cells") as Array).is_empty(), id + ": storage did not release collision"):
+            return
+        if not await _use_inventory(world, inventory, id, "DEPLOY STORED"):
+            return
+        if not _check(float(company["cash"]) == cash and world.call("_owner_module_art_selected", id), id + ": stored design was lost or charged twice"):
+            return
+        if not await _use_inventory(world, inventory, id, "FOUR-VIEW DESIGN"):
+            return
+        if not _check(not world.call("_owner_module_art_selected", id), id + ": cannot restore directional art"):
+            return
+    print("OWNER MODULES PROOF PASS: three original assets, real purchase/store/redeploy, same pads and operating effects")
+    get_tree().quit(0)

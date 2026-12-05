@@ -28,3 +28,23 @@ they occupy different positions on the same campus. NAV → Infrastructure →
 Diesel / Hydrogen links the real in-game purchase, stored redeploy and removal
 actions. Use the exported campus proof and published release assets, not this
 ledger or a commit alone, as delivery evidence.
+
+## v0.189 original equipment designs
+
+The live campaign uses `world_v165.gd` and the same buy, deploy, store,
+collision, and simulation paths for both designs. The six-sprite pack's
+solar, diesel, and hydrogen images already match the live source assets
+listed above. The three remaining original PNGs are used byte-for-byte
+for **Original Design**:
+
+- **C-01 dry cooler**: NAV → Infrastructure → Facilities → C-01 Dry Cooler.
+- **kVA transformer**: NAV → Infrastructure → Facilities → Electrical
+  Substation → kVA Transformer.
+- **Methane rig**: NAV → Infrastructure → Diesel / Hydrogen → Methane 8 MW.
+
+Buy or deploy the equipment before selecting Original Design. A one-view
+source is not mirrored or advertised as four different views. Select
+Four-View Design to restore the directional design and its turn control.
+The active choice stays with the item when it is stored and redeployed
+during the campaign. No additional item is bought, and running costs,
+capacity, generation, cooling, and feeder savings are unchanged.
