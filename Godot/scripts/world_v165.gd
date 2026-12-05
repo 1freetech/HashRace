@@ -148,14 +148,26 @@ var relocated_npc_anchors: Dictionary = {}
 var npc_visual_seed_anchor := Vector2.INF
 # Stable identities, not screen position or an array offset. The utility field
 # operator keeps its authored sheet; NPC appearance cannot change contract data.
+# Every person on the campus is drawn in the player's chibi build from the
+# supporting-cast atlas. Named leads and partner roles have fixed cast members
+# (names from tools/generate_character_variants.py); everyone else is dealt the
+# remaining cast in turn.
+const CAST_FOR_ROLE := [
+    "Kofi Asante", "Dana Cruz", "Theo Lindqvist", "Sofia Reyes",
+    "Arjun Mehta", "Priya Raman", "Medic Tomas Reyes", "Diego Alvarez",
+]
+const CAST_FOR_ROOK := "Rex Okoro"
+const CAST_FOR_IMANI := "Zuri Adeyemi"
+const CAST_FOR_JUNO := "Dr. Ada Quinn"
+const CAST_FOR_OPERATOR := "Ivo Marsh"
+const CAST_DIRECTIONS := ["down", "left", "right", "up"]
+
 const CAMPUS_ROLES_BY_PARTNER := {
     "energy": 0, "infra": 1, "treasury": 2,
     "land": 3, "finance": 4, "semi": 5,
     "food": 6, "sports": 7
 }
-var campus_role_textures: Dictionary = {}
 var campus_roles_drawn: Dictionary = {}
-var campus_walk_textures: Dictionary = {}
 var campus_role_motion: Dictionary = {}
 
 var v165_diesel_drawn := false
@@ -177,20 +189,6 @@ func _ready() -> void:
     super._ready()
     call_deferred("_settle_blocked_npcs")
     for role in range(CampusNpcArt.ROLE_COUNT):
-        var directions := {}
-        var walk_directions := {}
-        for facing in CampusNpcMotion.DIRECTIONS:
-            directions[facing] = CampusNpcArt.make_texture(role, facing)
-            # Both passing phases share the same artwork in the source sheet.
-            var poses: Array[Texture2D] = [
-                directions[facing],
-                CampusNpcArt.make_texture(role, facing, 1),
-                directions[facing],
-                CampusNpcArt.make_texture(role, facing, 3),
-            ]
-            walk_directions[facing] = poses
-        campus_role_textures[role] = directions
-        campus_walk_textures[role] = walk_directions
         campus_role_motion[role] = CampusNpcMotion.new()
     if infrastructure_inventory != null \
         and not infrastructure_inventory.deployment_changed.is_connected(_v165_on_deployment_changed):
@@ -1663,21 +1661,71 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
 var npc_cast_current: Dictionary = {}
 var npc_cast_assignment: Dictionary = {}
 
+static func _cast_named(cast_name: String) -> int:
+    for i in range(Palettes.NPC_CAST.size()):
+        if String(Palettes.NPC_CAST[i]["name"]) == cast_name:
+            return i
+    return 0
+
+# The fixed cast member for a named lead or partner role, or -1.
+func _reserved_cast_index(entity: Dictionary) -> int:
+    if JunoArt.matches(entity):
+        return _cast_named(CAST_FOR_JUNO)
+    if ImaniArt.matches(entity):
+        return _cast_named(CAST_FOR_IMANI)
+    if RookArt.matches(entity):
+        return _cast_named(CAST_FOR_ROOK)
+    if _is_utility_field_operator(entity):
+        return _cast_named(CAST_FOR_OPERATOR)
+    var role := _campus_role_for(entity)
+    if role >= 0 and role < CAST_FOR_ROLE.size():
+        return _cast_named(String(CAST_FOR_ROLE[role]))
+    return -1
+
 func _npc_cast_index(entity: Dictionary) -> int:
     if npc_cast_assignment.is_empty():
+        var reserved := {}
+        for raw in entities:
+            var r := _reserved_cast_index(raw)
+            if r >= 0:
+                reserved[r] = true
+        var free: Array[int] = []
+        for i in range(CharacterVariants.cast_size()):
+            if not reserved.has(i):
+                free.append(i)
+        if free.is_empty():
+            free.append(0)
         var next := 0
         for raw in entities:
             var e: Dictionary = raw
             var kind := String(e.get("kind", ""))
-            if kind == "partner_rep" or kind == "rival_rep":
-                # Step through the cast with a stride that is coprime with its
-                # size, so the newer spin-off crew is not left at the end.
-                npc_cast_assignment[String(e.get("name", ""))] = (next * 5 + 12) % CharacterVariants.cast_size()
+            if kind != "partner_rep" and kind != "rival_rep":
+                continue
+            var fixed := _reserved_cast_index(e)
+            npc_cast_assignment[String(e.get("name", ""))] = fixed if fixed >= 0 else free[next % free.size()]
+            if fixed < 0:
                 next += 1
     var key := String(entity.get("name", ""))
     if not npc_cast_assignment.has(key):
         npc_cast_assignment[key] = absi(key.hash()) % CharacterVariants.cast_size()
     return int(npc_cast_assignment[key])
+
+# Draws a walking campus person from the cast atlas and returns the drawn
+# cell as (pose, facing row): pose 0 is idle, 1..4 the walk cycle.
+func _draw_cast_walker(entity: Dictionary, person: int, motion: CampusNpcMotion) -> Vector2i:
+    var anchor: Vector2 = entity["pos"]
+    var facing := motion.draw_facing
+    var pose := 1 + posmod(motion.walk_pose(), 4) if motion.walking else 0
+    var tex := CharacterVariants.cast_texture()
+    var foot := VisualStack.snap_to_pixel(anchor + Vector2(0.0, 43.0) + motion.offset)
+    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 22.0, 6.5)
+    if tex != null:
+        var source := CharacterVariants.cast_region(person, facing, pose)
+        var scale_value := 0.94
+        draw_texture_rect_region(tex, Rect2(foot - Vector2(Palettes.CAST_FOOT) * scale_value, source.size * scale_value), source)
+    _draw_neon_character_name(anchor, String(entity["name"]))
+    set_meta("hashrace_npc_cast_drawn", true)
+    return Vector2i(pose, maxi(0, CAST_DIRECTIONS.find(facing)))
 
 func _npc_cast_facing(pos: Vector2) -> String:
     var to_player := rep_pos - pos
@@ -2236,56 +2284,23 @@ func _campus_role_for(entity: Dictionary) -> int:
     return int(CAMPUS_ROLES_BY_PARTNER.get(String(PARTNERS[index]["id"]), -1))
 
 func _draw_stationary_rep(entity: Dictionary) -> void:
-    if JunoArt.matches(entity) and JunoArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
-        var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        juno_frame_drawn = cell
+    if JunoArt.matches(entity):
+        juno_frame_drawn = _draw_cast_walker(entity, _npc_cast_index(entity), juno_motion)
         return
-    if ImaniArt.matches(entity) and ImaniArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + imani_motion.offset)
-        var cell := ImaniArt.frame(imani_motion.draw_facing, imani_motion.walking, imani_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), ImaniArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        imani_frame_drawn = cell
+    if ImaniArt.matches(entity):
+        imani_frame_drawn = _draw_cast_walker(entity, _npc_cast_index(entity), imani_motion)
         return
-    if RookArt.matches(entity) and RookArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + rook_motion.offset)
-        var cell := RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), RookArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        rook_frame_drawn = cell
+    if RookArt.matches(entity):
+        rook_frame_drawn = _draw_cast_walker(entity, _npc_cast_index(entity), rook_motion)
         return
     var role := _campus_role_for(entity)
-    if campus_role_textures.has(role):
-        var position_on_map: Vector2 = entity["pos"]
+    if campus_role_motion.has(role):
         var motion: CampusNpcMotion = campus_role_motion[role]
-        var facing := motion.draw_facing
-        var role_frames: Dictionary = campus_role_textures[role]
-        var texture: Texture2D = role_frames.get(facing, role_frames["down"])
-        if motion.walking:
-            texture = campus_walk_textures[role][facing][motion.walk_pose()]
-        # Keep the existing sorted entity pass and the original hit target.
-        var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0) + motion.offset)
-        var size := Vector2(60.0, 90.0)
-        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
-        draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)
-        _draw_neon_character_name(position_on_map, String(entity["name"]))
-        campus_roles_drawn[role] = facing
+        _draw_cast_walker(entity, _npc_cast_index(entity), motion)
+        campus_roles_drawn[role] = motion.draw_facing
         return
-    # The utility operator uses its own authored sheet, now with the same
-    # obstacle-aware greeting movement as the other campus representatives.
     if _is_utility_field_operator(entity):
-        var pos: Vector2 = entity["pos"]
-        _v165_draw_field_operator(pos, field_operator_motion)
-        _draw_neon_character_name(pos, String(entity["name"]))
+        field_operator_frame_drawn = _draw_cast_walker(entity, _npc_cast_index(entity), field_operator_motion)
         return
     npc_visual_seed_anchor = entity.get("npc_visual_seed_anchor", Vector2.INF)
     npc_cast_current = entity
@@ -2299,24 +2314,10 @@ func _is_utility_field_operator(entity: Dictionary) -> bool:
     var index := int(entity.get("partner_idx", -1))
     return index >= 0 and index < PARTNERS.size() and String(PARTNERS[index]["id"]) == "utility"
 
+# Cast cell for the operator: (pose, facing row); pose 0 idle, 1..4 walking.
 func _field_operator_frame(motion: CampusNpcMotion) -> Vector2i:
-    var row: int = V165_FIELD_OPERATOR_ROWS_BY_FACING.get(motion.draw_facing, 0)
-    # In this sheet columns 1–3 are walking poses; column 0 is a true idle.
-    var column: int = [2, 1, 2, 3][motion.walk_pose()] if motion.walking else 0
-    return Vector2i(column, row)
-
-func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
-    var frame_size := Vector2(
-        float(V165_FIELD_OPERATOR_SHEET.get_width()) / V165_FIELD_OPERATOR_COLUMNS,
-        float(V165_FIELD_OPERATOR_SHEET.get_height()) / V165_FIELD_OPERATOR_ROWS
-    )
-    var frame := _field_operator_frame(motion)
-    var source := Rect2(Vector2(frame) * frame_size, frame_size)
-    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0) + motion.offset)
-    var destination := Rect2(foot - Vector2(40.0, 80.0), Vector2(80.0, 80.0))
-    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 18.0, 5.0)
-    draw_texture_rect_region(V165_FIELD_OPERATOR_SHEET, destination, source, Color.WHITE, false, true)
-    field_operator_frame_drawn = frame
+    var pose := 1 + posmod(motion.walk_pose(), 4) if motion.walking else 0
+    return Vector2i(pose, maxi(0, CAST_DIRECTIONS.find(motion.draw_facing)))
 
 func debug_v165_field_operator_ready() -> bool:
     return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 256         and V165_FIELD_OPERATOR_SHEET.get_height() == 256         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))

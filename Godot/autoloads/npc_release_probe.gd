@@ -9,6 +9,7 @@ const Imani := preload("res://scripts/imani_vale_art.gd")
 const Juno := preload("res://scripts/juno_kade_art.gd")
 const Rook := preload("res://scripts/rook_calder_art.gd")
 const Motion := preload("res://scripts/campus_npc_motion.gd")
+const Variants := preload("res://scripts/character_variants.gd")
 
 func _ready() -> void:
     if OS.get_cmdline_user_args().has(ARG):
@@ -67,19 +68,14 @@ func _run() -> void:
             by_role[role] = idx
     if not _check(by_role.size() == Art.ROLE_COUNT, "all roles were not attached to existing representatives"):
         return
-    var textures: Dictionary = world.get("campus_role_textures")
-    var hashes := {}
+    # Every role is a distinct member of the chibi supporting cast.
+    var cast_used := {}
     for role in range(Art.ROLE_COUNT):
-        var role_frames: Dictionary = textures.get(role, {})
-        if not _check(role_frames.size() == 4, "role lacks directional sprite art: %d" % role):
+        var person := int(world.call("_npc_cast_index", entities[by_role[role]]))
+        if not _check(person >= 0 and person < Variants.cast_size(), "role %d has no cast member" % role):
             return
-        for direction in ["down", "up", "left", "right"]:
-            var sprite := role_frames[direction] as Texture2D
-            if not _check(sprite != null and sprite.get_size() == Vector2(160, 240), "role frame size or texture invalid"):
-                return
-        var idle_pixel_hash := (role_frames["down"] as Texture2D).get_image().get_data().hex_encode().sha256_text()
-        hashes[idle_pixel_hash] = true
-    if not _check(hashes.size() == Art.ROLE_COUNT, "roles are not visibly distinct"):
+        cast_used[person] = true
+    if not _check(cast_used.size() == Art.ROLE_COUNT, "roles are not visibly distinct"):
         return
 
     # Use the normal target interaction path; do not change any NPC's location.
@@ -222,7 +218,7 @@ func _check_utility_operator(world: Node2D, from: Vector2) -> bool:
             return false
         motion.walking = true
         motion.distance_walked = 2.0
-        if not _check(world.call("_field_operator_frame", motion) == Vector2i(1, row), "utility walk phase did not use authored pose"):
+        if not _check(world.call("_field_operator_frame", motion) == Vector2i(1 + int(motion.walk_pose()), row), "utility walk phase did not use a cast walk pose"):
             return false
     var panel := world.get("dialog_panel") as Control
     panel.hide()
@@ -283,15 +279,15 @@ func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String
             if not _check(rival_idx == -1 and entities[i].name == name, name + " identity not unique"):
                 return false
             rival_idx = i
-    var sheet: Texture2D = art.sheet()
-    if not _check(rival_idx >= 0 and sheet != null and sheet.get_size() == Vector2(480, 960), name + " absent or atlas invalid"):
+    var sheet: Texture2D = Variants.cast_texture()
+    if not _check(rival_idx >= 0 and sheet != null, name + " absent or cast atlas missing"):
         return false
+    var person := int(world.call("_npc_cast_index", entities[rival_idx]))
     var src := sheet.get_image()
     var frames := {}
-    for facing in art.ROWS:
+    for facing in ["down", "left", "right", "up"]:
         for pose in [0, 1, 3]:
-            var cell: Vector2i = art.frame(facing, pose != 0, pose)
-            var image := src.get_region(Rect2i(art.region(cell)))
+            var image := src.get_region(Rect2i(Variants.cast_region(person, facing, pose)))
             frames[image.get_data().hex_encode().sha256_text()] = true
     if not _check(frames.size() == 12, name + " requires twelve distinct idle and step frames"):
         return false
