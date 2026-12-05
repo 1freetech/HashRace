@@ -5,7 +5,7 @@ class_name HashRaceCharacterVariants
 #
 # Since v0.190 every crew member is built in workwear (shirt, pants, gloves or
 # bare hands, safety boots) with PPE gear layers drawn on top only while worn:
-# hard hat, hi-vis vest, safety glasses, earmuffs, backpack and the optional
+# safety glasses, earmuffs, backpack and the optional
 # scouter. The approved armour sheet stays the untouched source of the pose.
 #
 # The approved player sheet stays the single source of the chibi build. A
@@ -80,7 +80,7 @@ static func _tint_lut(base: Color, lo: float, hi: float) -> PackedByteArray:
 	return lut
 
 ## look keys: skin, hair_style, hair_color (ints); shirt, pants, boot, toe,
-## lens (Colors); helmet, vest, pack, gloves, ear (Color, or null when that
+## lens (Colors); pack, gloves, ear (Color, or null when that
 ## item is not worn); glasses, scouter (bools). Mirrors colourize() in
 ## tools/generate_character_variants.py.
 static func build_texture(look: Dictionary) -> Texture2D:
@@ -180,7 +180,7 @@ static func _eye_lut() -> PackedByteArray:
 # ---------------------------------------------------------------------------
 
 const GEAR_PATH := "res://art/characters/player_gear_layers.png"
-const LAYER_ITEM := {"pack_back":"pack", "vest":"vest", "pack_front":"pack", "helmet":"helmet", "glasses":"glasses", "scouter":"scouter"}
+const LAYER_ITEM := {"pack_back":"pack", "pack_front":"pack", "glasses":"glasses", "scouter":"scouter"}
 static var _gear_data: PackedByteArray
 static var _gear_pixels: Array = []
 

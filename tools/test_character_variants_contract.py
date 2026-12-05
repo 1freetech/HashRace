@@ -61,8 +61,8 @@ def main() -> None:
     gear = gen.build_gear(sheet)
     committed_gear = np.array(Image.open(gen.GEAR_OUT).convert("RGBA"))
     assert np.array_equal(committed_gear, np.concatenate(gear, 0)), "player_gear_layers.png is stale; rerun the generator"
-    # Every runtime frame carries a hard hat, vest and backpack layer.
-    for name in ("helmet", "vest", "pack_front"):
+    # Every runtime frame carries the backpack layer.
+    for name in ("pack_front",):
         layer = gear[gen.PPE.LAYERS.index(name)]
         for facing in gen.FACINGS:
             for idx in gen.EFFECTIVE:

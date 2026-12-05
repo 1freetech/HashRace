@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """v0.190 contract: PPE crew, buyable site gear, site safety, full data center.
 
-* Every character is built in workwear; site PPE (hard hat, hi-vis vest,
+* Every character is built in workwear; site PPE (
   safety glasses, hearing protection, safety-toe boots, gloves) and the
   scouter are buyable items drawn on the player only while worn, and the
   player starts with a backpack and no scouter.
@@ -23,10 +23,11 @@ def read(rel: str) -> str:
 
 def main() -> None:
     ppe = read("Godot/scripts/ppe_catalog.gd")
-    for item in ["hard_hat", "hivis_vest", "safety_glasses", "earmuffs", "leather_gloves", "cut_gloves", "insulated_gloves",
+    for item in ["safety_glasses", "earmuffs", "leather_gloves", "cut_gloves", "insulated_gloves",
                  "steel_toe_boots", "composite_toe_boots", "field_backpack", "scouter", "arc_flash_kit", "loto_kit",
                  "voltage_tester", "gas_monitor", "fall_harness", "cleanroom_suit", "esd_strap", "first_aid_kit"]:
         assert f'"id":"{item}"' in ppe, item
+    assert "hivis_vest" not in ppe and '"hivis"' not in ppe, "the hi-vis vest is not part of the player model"
     assert 'const STARTER_ITEMS := ["field_backpack"]' in ppe, "players start with only the backpack"
     for profile in ["mining", "electrical", "construction", "power_plant", "fab", "field", "office"]:
         assert f'"{profile}":' in ppe, profile
@@ -64,12 +65,23 @@ def main() -> None:
     variants = read("Godot/scripts/character_variants.gd")
     assert "player_gear_layers.png" in variants and "_apply_gear" in variants and "mask[mi] >> 4" in variants
     palettes = read("Godot/scripts/character_palettes.gd")
-    assert 'const GEAR_LAYERS: Array = ["pack_back", "vest", "pack_front", "helmet", "glasses", "scouter"]' in palettes
-    assert palettes.count('"helmet":') >= 10 and '"scouter":false' in palettes
+    assert 'const GEAR_LAYERS: Array = ["pack_back", "pack_front", "glasses", "scouter"]' in palettes
+    assert '"helmet"' not in palettes and '"scouter":false' in palettes and palettes.count('"scouter":true') <= 5
+    assert "hard_hat" not in ppe and "buy_lens" in ppe and "LENS_COST" in ppe
 
-    for sprite in ["Godot/art/sprites/source/imani_vale_12frame_base.png", "Godot/art/characters/player_gear_layers.png"]:
-        assert (ROOT / sprite).exists(), sprite
-    assert "HAT=" in read("tools/build_juno_kade_sprite.py")
+    # Every NPC is the player model: named crew and campus roles come from the
+    # generator with idle + the four-pose walk cycle (no faceless silhouettes).
+    try:
+        from PIL import Image
+    except ModuleNotFoundError:  # the bare contract loop has no pillow
+        Image = None
+    for stem in [] if Image is None else ["hashrace_field_operator_16frame", "juno_kade_12frame", "imani_vale_12frame", "rook_calder_12frame"]:
+        assert Image.open(GODOT / f"art/sprites/{stem}.png").size == (800, 960), stem
+    assert Image is None or Image.open(GODOT / "art/characters/campus_role_atlas.png").size == (3200, 1920)
+    assert "fill_rect" not in read("Godot/scripts/campus_npc_art.gd"), "role NPCs must not be procedural silhouettes"
+    motion = read("Godot/scripts/campus_npc_motion.gd")
+    assert "STRIDE_PER_POSE" in motion and "distance_walked / STRIDE_PER_POSE" in motion
+    assert (GODOT / "art/characters/player_gear_layers.png").exists()
     assert "single-eye scanner visor" not in read("Godot/scripts/world_towns.gd")
     proof = read("Godot/scripts/capture_ppe_crew.gd")
     assert "PPE CREW PROOF PASS" in proof

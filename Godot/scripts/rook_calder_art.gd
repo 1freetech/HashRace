@@ -1,5 +1,5 @@
 extends RefCounted
-## The site infrastructure lead uses an original, independent 3-column × 4-row atlas.
+## The site infrastructure lead uses an player-model crew sheet (5 poses x 4 facings) from tools/generate_character_variants.py.
 const SHEET_PATH := "res://art/sprites/rook_calder_12frame.png"
 const PROFILE_IDX := 3
 const CELL := Vector2i(160, 240)
@@ -16,7 +16,8 @@ static func matches(entity: Dictionary) -> bool:
     return String(entity.get("kind", "")) == "rival_rep" and int(entity.get("profile_idx", -1)) == PROFILE_IDX
 
 static func frame(facing: String, walking: bool, pose: int) -> Vector2i:
-    return Vector2i([0, 1, 0, 2][posmod(pose, 4)] if walking else 0, int(ROWS.get(facing, 0)))
+    # Column 0 is idle; columns 1-4 are the player's four-pose walk cycle.
+    return Vector2i(1 + posmod(pose, 4) if walking else 0, int(ROWS.get(facing, 0)))
 
 static func region(cell: Vector2i) -> Rect2:
     return Rect2(cell * CELL, CELL)

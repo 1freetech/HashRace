@@ -8,19 +8,17 @@ class_name HashRacePpeCatalog
 ## the world has a safety profile, so walking into your own mining hall, a
 ## utility substation or a chip fab checks the gear you actually have on.
 ##
-## Wearables live in a visible slot (helmet, vest, glasses, ear, gloves, boots,
+## Wearables live in a visible slot (glasses, ear, gloves, boots,
 ## pack, scouter). Carried kit rides in the backpack: it only counts while a
 ## backpack is equipped.
 
 const Palettes = preload("res://scripts/character_palettes.gd")
 
-const SLOTS := ["helmet", "vest", "glasses", "ear", "gloves", "boots", "pack", "scouter"]
+const SLOTS := ["glasses", "ear", "gloves", "boots", "pack", "scouter"]
 const STARTER_ITEMS := ["field_backpack"]
 
 # "covers" are the requirement tags an item satisfies.
 const ITEMS: Array = [
-    {"id":"hard_hat", "name":"Hard Hat", "spec":"ANSI Z89.1 Type I Class E", "slot":"helmet", "cost":85.0, "covers":["head"]},
-    {"id":"hivis_vest", "name":"Hi-Vis Vest", "spec":"ANSI/ISEA 107 Class 2", "slot":"vest", "cost":45.0, "covers":["hivis"]},
     {"id":"safety_glasses", "name":"Safety Glasses", "spec":"ANSI Z87.1+ impact", "slot":"glasses", "cost":18.0, "covers":["eyes"]},
     {"id":"earmuffs", "name":"Hearing Protection", "spec":"Earmuffs, NRR 27 dB", "slot":"ear", "cost":35.0, "covers":["ears"]},
     {"id":"leather_gloves", "name":"Leather Work Gloves", "spec":"General handling", "slot":"gloves", "cost":22.0, "covers":["hands"], "glove":"leather"},
@@ -43,7 +41,7 @@ const ITEMS: Array = [
 ]
 
 const TAG_NAMES := {
-    "head":"hard hat", "hivis":"hi-vis vest", "eyes":"safety glasses", "ears":"hearing protection",
+    "eyes":"safety glasses", "ears":"hearing protection",
     "feet":"safety-toe boots", "eh_feet":"EH-rated composite boots", "hands":"work gloves",
     "cut_hands":"cut-resistant gloves", "electrical_hands":"insulated rubber gloves", "arc":"arc-flash kit",
     "loto":"lockout/tagout kit", "tester":"voltage tester", "gas":"4-gas monitor", "fall":"fall-arrest harness",
@@ -54,17 +52,17 @@ const TAG_NAMES := {
 # Site safety profiles. "require" blocks normal entry until worn; "fine" is the
 # citation for walking in anyway; "equipment" is what that institution runs.
 const SITE_PROFILES := {
-    "mining": {"label":"Bitcoin mining site", "require":["head", "hivis", "eyes", "ears", "feet"], "fine":1500.0,
+    "mining": {"label":"Bitcoin mining site", "require":["eyes", "ears", "feet"], "fine":1500.0,
         "why":"ASIC halls run at 90-100 dB with live 415 V distribution and forklift traffic."},
-    "electrical": {"label":"Utility substation", "require":["head", "hivis", "eyes", "eh_feet", "electrical_hands", "arc", "loto", "tester"], "fine":5000.0,
+    "electrical": {"label":"Utility substation", "require":["eyes", "eh_feet", "electrical_hands", "arc", "loto", "tester"], "fine":5000.0,
         "why":"Energized switchgear and transformers: NFPA 70E arc-flash boundary."},
-    "construction": {"label":"Construction site", "require":["head", "hivis", "eyes", "feet", "hands"], "fine":2000.0,
+    "construction": {"label":"Construction site", "require":["eyes", "feet", "hands"], "fine":2000.0,
         "why":"Cranes, excavation and steel erection overhead."},
-    "power_plant": {"label":"Hydro power plant", "require":["head", "hivis", "eyes", "ears", "feet", "fall"], "fine":3000.0,
+    "power_plant": {"label":"Hydro power plant", "require":["eyes", "ears", "feet", "fall"], "fine":3000.0,
         "why":"Turbine floor noise, dam galleries and work at height."},
     "fab": {"label":"Semiconductor fab", "require":["cleanroom", "eyes", "esd"], "fine":4000.0,
         "why":"ISO 5 cleanroom: particles and static destroy wafers."},
-    "field": {"label":"Field survey", "require":["hivis", "feet"], "fine":500.0,
+    "field": {"label":"Field survey", "require":["feet"], "fine":500.0,
         "why":"Raw land, survey stakes and heavy equipment on site."},
     "office": {"label":"Office", "require":[], "fine":0.0, "why":"Front office: no site PPE needed."},
 }
@@ -107,7 +105,7 @@ static func new_gear_state() -> Dictionary:
     for id in STARTER_ITEMS:
         owned[id] = true
         equipped[String(item(id)["slot"])] = id
-    return {"owned":owned, "equipped":equipped, "helmet_color":"yellow", "vest_color":"lime", "pack_color":"olive"}
+    return {"owned":owned, "equipped":equipped, "pack_color":"olive", "scouter_lenses":[0]}
 
 static func gear(state: Dictionary) -> Dictionary:
     if not state.has("gear") or typeof(state["gear"]) != TYPE_DICTIONARY:
@@ -207,6 +205,29 @@ static func equip(state: Dictionary, item_id: String) -> String:
     equipped[slot] = item_id
     return "Put on %s." % String(info["name"])
 
+# Scouter lens colours: the first comes with the scouter, more are bought.
+const LENS_COST := 250.0
+
+static func owned_lenses(state: Dictionary) -> Array:
+    var g := gear(state)
+    if not g.has("scouter_lenses"):
+        g["scouter_lenses"] = [0]
+    return g["scouter_lenses"]
+
+static func owns_lens(state: Dictionary, index: int) -> bool:
+    return index in owned_lenses(state)
+
+static func buy_lens(state: Dictionary, index: int, lens_name: String) -> String:
+    if not owns(state, "scouter"):
+        return "Buy the HashScan Scouter first."
+    if owns_lens(state, index):
+        return "%s lens already owned." % lens_name
+    if float(state.get("cash", 0.0)) < LENS_COST:
+        return "Need $%s for the %s lens." % [_money(LENS_COST), lens_name]
+    state["cash"] = float(state["cash"]) - LENS_COST
+    owned_lenses(state).append(index)
+    return "Bought the %s scouter lens for $%s." % [lens_name, _money(LENS_COST)]
+
 ## Buy (if needed) and wear the cheapest item for every missing tag.
 static func gear_up(state: Dictionary, profile_id: String) -> Dictionary:
     var spent := 0.0
@@ -269,11 +290,7 @@ static func gear_up_cost(state: Dictionary, profile_id: String) -> float:
 ## Look data for the sprite builder (see CharacterVariants.build_texture).
 static func look_gear(state: Dictionary) -> Dictionary:
     var g := gear(state)
-    var out := {"helmet":null, "vest":null, "pack":null, "gloves":null, "ear":null, "glasses":false, "scouter":false}
-    if equipped_in(state, "helmet") != "":
-        out["helmet"] = Palettes.HELMET_COLORS.get(String(g.get("helmet_color", "yellow")), Palettes.HELMET_COLORS["yellow"])
-    if equipped_in(state, "vest") != "":
-        out["vest"] = Palettes.VEST_COLORS.get(String(g.get("vest_color", "lime")), Palettes.VEST_COLORS["lime"])
+    var out := {"pack":null, "gloves":null, "ear":null, "glasses":false, "scouter":false}
     if equipped_in(state, "pack") != "":
         out["pack"] = Palettes.PACK_COLORS.get(String(g.get("pack_color", "olive")), Palettes.PACK_COLORS["olive"])
     var glove := equipped_in(state, "gloves")
@@ -297,8 +314,6 @@ static func gear_key(state: Dictionary) -> String:
     var parts: Array = []
     for slot in SLOTS:
         parts.append(equipped_in(state, slot))
-    parts.append(String(g.get("helmet_color", "")))
-    parts.append(String(g.get("vest_color", "")))
     parts.append(String(g.get("pack_color", "")))
     return "|".join(parts)
 

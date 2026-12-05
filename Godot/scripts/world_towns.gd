@@ -74,7 +74,7 @@ func _ready() -> void:
     var player_rep: Dictionary = COMPANY_REPS[company_idx]
     _open_message(
         "%s // %s" % [String(player_rep["name"]), String(player["name"])],
-        "You are %s, %s for %s. Every site you run needs PPE: grab a hard hat, hi-vis vest, safety glasses, hearing protection and safety-toe boots from the Site Supply counter at the ASIC Exchange (or the Gear Locker in the Wardrobe). Walk the town network, meet rival mining reps, negotiate with partner companies, buy miners, land and power, then end the quarter when your strategy is ready." % [String(player_rep["name"]), String(player_rep["title"]), String(player["name"])]
+        "You are %s, %s for %s. Every site you run needs PPE: grab safety glasses, hearing protection and safety-toe boots from the Site Supply counter at the ASIC Exchange (or the Gear Locker in the Wardrobe). Walk the town network, meet rival mining reps, negotiate with partner companies, buy miners, land and power, then end the quarter when your strategy is ready." % [String(player_rep["name"]), String(player_rep["title"]), String(player["name"])]
     )
     _refresh_ui()
     queue_redraw()

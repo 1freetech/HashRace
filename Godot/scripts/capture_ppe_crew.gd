@@ -52,7 +52,7 @@ func _run() -> void:
     if not Ppe.equipped_in(player, "pack") == "field_backpack":
         _fail("new crew member should start with the field backpack on")
         return
-    for slot in ["helmet", "vest", "glasses", "ear", "gloves", "boots", "scouter"]:
+    for slot in ["glasses", "ear", "gloves", "boots", "scouter"]:
         if Ppe.equipped_in(player, slot) != "":
             _fail("new crew member should not start with %s gear" % slot)
             return

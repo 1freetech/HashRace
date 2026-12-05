@@ -9,7 +9,7 @@ Used by tools/generate_character_variants.py. Two outputs per runtime frame:
    and outlines are kept while the materials change.
 
 2. Gear layers drawn on top at runtime only when the item is equipped:
-   hard hat, hi-vis vest, safety glasses, and a backpack (straps in front,
+   safety glasses, the scouter and a backpack (straps in front,
    pack body behind or over the back depending on facing).
 
 Every layer pixel stores a material slot in R (slot * 16), a shade in G and
@@ -84,7 +84,7 @@ BODY_CLASS_NAMES = {
 
 # ---------------------------------------------------------------- gear layers
 S_NONE, S_HIDE, S_MAIN, S_TRIM, S_DARK, S_LENS, S_METAL, S_OUTLINE = range(8)
-LAYERS = ["pack_back", "vest", "pack_front", "helmet", "glasses", "scouter"]
+LAYERS = ["pack_back", "pack_front", "glasses", "scouter"]
 LENS_ALPHA = 120
 
 WAIST = 0.685
@@ -283,54 +283,6 @@ def _lit(yy, xx, cy, cx, ry, rx):
     return np.clip(0.62 - 0.35 * nx - 0.45 * ny, 0.12, 1.0)
 
 
-def helmet_layer(facing, geo):
-    H, W = geo["H"], geo["W"]
-    L = Layer(H, W)
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    cx, rx, face = geo["cx"], geo["rx"], geo["face"]
-    brim = geo["forehead"] + (H * 0.030 if facing != "up" else 0)
-    # Clear the hair/scalp above the brim line so the hat replaces it.
-    above = yy < brim
-    if facing in ("left", "right"):
-        trailing = (yy < geo["ear_y"] + rx * 0.55) & ((-face) * (xx - cx) > rx + 7)
-        above |= trailing
-    L.paint(above, S_HIDE, 0.0, 0)
-    dcx = cx - face * 2.0
-    rx_d = rx + 5.0
-    ry_d = rx * 0.92
-    dome = _ellipse(yy, xx, brim, dcx, ry_d, rx_d) & (yy <= brim)
-    L.paint(dome, S_MAIN, _lit(yy, xx, brim - ry_d * 0.55, dcx, ry_d, rx_d))
-    # Centre ridge (front/back) or a crown rib (side).
-    if facing in ("down", "up"):
-        rib = dome & (np.abs(xx - dcx) <= 3.0) & (yy < brim - 3)
-        L.paint(rib, S_TRIM, 0.75 - (yy - (brim - ry_d)) / (ry_d * 2.4))
-        rib_edge = dome & (np.abs(np.abs(xx - dcx) - 4.0) < 0.6) & (yy < brim - 3)
-        L.paint(rib_edge, S_MAIN, 0.30)
-    else:
-        rib = dome & (np.abs(yy - (brim - ry_d * 0.55)) <= 1.5)
-        L.paint(rib, S_TRIM, 0.70)
-    # Brim: wider than the dome; a forward peak in side views.
-    bh = 5.0
-    if facing in ("down", "up"):
-        bx0, bx1 = dcx - rx_d - 5, dcx + rx_d + 5
-    else:
-        back = -face
-        ends = sorted([dcx + back * (rx_d + 3), dcx + face * (rx_d + 15)])
-        bx0, bx1 = ends
-    brim_band = (yy >= brim - 1) & (yy <= brim + bh) & (xx >= bx0) & (xx <= bx1)
-    # Rounded brim ends.
-    brim_band &= ~(((xx < bx0 + 3) | (xx > bx1 - 3)) & (yy > brim + bh - 2))
-    L.paint(brim_band, S_MAIN, np.where(yy < brim + 1.5, 0.82, 0.38))
-    under = (yy > brim + bh - 1.5) & (yy <= brim + bh) & (xx >= bx0 + 1) & (xx <= bx1 - 1)
-    L.paint(under, S_MAIN, 0.22)
-    # Front sticker (company badge) on the front view only.
-    if facing == "down":
-        badge = (np.abs(xx - (dcx + rx_d * 0.42)) <= 4) & (np.abs(yy - (brim - ry_d * 0.32)) <= 3)
-        L.paint(badge & dome, S_METAL, 0.9)
-    L.outline(2)
-    return L
-
-
 def glasses_layer(facing, geo):
     H, W = geo["H"], geo["W"]
     L = Layer(H, W)
@@ -369,36 +321,6 @@ def glasses_layer(facing, geo):
         t0, t1 = sorted([ear_x, lx0 if face > 0 else lx1])
         L.paint((yy >= top) & (yy <= top + 1) & (xx >= t0) & (xx <= t1), S_DARK, 0.3)
         L.paint((yy >= top) & (yy <= bottom) & (np.abs(xx - (lx1 if face > 0 else lx0)) <= 1), S_DARK, 0.3)
-    return L
-
-
-def vest_layer(facing, geo, body):
-    H, W = geo["H"], geo["W"]
-    L = Layer(H, W)
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    tx0, tx1 = geo["tx0"], geo["tx1"]
-    tcx = (tx0 + tx1) / 2
-    solid = np.isin(body, [B_SHIRT, B_BASE]) & (yy >= geo["neck"] - 1)
-    top = H * 0.485
-    hem = H * 0.700
-    torso = solid & (yy >= top) & (yy <= hem) & (xx >= tx0 - 2) & (xx <= tx1 + 2)
-    # Over the shoulders: the upper part of each shoulder mass.
-    shoulder = solid & (yy >= geo["neck"] - 1) & (yy < H * 0.535) & (xx >= tx0 - 16) & (xx <= tx1 + 16)
-    vest = torso | shoulder
-    shade = np.clip(0.80 - 0.40 * (xx - tx0) / max(1, tx1 - tx0) - 0.15 * (yy - top) / (hem - top), 0.25, 1.0)
-    L.paint(vest, S_MAIN, shade)
-    # Two horizontal reflective bands + suspender bands (ANSI class 2 style).
-    for band in (0.585, 0.645):
-        b = vest & (yy >= H * band) & (yy <= H * band + 4)
-        L.paint(b, S_TRIM, 0.85)
-    if facing in ("down", "up"):
-        for sx in (tx0 + 9, tx1 - 12):
-            s = vest & (xx >= sx) & (xx <= sx + 3) & (yy <= H * 0.585)
-            L.paint(s, S_TRIM, 0.85)
-    if facing == "down":
-        zip_ = vest & (np.abs(xx - tcx) <= 1) & (yy >= top + 4)
-        L.paint(zip_, S_DARK, 0.4)
-    L.outline(1, keep_inside=~solid | (yy < top) | (yy > hem))
     return L
 
 
@@ -504,9 +426,7 @@ def gear_layers(facing, geo, body, cell=None):
     back, front = pack_layers(facing, geo, body)
     return {
         "pack_back": back,
-        "vest": vest_layer(facing, geo, body),
         "pack_front": front,
-        "helmet": helmet_layer(facing, geo),
         "glasses": glasses_layer(facing, geo),
         "scouter": scouter_layer(facing, geo, cell) if cell is not None else Layer(geo["H"], geo["W"]),
     }

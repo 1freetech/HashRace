@@ -137,7 +137,11 @@ const V165_RIVAL_CONTRACT_REVISION := 1
 # authored NPC sheet used by the live campaign rather than a procedural stand-in.
 const V165_WHOLE_MAP_RENDER_REVISION := 1
 const V165_FIELD_OPERATOR_SHEET: Texture2D = preload("res://art/sprites/hashrace_field_operator_16frame.png")
-const V165_FIELD_OPERATOR_COLUMNS := 4
+const V165_FIELD_OPERATOR_COLUMNS := 5
+# Every crew member is the player model, drawn at the player's own scale so
+# the cast reads as one consistent set of people (160x240 cells, feet at 232).
+const CREW_DRAW_SIZE := Vector2(160.0, 240.0) * 0.44
+const CREW_DRAW_ANCHOR := Vector2(80.0, 232.0) * 0.44
 const V165_FIELD_OPERATOR_ROWS := 4
 const V165_FIELD_OPERATOR_ROWS_BY_FACING := {"down": 0, "left": 1, "right": 2, "up": 3}
 var field_operator_motion := CampusNpcMotion.new()
@@ -210,12 +214,12 @@ func _ready() -> void:
         var walk_directions := {}
         for facing in CampusNpcMotion.DIRECTIONS:
             directions[facing] = CampusNpcArt.make_texture(role, facing)
-            # Both passing phases share the same artwork in the source sheet.
+            # The player model's own four-pose walk cycle.
             var poses: Array[Texture2D] = [
-                directions[facing],
                 CampusNpcArt.make_texture(role, facing, 1),
-                directions[facing],
+                CampusNpcArt.make_texture(role, facing, 2),
                 CampusNpcArt.make_texture(role, facing, 3),
+                CampusNpcArt.make_texture(role, facing, 4),
             ]
             walk_directions[facing] = poses
         campus_role_textures[role] = directions
@@ -1928,7 +1932,7 @@ func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
     var person := _npc_cast_index(entity)
     var facing := _npc_cast_facing(pos)
     var source := CharacterVariants.cast_region(person, facing, 0)
-    var scale_value := 0.94
+    var scale_value := 0.88  # half-res cast cells at the player's 0.44 scale
     var size_value := source.size * scale_value
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
     var anchor := Vector2(Palettes.CAST_FOOT) * scale_value
@@ -1987,14 +1991,7 @@ func _v165_draw_blocky_rep(pos: Vector2, accent: Color, scanner: String) -> void
     draw_rect(Rect2(foot + Vector2(4.0, -66.0), Vector2(3.0, 3.0)), Color("101317"), true)
     draw_rect(Rect2(foot + Vector2(-2.0, -59.0), Vector2(5.0, 2.0)), skin_shadow, true)
 
-    # v0.190 site PPE: hard hat and safety glasses instead of a scanner lens.
-    var hat := Color("f5c518") if scanner == "left" else Color("f2f4f5")
-    draw_rect(Rect2(foot + Vector2(-12.0, -81.0), Vector2(24.0, 8.0)), Color("080b0e"), true)
-    draw_rect(Rect2(foot + Vector2(-10.0, -80.0), Vector2(20.0, 6.0)), hat, true)
-    draw_rect(Rect2(foot + Vector2(-14.0, -75.0), Vector2(28.0, 3.0)), hat.darkened(0.25), true)
-    draw_rect(Rect2(foot + Vector2(-8.0, -67.0), Vector2(16.0, 3.0)), Color(0.75, 0.9, 1.0, 0.55), true)
-    draw_rect(Rect2(foot + Vector2(15.0, -42.0), Vector2(9.0, 12.0)), Color("0d171c"), true)
-    draw_rect(Rect2(foot + Vector2(17.0, -40.0), Vector2(5.0, 7.0)), safety, true)
+    # v0.190: work clothes, no scanner lens (glasses and scouters are optional gear).
 
 func _draw_neon_character_name(pos: Vector2, character_name: String) -> void:
     # The player already has a dedicated HUD identity. Show NPC names only when
@@ -2444,7 +2441,7 @@ func _v190_open_site_audit() -> void:
                 names.append(String(info["name"]))
         rows.append({"ok":ok, "text":"%s  %s\n      %s" % ["[OK]" if ok else "[  ]", String(system["name"]).to_upper(), ", ".join(names)]})
     var ppe_missing := PpeCatalog.missing_for(player, "mining")
-    rows.append({"ok":ppe_missing.is_empty(), "text":"%s  CREW PPE\n      %s" % ["[OK]" if ppe_missing.is_empty() else "[  ]", "Hard hat, hi-vis vest, safety glasses, hearing protection, safety-toe boots" if ppe_missing.is_empty() else "Missing " + PpeCatalog.describe_tags(ppe_missing)]})
+    rows.append({"ok":ppe_missing.is_empty(), "text":"%s  CREW PPE\n      %s" % ["[OK]" if ppe_missing.is_empty() else "[  ]", "Hard hat, safety glasses, hearing protection, safety-toe boots" if ppe_missing.is_empty() else "Missing " + PpeCatalog.describe_tags(ppe_missing)]})
     _show_report_panel("DATA CENTER AUDIT // %d OF %d SYSTEMS" % [ready, DatacenterAudit.SYSTEMS.size()], rows)
     dialog_title.text = "DATA CENTER AUDIT // EVERY SYSTEM ON SITE"
     dialog_text.text = "%d of %d data center systems are in place. Green rows are done; amber rows list the equipment that completes them." % [ready, DatacenterAudit.SYSTEMS.size()]
@@ -2470,7 +2467,7 @@ func _v190_add_action(label: String, callback: Callable) -> void:
     action_row.add_child(button)
 
 func debug_v190_ppe_ready() -> bool:
-    return PpeCatalog.ITEMS.size() >= 20 and DatacenterAudit.SYSTEMS.size() >= 12 \
+    return PpeCatalog.ITEMS.size() >= 18 and DatacenterAudit.SYSTEMS.size() >= 12 \
         and CharacterVariants.gear_ready() and debug_gear_locker_ready()
 
 func debug_v165_npc_identity_ready() -> bool:
@@ -2624,7 +2621,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
         var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
+        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), JunoArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         juno_frame_drawn = cell
         return
@@ -2633,7 +2630,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + imani_motion.offset)
         var cell := ImaniArt.frame(imani_motion.draw_facing, imani_motion.walking, imani_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), ImaniArt.region(cell))
+        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), ImaniArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         imani_frame_drawn = cell
         return
@@ -2642,7 +2639,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
         var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + rook_motion.offset)
         var cell := RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose())
         draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), RookArt.region(cell))
+        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), RookArt.region(cell))
         _draw_neon_character_name(anchor, String(entity["name"]))
         rook_frame_drawn = cell
         return
@@ -2657,9 +2654,8 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
             texture = campus_walk_textures[role][facing][motion.walk_pose()]
         # Keep the existing sorted entity pass and the original hit target.
         var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0) + motion.offset)
-        var size := Vector2(60.0, 90.0)
-        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
-        draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)
+        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 18.0, 6.0)
+        draw_texture_rect(texture, Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE), false)
         _draw_neon_character_name(position_on_map, String(entity["name"]))
         campus_roles_drawn[role] = facing
         return
@@ -2684,8 +2680,8 @@ func _is_utility_field_operator(entity: Dictionary) -> bool:
 
 func _field_operator_frame(motion: CampusNpcMotion) -> Vector2i:
     var row: int = V165_FIELD_OPERATOR_ROWS_BY_FACING.get(motion.draw_facing, 0)
-    # In this sheet columns 1–3 are walking poses; column 0 is a true idle.
-    var column: int = [2, 1, 2, 3][motion.walk_pose()] if motion.walking else 0
+    # Player-model crew sheet: column 0 is idle, 1-4 the four-pose walk cycle.
+    var column: int = 1 + motion.walk_pose() if motion.walking else 0
     return Vector2i(column, row)
 
 func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
@@ -2696,13 +2692,13 @@ func _v165_draw_field_operator(pos: Vector2, motion: CampusNpcMotion) -> void:
     var frame := _field_operator_frame(motion)
     var source := Rect2(Vector2(frame) * frame_size, frame_size)
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0) + motion.offset)
-    var destination := Rect2(foot - Vector2(40.0, 80.0), Vector2(80.0, 80.0))
-    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 18.0, 5.0)
+    var destination := Rect2(foot - CREW_DRAW_ANCHOR, CREW_DRAW_SIZE)
+    draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
     draw_texture_rect_region(V165_FIELD_OPERATOR_SHEET, destination, source, Color.WHITE, false, true)
     field_operator_frame_drawn = frame
 
 func debug_v165_field_operator_ready() -> bool:
-    return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 256         and V165_FIELD_OPERATOR_SHEET.get_height() == 256         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))
+    return V165_WHOLE_MAP_RENDER_REVISION == 1         and V165_FIELD_OPERATOR_SHEET != null         and V165_FIELD_OPERATOR_SHEET.get_width() == 800         and V165_FIELD_OPERATOR_SHEET.get_height() == 960         and bool(get_meta("hashrace_v165_whole_map_camera_aware", false))         and bool(get_meta("hashrace_v165_field_operator_sheet", false))
 
 # Existing generators can briefly use their idle nameplate headroom. The tank
 # stores prepaid fuel, expressed as its deliverable electricity equivalent,

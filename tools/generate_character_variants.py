@@ -24,8 +24,8 @@ the original frame boxes, and writes:
       the runtime builder.
 
   art/characters/player_gear_layers.png
-      Six 1536x1024 PPE layers stacked vertically (see tools/character_ppe.py):
-      pack_back, vest, pack_front, helmet, glasses, scouter. The game draws each
+      Four 1536x1024 PPE layers stacked vertically (see tools/character_ppe.py):
+      pack_back, pack_front, glasses, scouter. The game draws each
       one only while that item is equipped.
 
 Since v0.190 the body mask is a workwear segmentation (R = class * 16):
@@ -98,9 +98,10 @@ ARMOR_COLORS = [
     ("Teal", "3f8f8a"), ("Burgundy", "8a3446"), ("Denim", "5d7fa8"), ("Sand", "e0d3b4"),
 ]
 
-# Site hard-hat colour code used across the cast (and sold in the gear shop).
-HELMETS = {"white": "f2f4f5", "yellow": "f5c518", "orange": "ff7f1f", "blue": "2f6fd6", "green": "2fa34a", "brown": "7a4a26", "red": "d63333"}
-VESTS = {"lime": "c6f03a", "orange": "ff7a1a"}
+# Glasses, earmuffs and the scouter are optional gear: only some of the crew
+# wear them, so faces and hair stay the star of every model.
+GLASSES_WEARERS = {"Theo Lindqvist", "Elena Petrova", "Electrician", "Fab Technician", "Imani Vale"}
+EARMUFF_WEARERS = {"Diego Alvarez", "Mining Technician", "Utility Field Operator"}
 SHIRTS = {"navy": "2e5b8a", "khaki": "b59a62", "charcoal": "4a4f57", "denim": "4f78a8", "brick": "9c3b2e", "forest": "3d6b45", "hivis": "e8f040", "sand": "d4c49a"}
 PANTS = {"charcoal": "3b4048", "khaki": "8f7a4f", "denim": "34507a", "black": "26282c", "brown": "5e4630"}
 PACKS = {"olive": "3f5d44", "black": "2b2f36", "navy": "2c3e63", "orange": "e06a1f", "tan": "a88a5a"}
@@ -108,22 +109,48 @@ GLOVES = {"leather": "c49a5e", "cut": "8d969e", "rubber": "e86a1a"}
 BOOTS = {"none": ("a6a39c", "a6a39c"), "composite": ("6b4428", "2a2b30"), "steel": ("5a3a22", "b9c2cc")}
 EAR = {"muffs": "f2a92b"}
 
-# Supporting cast in the player's build, every one in full site PPE.
-# (name, skin, hair style, hair colour, shirt, pants, helmet, vest, pack, gloves, boots, scouter)
+# Supporting cast in the player's build: work clothes, backpack, optional gear.
+# (name, skin, hair style, hair colour, shirt, pants, pack, gloves, boots, scouter)
 NPC_CAST = [
-    ("Maya Okafor", 0, 2, 0, "navy", "charcoal", "white", "lime", "black", "leather", "steel", False),
-    ("Theo Lindqvist", 5, 1, 3, "denim", "khaki", "blue", "orange", "navy", "cut", "composite", True),
-    ("Priya Raman", 2, 3, 0, "forest", "charcoal", "green", "lime", "olive", "leather", "composite", False),
-    ("Diego Alvarez", 3, 4, 1, "brick", "denim", "yellow", "orange", "black", "leather", "steel", False),
-    ("Hana Sato", 4, 2, 0, "charcoal", "black", "white", "lime", "tan", "cut", "composite", True),
-    ("Kwame Mensah", 1, 1, 0, "khaki", "brown", "brown", "orange", "olive", "leather", "steel", False),
-    ("Elena Petrova", 5, 3, 4, "navy", "denim", "blue", "lime", "navy", "rubber", "composite", False),
-    ("Jamal Brooks", 0, 0, 1, "hivis", "charcoal", "orange", "orange", "black", "leather", "steel", False),
-    ("Sofia Reyes", 3, 2, 2, "sand", "khaki", "yellow", "lime", "orange", "cut", "composite", False),
-    ("Arjun Mehta", 2, 1, 0, "denim", "charcoal", "white", "orange", "black", "leather", "steel", True),
-    ("Nia Walker", 1, 3, 6, "charcoal", "denim", "red", "lime", "tan", "rubber", "composite", False),
-    ("Lukas Weber", 4, 4, 5, "forest", "black", "green", "orange", "olive", "leather", "steel", False),
+    ("Maya Okafor", 0, 2, 0, "navy", "charcoal", "black", "leather", "steel", False),
+    ("Theo Lindqvist", 5, 1, 3, "denim", "khaki", "navy", "cut", "composite", True),
+    ("Priya Raman", 2, 3, 0, "forest", "charcoal", "olive", "leather", "composite", False),
+    ("Diego Alvarez", 3, 4, 1, "brick", "denim", "black", "leather", "steel", False),
+    ("Hana Sato", 4, 2, 0, "charcoal", "black", "tan", "cut", "composite", True),
+    ("Kwame Mensah", 1, 1, 0, "khaki", "brown", "olive", "leather", "steel", False),
+    ("Elena Petrova", 5, 3, 4, "navy", "denim", "navy", "rubber", "composite", False),
+    ("Jamal Brooks", 0, 0, 1, "denim", "charcoal", "black", "leather", "steel", False),
+    ("Sofia Reyes", 3, 2, 2, "sand", "khaki", "orange", "cut", "composite", False),
+    ("Arjun Mehta", 2, 1, 0, "denim", "charcoal", "black", "leather", "steel", True),
+    ("Nia Walker", 1, 3, 6, "charcoal", "denim", "tan", "rubber", "composite", False),
+    ("Lukas Weber", 4, 4, 5, "forest", "black", "olive", "leather", "steel", False),
 ]
+
+# Named crew and campus role NPCs, rendered at full resolution from the player
+# model (160x240 cells, feet at 232) with the player's five poses per facing:
+# idle + the four-pose walk (contact, passing, contact, passing).
+# (name, file stem, skin, hair style, hair colour, shirt, pants, pack, gloves, boots, scouter)
+NAMED_CREW = [
+    ("Utility Field Operator", "hashrace_field_operator_16frame", 1, 0, 0, "brick", "charcoal", "black", "rubber", "composite", False),
+    ("Juno Kade", "juno_kade_12frame", 4, 1, 1, "navy", "denim", "navy", "cut", "composite", True),
+    ("Imani Vale", "imani_vale_12frame", 0, 3, 0, "charcoal", "denim", "tan", "leather", "steel", False),
+    ("Rook Calder", "rook_calder_12frame", 1, 4, 0, "khaki", "brown", "olive", "leather", "steel", False),
+]
+# Campus role NPCs in CampusNpcArt order: mining tech, electrician, network
+# tech, site supervisor, security, fab tech, food services, event crew.
+ROLE_CREW = [
+    ("Mining Technician", 2, 0, 1, "navy", "charcoal", "olive", "cut", "steel", False),
+    ("Electrician", 3, 1, 0, "denim", "khaki", "black", "rubber", "composite", False),
+    ("Network Technician", 5, 2, 2, "charcoal", "black", "navy", "cut", "composite", True),
+    ("Site Supervisor", 0, 0, 0, "sand", "khaki", "tan", "leather", "steel", False),
+    ("Security Officer", 1, 1, 0, "navy", "black", "black", "leather", "steel", False),
+    ("Fab Technician", 4, 3, 5, "forest", "charcoal", "olive", "cut", "composite", False),
+    ("Food Services Lead", 3, 2, 6, "brick", "denim", "orange", "leather", "steel", False),
+    ("Event Crew", 5, 4, 3, "brick", "charcoal", "black", "leather", "steel", False),
+]
+CREW_CELL = (160, 240)
+ROLE_ATLAS_OUT = GODOT / "art/characters/campus_role_atlas.png"
+SPRITES = GODOT / "art/sprites"
 
 CAST_CELL = (80, 120)
 CAST_FOOT = (40, 116)
@@ -394,23 +421,20 @@ BODY_WINDOWS = {"shirt": (0.42, 1.10), "pants": (0.45, 1.15), "knee": (0.60, 1.4
 KNEE_HEX = "2a2d33"
 SOLE_HEX = "1c1a18"
 SLOT_WINDOWS = {
-    "helmet": {PPE.S_MAIN: (0.40, 1.12), PPE.S_TRIM: (0.90, 1.25), PPE.S_METAL: (0.60, 1.10)},
-    "vest": {PPE.S_MAIN: (0.55, 1.10), PPE.S_TRIM: (0.70, 1.20), PPE.S_DARK: (0.60, 1.40)},
     "pack": {PPE.S_MAIN: (0.45, 1.15), PPE.S_TRIM: (0.70, 1.10), PPE.S_DARK: (0.70, 1.60), PPE.S_METAL: (0.60, 1.10)},
     "glasses": {PPE.S_LENS: (0.70, 1.20), PPE.S_DARK: (0.70, 1.60)},
     "scouter": {PPE.S_MAIN: (0.45, 1.15)},
 }
-FIXED_SLOT_HEX = {("helmet", PPE.S_METAL): "dfe6ee", ("vest", PPE.S_TRIM): "c9d3da", ("vest", PPE.S_DARK): "2a2a2a",
-                  ("pack", PPE.S_TRIM): "ffb02e", ("pack", PPE.S_DARK): "1d2024", ("pack", PPE.S_METAL): "c9cdd2",
+FIXED_SLOT_HEX = {("pack", PPE.S_TRIM): "ffb02e", ("pack", PPE.S_DARK): "1d2024", ("pack", PPE.S_METAL): "c9cdd2",
                   ("glasses", PPE.S_LENS): "bfe8ff", ("glasses", PPE.S_DARK): "1c1f24"}
-LAYER_ITEM = {"pack_back": "pack", "vest": "vest", "pack_front": "pack", "helmet": "helmet", "glasses": "glasses", "scouter": "scouter"}
+LAYER_ITEM = {"pack_back": "pack", "pack_front": "pack", "glasses": "glasses", "scouter": "scouter"}
 
 
 def colourize(sheet_px: np.ndarray, mask: np.ndarray, look: dict, gear_layers=None) -> np.ndarray:
     """Python mirror of HashRaceCharacterVariants.build_texture (runtime).
 
-    look: skin, hair (ints); shirt, pants (hex); and gear entries: helmet,
-    vest, pack, gloves, ear (hex or None), boot/toe (hex), glasses, scouter
+    look: skin, hair (ints); shirt, pants (hex); and gear entries:
+    pack, gloves, ear (hex or None), boot/toe (hex), glasses, scouter
     (bool), lens (hex)."""
     out = sheet_px.astype(np.float32).copy()
     cls = mask[..., 0] // 16
@@ -478,11 +502,11 @@ def colourize(sheet_px: np.ndarray, mask: np.ndarray, look: dict, gear_layers=No
 
 
 def cast_look(person) -> dict:
-    _, skin, _style, hair, shirt, pants, helmet, vest, pack, gloves, boots, scouter = person
+    name, skin, _style, hair, shirt, pants, pack, gloves, boots, scouter = person
     boot, toe = BOOTS[boots]
     return {"skin": skin, "hair": hair, "shirt": SHIRTS[shirt], "pants": PANTS[pants],
-            "helmet": HELMETS[helmet], "vest": VESTS[vest], "pack": PACKS[pack], "gloves": GLOVES[gloves],
-            "boot": boot, "toe": toe, "glasses": True, "ear": EAR["muffs"], "scouter": scouter, "lens": "52e7ff"}
+            "pack": PACKS[pack], "gloves": GLOVES[gloves],
+            "boot": boot, "toe": toe, "glasses": name in GLASSES_WEARERS, "ear": EAR["muffs"] if name in EARMUFF_WEARERS else None, "scouter": scouter, "lens": "52e7ff"}
 
 
 def frame_offset(w: int, h: int):
@@ -512,6 +536,33 @@ def cast_block(sheet: np.ndarray, masks, person, gear=None) -> np.ndarray:
     return block
 
 
+def crew_sheet(sheet: np.ndarray, masks, gear, person) -> np.ndarray:
+    """Full-resolution 5x4 sheet (idle + 4 walk poses x down/left/right/up)."""
+    coloured = colourize(sheet, masks[person[2]], cast_look(person), gear)
+    cw, ch = CREW_CELL
+    out = np.zeros((ch * 4, cw * 5, 4), np.uint8)
+    for row, facing in enumerate(FACINGS):
+        for col, idx in enumerate(EFFECTIVE):
+            x, y, w, h = FRAME_REGIONS[facing][idx]
+            ox, oy = frame_offset(w, h)
+            out[row * ch + oy:row * ch + oy + h, col * cw + ox:col * cw + ox + w] = coloured[y:y + h, x:x + w]
+    return out
+
+
+def crew_outputs(sheet: np.ndarray, masks, gear):
+    named = {}
+    for entry in NAMED_CREW:
+        name, stem, *look = entry
+        named[stem] = crew_sheet(sheet, masks, gear, (name, *look))
+    roles = [crew_sheet(sheet, masks, gear, r) for r in ROLE_CREW]
+    bh, bw = roles[0].shape[:2]
+    atlas = np.zeros((bh * 2, bw * 4, 4), np.uint8)
+    for i, block in enumerate(roles):
+        r, c = divmod(i, 4)
+        atlas[r * bh:(r + 1) * bh, c * bw:(c + 1) * bw] = block
+    return named, atlas
+
+
 def write_palettes() -> None:
     def ramp_list(ramps):
         rows = []
@@ -520,9 +571,9 @@ def write_palettes() -> None:
         return "\n".join(rows)
     cast_rows = []
     for person in NPC_CAST:
-        name, skin, style, hair, shirt, pants, helmet, vest, pack, gloves, boots, scouter = person
-        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "shirt":"%s", "pants":"%s", "helmet":"%s", "vest":"%s", "pack":"%s", "gloves":"%s", "boots":"%s", "scouter":%s},'
-                         % (name, skin, style, hair, shirt, pants, helmet, vest, pack, gloves, boots, "true" if scouter else "false"))
+        name, skin, style, hair, shirt, pants, pack, gloves, boots, scouter = person
+        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "shirt":"%s", "pants":"%s", "pack":"%s", "gloves":"%s", "boots":"%s", "scouter":%s},'
+                         % (name, skin, style, hair, shirt, pants, pack, gloves, boots, "true" if scouter else "false"))
     def hex_map(name, d):
         return "const %s: Dictionary = {%s}" % (name, ", ".join('"%s":Color("%s")' % (k, v) for k, v in d.items()))
     boots_map = "const BOOT_COLORS: Dictionary = {%s}" % ", ".join('"%s":[Color("%s"), Color("%s")]' % (k, a, b) for k, (a, b) in BOOTS.items())
@@ -567,8 +618,6 @@ const SLOT_OUTLINE := {PPE.S_OUTLINE}
 const SLOT_WINDOWS: Dictionary = {{{", ".join('"%s":{%s}' % (item, ", ".join("%d:Vector2(%.2f, %.2f)" % (sl, a, b) for sl, (a, b) in d.items())) for item, d in SLOT_WINDOWS.items())}}}
 const FIXED_SLOT_COLORS: Dictionary = {{{", ".join('"%s:%d":Color("%s")' % (item, sl, hx) for (item, sl), hx in FIXED_SLOT_HEX.items())}}}
 
-{hex_map("HELMET_COLORS", HELMETS)}
-{hex_map("VEST_COLORS", VESTS)}
 {hex_map("SHIRT_COLORS", SHIRTS)}
 {hex_map("PANTS_COLORS", PANTS)}
 {hex_map("PACK_COLORS", PACKS)}
@@ -591,7 +640,7 @@ const ARMOR_COLORS: Array = [
 ]
 
 # Supporting cast baked into art/characters/npc_cast_atlas.png in this order,
-# every member in full site PPE (hard-hat colour = site role).
+# each in work clothes with a backpack; glasses, earmuffs and scouters are optional.
 const NPC_CAST: Array = [
 {chr(10).join(cast_rows)}
 ]
@@ -618,6 +667,10 @@ def main() -> None:
         r, c = divmod(i, cols)
         atlas[r * bh:(r + 1) * bh, c * bw:(c + 1) * bw] = b
     Image.fromarray(atlas, "RGBA").save(CAST_OUT, optimize=True)
+    named, roles = crew_outputs(sheet, masks, gear)
+    for stem, img in named.items():
+        Image.fromarray(img, "RGBA").save(SPRITES / f"{stem}.png", optimize=True)
+    Image.fromarray(roles, "RGBA").save(ROLE_ATLAS_OUT, optimize=True)
     write_palettes()
     if "--preview" in sys.argv:
         out = sys.argv[sys.argv.index("--preview") + 1]

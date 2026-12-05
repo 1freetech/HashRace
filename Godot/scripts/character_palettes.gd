@@ -25,7 +25,7 @@ const KNEE_COLOR := Color("2a2d33")
 const SOLE_COLOR := Color("1c1a18")
 
 # PPE gear layers in art/characters/player_gear_layers.png, in this order.
-const GEAR_LAYERS: Array = ["pack_back", "vest", "pack_front", "helmet", "glasses", "scouter"]
+const GEAR_LAYERS: Array = ["pack_back", "pack_front", "glasses", "scouter"]
 const SLOT_HIDE := 1
 const SLOT_MAIN := 2
 const SLOT_TRIM := 3
@@ -34,11 +34,9 @@ const SLOT_LENS := 5
 const SLOT_METAL := 6
 const SLOT_OUTLINE := 7
 const BODY_WINDOWS: Dictionary = {"shirt":Vector2(0.42, 1.10), "pants":Vector2(0.45, 1.15), "knee":Vector2(0.60, 1.40), "boot":Vector2(0.40, 1.10), "toe":Vector2(0.45, 1.15), "sole":Vector2(0.80, 1.30), "gloves":Vector2(0.45, 1.15), "ear":Vector2(0.50, 1.10), "lens":Vector2(0.45, 1.15)}
-const SLOT_WINDOWS: Dictionary = {"helmet":{2:Vector2(0.40, 1.12), 3:Vector2(0.90, 1.25), 6:Vector2(0.60, 1.10)}, "vest":{2:Vector2(0.55, 1.10), 3:Vector2(0.70, 1.20), 4:Vector2(0.60, 1.40)}, "pack":{2:Vector2(0.45, 1.15), 3:Vector2(0.70, 1.10), 4:Vector2(0.70, 1.60), 6:Vector2(0.60, 1.10)}, "glasses":{5:Vector2(0.70, 1.20), 4:Vector2(0.70, 1.60)}, "scouter":{2:Vector2(0.45, 1.15)}}
-const FIXED_SLOT_COLORS: Dictionary = {"helmet:6":Color("dfe6ee"), "vest:3":Color("c9d3da"), "vest:4":Color("2a2a2a"), "pack:3":Color("ffb02e"), "pack:4":Color("1d2024"), "pack:6":Color("c9cdd2"), "glasses:5":Color("bfe8ff"), "glasses:4":Color("1c1f24")}
+const SLOT_WINDOWS: Dictionary = {"pack":{2:Vector2(0.45, 1.15), 3:Vector2(0.70, 1.10), 4:Vector2(0.70, 1.60), 6:Vector2(0.60, 1.10)}, "glasses":{5:Vector2(0.70, 1.20), 4:Vector2(0.70, 1.60)}, "scouter":{2:Vector2(0.45, 1.15)}}
+const FIXED_SLOT_COLORS: Dictionary = {"pack:3":Color("ffb02e"), "pack:4":Color("1d2024"), "pack:6":Color("c9cdd2"), "glasses:5":Color("bfe8ff"), "glasses:4":Color("1c1f24")}
 
-const HELMET_COLORS: Dictionary = {"white":Color("f2f4f5"), "yellow":Color("f5c518"), "orange":Color("ff7f1f"), "blue":Color("2f6fd6"), "green":Color("2fa34a"), "brown":Color("7a4a26"), "red":Color("d63333")}
-const VEST_COLORS: Dictionary = {"lime":Color("c6f03a"), "orange":Color("ff7a1a")}
 const SHIRT_COLORS: Dictionary = {"navy":Color("2e5b8a"), "khaki":Color("b59a62"), "charcoal":Color("4a4f57"), "denim":Color("4f78a8"), "brick":Color("9c3b2e"), "forest":Color("3d6b45"), "hivis":Color("e8f040"), "sand":Color("d4c49a")}
 const PANTS_COLORS: Dictionary = {"charcoal":Color("3b4048"), "khaki":Color("8f7a4f"), "denim":Color("34507a"), "black":Color("26282c"), "brown":Color("5e4630")}
 const PACK_COLORS: Dictionary = {"olive":Color("3f5d44"), "black":Color("2b2f36"), "navy":Color("2c3e63"), "orange":Color("e06a1f"), "tan":Color("a88a5a")}
@@ -79,20 +77,20 @@ const ARMOR_COLORS: Array = [
 ]
 
 # Supporting cast baked into art/characters/npc_cast_atlas.png in this order,
-# every member in full site PPE (hard-hat colour = site role).
+# each in work clothes with a backpack; glasses, earmuffs and scouters are optional.
 const NPC_CAST: Array = [
-    {"name":"Maya Okafor", "skin":0, "hair_style":2, "hair_color":0, "shirt":"navy", "pants":"charcoal", "helmet":"white", "vest":"lime", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
-    {"name":"Theo Lindqvist", "skin":5, "hair_style":1, "hair_color":3, "shirt":"denim", "pants":"khaki", "helmet":"blue", "vest":"orange", "pack":"navy", "gloves":"cut", "boots":"composite", "scouter":true},
-    {"name":"Priya Raman", "skin":2, "hair_style":3, "hair_color":0, "shirt":"forest", "pants":"charcoal", "helmet":"green", "vest":"lime", "pack":"olive", "gloves":"leather", "boots":"composite", "scouter":false},
-    {"name":"Diego Alvarez", "skin":3, "hair_style":4, "hair_color":1, "shirt":"brick", "pants":"denim", "helmet":"yellow", "vest":"orange", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
-    {"name":"Hana Sato", "skin":4, "hair_style":2, "hair_color":0, "shirt":"charcoal", "pants":"black", "helmet":"white", "vest":"lime", "pack":"tan", "gloves":"cut", "boots":"composite", "scouter":true},
-    {"name":"Kwame Mensah", "skin":1, "hair_style":1, "hair_color":0, "shirt":"khaki", "pants":"brown", "helmet":"brown", "vest":"orange", "pack":"olive", "gloves":"leather", "boots":"steel", "scouter":false},
-    {"name":"Elena Petrova", "skin":5, "hair_style":3, "hair_color":4, "shirt":"navy", "pants":"denim", "helmet":"blue", "vest":"lime", "pack":"navy", "gloves":"rubber", "boots":"composite", "scouter":false},
-    {"name":"Jamal Brooks", "skin":0, "hair_style":0, "hair_color":1, "shirt":"hivis", "pants":"charcoal", "helmet":"orange", "vest":"orange", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
-    {"name":"Sofia Reyes", "skin":3, "hair_style":2, "hair_color":2, "shirt":"sand", "pants":"khaki", "helmet":"yellow", "vest":"lime", "pack":"orange", "gloves":"cut", "boots":"composite", "scouter":false},
-    {"name":"Arjun Mehta", "skin":2, "hair_style":1, "hair_color":0, "shirt":"denim", "pants":"charcoal", "helmet":"white", "vest":"orange", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":true},
-    {"name":"Nia Walker", "skin":1, "hair_style":3, "hair_color":6, "shirt":"charcoal", "pants":"denim", "helmet":"red", "vest":"lime", "pack":"tan", "gloves":"rubber", "boots":"composite", "scouter":false},
-    {"name":"Lukas Weber", "skin":4, "hair_style":4, "hair_color":5, "shirt":"forest", "pants":"black", "helmet":"green", "vest":"orange", "pack":"olive", "gloves":"leather", "boots":"steel", "scouter":false},
+    {"name":"Maya Okafor", "skin":0, "hair_style":2, "hair_color":0, "shirt":"navy", "pants":"charcoal", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
+    {"name":"Theo Lindqvist", "skin":5, "hair_style":1, "hair_color":3, "shirt":"denim", "pants":"khaki", "pack":"navy", "gloves":"cut", "boots":"composite", "scouter":true},
+    {"name":"Priya Raman", "skin":2, "hair_style":3, "hair_color":0, "shirt":"forest", "pants":"charcoal", "pack":"olive", "gloves":"leather", "boots":"composite", "scouter":false},
+    {"name":"Diego Alvarez", "skin":3, "hair_style":4, "hair_color":1, "shirt":"brick", "pants":"denim", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
+    {"name":"Hana Sato", "skin":4, "hair_style":2, "hair_color":0, "shirt":"charcoal", "pants":"black", "pack":"tan", "gloves":"cut", "boots":"composite", "scouter":true},
+    {"name":"Kwame Mensah", "skin":1, "hair_style":1, "hair_color":0, "shirt":"khaki", "pants":"brown", "pack":"olive", "gloves":"leather", "boots":"steel", "scouter":false},
+    {"name":"Elena Petrova", "skin":5, "hair_style":3, "hair_color":4, "shirt":"navy", "pants":"denim", "pack":"navy", "gloves":"rubber", "boots":"composite", "scouter":false},
+    {"name":"Jamal Brooks", "skin":0, "hair_style":0, "hair_color":1, "shirt":"denim", "pants":"charcoal", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":false},
+    {"name":"Sofia Reyes", "skin":3, "hair_style":2, "hair_color":2, "shirt":"sand", "pants":"khaki", "pack":"orange", "gloves":"cut", "boots":"composite", "scouter":false},
+    {"name":"Arjun Mehta", "skin":2, "hair_style":1, "hair_color":0, "shirt":"denim", "pants":"charcoal", "pack":"black", "gloves":"leather", "boots":"steel", "scouter":true},
+    {"name":"Nia Walker", "skin":1, "hair_style":3, "hair_color":6, "shirt":"charcoal", "pants":"denim", "pack":"tan", "gloves":"rubber", "boots":"composite", "scouter":false},
+    {"name":"Lukas Weber", "skin":4, "hair_style":4, "hair_color":5, "shirt":"forest", "pants":"black", "pack":"olive", "gloves":"leather", "boots":"steel", "scouter":false},
 ]
 const CAST_CELL := Vector2i(80, 120)
 const CAST_FOOT := Vector2i(40, 116)

@@ -238,8 +238,8 @@ func _install_gear_locker() -> void:
     gear_summary.add_theme_color_override("font_color", Color("e4efe1"))
     gear_panel.add_child(gear_summary)
 
-    var colors := [["helmet_color", 18.0, 112.0], ["vest_color", 196.0, 112.0], ["pack_color", 374.0, 112.0],
-        ["scouter_color", 18.0, 150.0], ["scouter_eye", 196.0, 150.0]]
+    var colors := [["pack_color", 18.0, 112.0], ["scouter_color", 196.0, 112.0], ["scouter_eye", 374.0, 112.0],
+        ["buy_lens", 18.0, 150.0]]
     gear_color_buttons.clear()
     for entry in colors:
         var button := Button.new()
@@ -318,12 +318,8 @@ func _gear_up_for_site() -> void:
 func _cycle_gear_color(key: String) -> void:
     var g := PpeCatalog.gear(player)
     match key:
-        "helmet_color", "vest_color", "pack_color":
-            var source: Dictionary = CharacterCustomization.Palettes.HELMET_COLORS
-            if key == "vest_color":
-                source = CharacterCustomization.Palettes.VEST_COLORS
-            elif key == "pack_color":
-                source = CharacterCustomization.Palettes.PACK_COLORS
+        "pack_color":
+            var source: Dictionary = CharacterCustomization.Palettes.PACK_COLORS
             var keys: Array = source.keys()
             var at := keys.find(String(g.get(key, keys[0])))
             g[key] = keys[(at + 1) % keys.size()]
@@ -333,7 +329,17 @@ func _cycle_gear_color(key: String) -> void:
                 gear_feedback.text = "Buy the HashScan Scouter first."
                 return
             _cycle_scouter_color()
-            gear_feedback.text = "Scouter lens: %s." % String(CharacterCustomization.scouter_color(int(player.get("scouter_color_idx", 0)))["name"])
+            gear_feedback.text = "Scouter lens: %s (owned lenses only)." % String(CharacterCustomization.scouter_color(int(player.get("scouter_color_idx", 0)))["name"])
+        "buy_lens":
+            var next := _next_unowned_lens()
+            if next < 0:
+                gear_feedback.text = "You own every scouter lens colour." if PpeCatalog.owns(player, "scouter") else "Buy the HashScan Scouter first."
+                return
+            var lens_name := String(CharacterCustomization.scouter_color(next)["name"])
+            gear_feedback.text = PpeCatalog.buy_lens(player, next, lens_name)
+            if PpeCatalog.owns_lens(player, next):
+                player["scouter_color_idx"] = next
+                get_tree().set_meta("hashrace_character_scouter_color", next)
         "scouter_eye":
             if not PpeCatalog.owns(player, "scouter"):
                 gear_feedback.text = "Buy the HashScan Scouter first."
@@ -356,8 +362,6 @@ func _refresh_gear_locker() -> void:
     gear_summary.text = "Cash $%s  •  %s PPE: %s\nWorn gear shows on your character; carried kit counts while your backpack is on." % [
         PpeCatalog._money(float(player["cash"])), String(profile["label"]).to_upper(), status]
     var g := PpeCatalog.gear(player)
-    (gear_color_buttons["helmet_color"] as Button).text = "HARD HAT: %s" % String(g.get("helmet_color", "yellow")).capitalize()
-    (gear_color_buttons["vest_color"] as Button).text = "VEST: %s" % String(g.get("vest_color", "lime")).capitalize()
     (gear_color_buttons["pack_color"] as Button).text = "PACK: %s" % String(g.get("pack_color", "olive")).capitalize()
     var has_scouter := PpeCatalog.owns(player, "scouter")
     var lens_name := String(CharacterCustomization.scouter_color(int(player.get("scouter_color_idx", 0)))["name"])
@@ -365,6 +369,9 @@ func _refresh_gear_locker() -> void:
     (gear_color_buttons["scouter_color"] as Button).text = "LENS: %s" % (lens_name if has_scouter else "-")
     (gear_color_buttons["scouter_eye"] as Button).text = "EYE: %s" % (eye_name if has_scouter else "-")
     (gear_color_buttons["scouter_color"] as Button).disabled = not has_scouter
+    var next_lens := _next_unowned_lens()
+    (gear_color_buttons["buy_lens"] as Button).text = ("BUY %s LENS $%s" % [String(CharacterCustomization.scouter_color(next_lens)["name"]).to_upper(), PpeCatalog._money(PpeCatalog.LENS_COST)]) if next_lens >= 0 else "ALL LENSES OWNED"
+    (gear_color_buttons["buy_lens"] as Button).disabled = not has_scouter or next_lens < 0
     (gear_color_buttons["scouter_eye"] as Button).disabled = not has_scouter
     for child in gear_rows.get_children():
         gear_rows.remove_child(child)
@@ -401,7 +408,7 @@ func _refresh_gear_locker() -> void:
         gear_rows.add_child(row)
 
 func debug_gear_locker_ready() -> bool:
-    return is_instance_valid(gear_panel) and gear_rows != null and PpeCatalog.ITEMS.size() >= 20
+    return is_instance_valid(gear_panel) and gear_rows != null and PpeCatalog.ITEMS.size() >= 18
 
 func _cycle_skin_tone() -> void:
     var next_idx: int = (int(player.get("skin_tone_idx", CharacterCustomization.DEFAULT_SKIN_TONE)) + 1) % CharacterCustomization.SKIN_TONES.size()
@@ -435,8 +442,21 @@ func _cycle_hair_color() -> void:
     _refresh_wardrobe()
     queue_redraw()
 
+func _next_unowned_lens() -> int:
+    if not PpeCatalog.owns(player, "scouter"):
+        return -1
+    for i in range(CharacterCustomization.SCOUTER_COLORS.size()):
+        if not PpeCatalog.owns_lens(player, i):
+            return i
+    return -1
+
 func _cycle_scouter_color() -> void:
-    var next_idx: int = (int(player.get("scouter_color_idx", CharacterCustomization.DEFAULT_SCOUTER_COLOR)) + 1) % CharacterCustomization.SCOUTER_COLORS.size()
+    # Only lens colours you have bought (the first comes with the scouter).
+    var owned_lenses: Array = PpeCatalog.owned_lenses(player).duplicate()
+    owned_lenses.sort()
+    var current := int(player.get("scouter_color_idx", CharacterCustomization.DEFAULT_SCOUTER_COLOR))
+    var at := owned_lenses.find(current)
+    var next_idx: int = int(owned_lenses[(at + 1) % owned_lenses.size()]) if not owned_lenses.is_empty() else current
     player["scouter_color_idx"] = next_idx
     get_tree().set_meta("hashrace_character_scouter_color", next_idx)
     wardrobe_feedback.text = "Scouter lens changed." if PpeCatalog.owns(player, "scouter") else "Lens saved for when you buy the HashScan Scouter (Gear Locker)."
