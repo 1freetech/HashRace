@@ -538,6 +538,46 @@ func _draw_campus_battery_storage(pos: Vector2, capacity_mw: float) -> void:
     draw_texture_rect(tex, dest, false)
     set_meta("hashrace_campus_battery_sprite", true)
 
+# Gas Turbine, Hydro Turbine and Nuclear SMR: dedicated plant sprites from
+# tools/generate_power_plant_sprites.py replace their blurry 64 px atlas cells.
+const CAMPUS_PLANT_SPRITES := {
+    "gas_turbine": "res://art/energy/gas_turbine.png",
+    "hydro_turbine": "res://art/energy/hydro_turbine.png",
+    "nuclear_smr": "res://art/energy/nuclear_smr.png",
+}
+var _campus_plant_tex := {}
+
+func _campus_plant_texture(asset_id: String) -> Texture2D:
+    if not CAMPUS_PLANT_SPRITES.has(asset_id):
+        return null
+    if not _campus_plant_tex.has(asset_id):
+        var path: String = CAMPUS_PLANT_SPRITES[asset_id]
+        _campus_plant_tex[asset_id] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+    return _campus_plant_tex[asset_id]
+
+func _draw_campus_plant(asset_id: String, pos: Vector2, width: float, ground_y: float) -> Rect2:
+    var tex := _campus_plant_texture(asset_id)
+    var size_value := Vector2(width, width * tex.get_height() / float(tex.get_width()))
+    var dest := Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, ground_y - size_value.y)), size_value)
+    draw_ellipse_shadow(Vector2(pos.x + 8.0, ground_y - 4.0), size_value.x * 0.50, 10.0)
+    draw_texture_rect(tex, dest, false)
+    var drawn: Dictionary = get_meta("hashrace_campus_plant_sprites", {})
+    drawn[asset_id] = true
+    set_meta("hashrace_campus_plant_sprites", drawn)
+    return dest
+
+func _v117_draw_energy_module(asset_id: String, pos: Vector2, capacity_mw: float, bus_pos: Vector2, compact: bool = false) -> void:
+    if _campus_plant_texture(asset_id) == null:
+        super._v117_draw_energy_module(asset_id, pos, capacity_mw, bus_pos, compact)
+        return
+    var profile := InfrastructureVisualCatalog.capacity_profile(capacity_mw)
+    var footprint := Vector2i(profile.get("footprint", Vector2i(2, 2)))
+    var side := clampf(66.0 + float(footprint.x) * 10.0, 80.0, 146.0) * (0.78 if compact else 1.0)
+    var line_end := pos.move_toward(bus_pos, side * 0.34)
+    draw_line(line_end, bus_pos, Color(0.27, 0.86, 0.93, 0.36), 3.0)
+    draw_circle(bus_pos, 4.0, Color("45dff2"))
+    _draw_campus_plant(asset_id, pos, clampf(side * 1.6, 128.0, 220.0), pos.y + side * 0.40)
+
 # The v0.157 campus anchor drew a short orphan road strip that led nowhere.
 # Facilities already sit on aprons and the terrain shader draws real roads.
 func _v157_draw_campus_ground(_origin: Vector2) -> void:
@@ -1025,6 +1065,9 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
     # and becomes the owner responsible for every later clear/rebind.
     if asset_id == "battery" and _campus_battery_texture() != null:
         _draw_campus_battery_storage(pos, capacity_mw)
+    elif _campus_plant_texture(asset_id) != null:
+        var base := _v114_sprite_size(capacity_mw, 300.0)
+        _draw_campus_plant(asset_id, pos, clampf(base.x * 1.7, 168.0, 260.0), pos.y + base.y * 0.38)
     else:
         super._v114_draw_energy_source(asset_id, pos, capacity_mw, orientation)
 
@@ -1642,6 +1685,12 @@ func _v165_legacy_energy_footprint(asset_id: String, pos: Vector2, capacity_mw: 
             Vector2(wind_dest.position.x + wind_dest.size.x * 0.27, wind_dest.position.y + wind_dest.size.y * 0.72),
             Vector2(wind_dest.size.x * 0.46, wind_dest.size.y * 0.20)
         )
+    if _campus_plant_texture(asset_id) != null:
+        # Solid plant body above the front pad strip, which stays walkable.
+        var base := _v114_sprite_size(capacity_mw, 300.0)
+        var w := clampf(base.x * 1.7, 168.0, 260.0)
+        var ground_y := pos.y + base.y * 0.38
+        return Rect2(Vector2(pos.x - w * 0.44, ground_y - w * 0.42), Vector2(w * 0.88, w * 0.22))
     return Rect2()
 
 func _v165_clear_legacy_energy_collision() -> void:

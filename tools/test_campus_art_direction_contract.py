@@ -75,6 +75,11 @@ def main() -> None:
     assert (GODOT / "art/energy/battery_storage.png").exists()
     assert 'asset_id == "battery" and _campus_battery_texture() != null' in world
 
+    # Gas, hydro and nuclear plants draw dedicated sprites, not atlas cells.
+    for plant in ["gas_turbine", "hydro_turbine", "nuclear_smr"]:
+        assert (GODOT / f"art/energy/{plant}.png").exists(), f"missing {plant} sprite"
+    assert "CAMPUS_PLANT_SPRITES" in world and "func _v117_draw_energy_module(" in world
+
     v159 = read("scripts/world_v159.gd")
     assert "FacilityBuildingSheet.rival_variant(entity)" in v159
     assert "Run the walkway on to the sidewalk" in v159
