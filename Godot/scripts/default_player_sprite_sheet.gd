@@ -120,6 +120,38 @@ static func walk_frame(moving: bool, step_phase: float) -> int:
         return 0
     return 1 + mini(int(floor(fposmod(step_phase, TAU) / TAU * WALK_FRAME_COUNT)), WALK_FRAME_COUNT - 1)
 
+# Horizontal body anchor of one source crop, in crop pixels. Crops are sized to
+# their silhouette, so a bounding-box centre drifts with the hair and the
+# swinging limbs: side-view walk poses jumped several pixels between frames and
+# the figure shifted when turning. The torso band is the stable part of the
+# body, so the live world centres each pose on it instead.
+static var _body_anchor_cache: Dictionary = {}
+
+static func body_anchor_x(region: Rect2i) -> float:
+    if _body_anchor_cache.has(region):
+        return float(_body_anchor_cache[region])
+    var fallback := float(region.size.x) * 0.5
+    var texture := load_texture()
+    if texture == null:
+        return fallback
+    var image := texture.get_image()
+    if image == null or image.is_empty():
+        return fallback
+    if image.is_compressed():
+        image.decompress()
+    var total := 0.0
+    var count := 0
+    var y0 := region.position.y + int(float(region.size.y) * 0.45)
+    var y1 := region.position.y + int(float(region.size.y) * 0.80)
+    for y in range(y0, y1):
+        for x in range(region.position.x, region.end.x):
+            if image.get_pixel(x, y).a > 0.55:
+                total += float(x - region.position.x)
+                count += 1
+    var anchor := fallback if count == 0 else roundf(total / float(count))
+    _body_anchor_cache[region] = anchor
+    return anchor
+
 static func frame_offset(region: Rect2i) -> Vector2:
     return Vector2(floor((FRAME_SIZE.x - region.size.x) * 0.5), FOOT_ANCHOR.y - region.size.y)
 
