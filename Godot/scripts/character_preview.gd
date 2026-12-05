@@ -94,19 +94,22 @@ func _draw() -> void:
 
     if preview_texture != null:
         var facing: String = PREVIEW_FACINGS[facing_index]
-        var region := DefaultPlayerSheet.frame_region(facing, preview_frame)
-        var tallest := 225.0
-        var scale := minf(1.25, (size.y - 64.0) / tallest)
+        var compact := Vector2i(preview_texture.get_size()) == CharacterVariants.compact_size()
+        var scale := minf(1.25, (size.y - 64.0) / 225.0)
         var foot := Vector2(size.x * 0.5, size.y - 36.0)
-        # Soft floor shadow and foot-anchored placement, like in the world.
         var shadow := PackedVector2Array()
         for i in range(20):
             var a := TAU * float(i) / 20.0
             shadow.append(foot + Vector2(cos(a) * 46.0 * scale, sin(a) * 10.0 * scale))
         draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.35))
-        var offset := DefaultPlayerSheet.frame_offset(region) - Vector2(DefaultPlayerSheet.FOOT_ANCHOR)
-        var dest := Rect2(foot + offset * scale, Vector2(region.size) * scale)
-        draw_texture_rect_region(preview_texture, dest, Rect2(region))
+        if compact:
+            var cell := CharacterVariants.compact_region(facing, preview_frame)
+            var dest := Rect2(foot - Vector2(CharacterVariants.Palettes.FRAME_FOOT) * scale, cell.size * scale)
+            draw_texture_rect_region(preview_texture, dest, cell)
+        else:
+            var region := DefaultPlayerSheet.frame_region(facing, preview_frame)
+            var offset := DefaultPlayerSheet.frame_offset(region) - Vector2(DefaultPlayerSheet.FOOT_ANCHOR)
+            draw_texture_rect_region(preview_texture, Rect2(foot + offset * scale, Vector2(region.size) * scale), Rect2(region))
 
     var caption := display_name if display_name != "" else "exact in-game sheet"
     draw_string(
@@ -116,5 +119,6 @@ func _draw() -> void:
 
 func debug_preview_ready() -> bool:
     return preview_texture != null \
-        and Vector2i(preview_texture.get_size()) == DefaultPlayerSheet.SHEET_SIZE \
+        and (Vector2i(preview_texture.get_size()) == CharacterVariants.compact_size() \
+            or Vector2i(preview_texture.get_size()) == DefaultPlayerSheet.SHEET_SIZE) \
         and CharacterCustomization.SUIT_COLORS.size() >= 6
