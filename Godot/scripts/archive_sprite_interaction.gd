@@ -30,8 +30,6 @@ const EQUIPMENT_INFO := {
     "ArchiveProp_ElectricalUnit": {"label":"Electrical Unit", "role":"local power distribution and protection"},
     "ArchiveProp_EnergyUnit": {"label":"Energy Unit", "role":"site energy support equipment"},
     "ArchiveProp_HarmonicFilter": {"label":"Harmonic Filter", "role":"power-quality control for nonlinear loads"},
-    "ArchiveProp_Bench": {"label":"Service Bench", "role":"field maintenance work area"},
-    "ArchiveProp_LightningProtection": {"label":"Lightning Protection", "role":"surge and lightning-path protection"},
     "ArchiveProp_LoadBank": {"label":"Load Bank", "role":"controlled electrical load for commissioning tests"},
     "ArchiveProp_Eyewash": {"label":"Eyewash", "role":"emergency personnel safety station"},
     "ArchiveProp_CableReel": {"label":"Cable Reel", "role":"temporary power and service cable management"},
@@ -515,9 +513,9 @@ func debug_force_fault(key: String, severity: int = 1) -> bool:
 func debug_ready() -> bool:
     var props := _props()
     var host := _world()
-    if props == null or host == null or EQUIPMENT_INFO.size() != 33:
+    if props == null or host == null or EQUIPMENT_INFO.size() != 31:
         return false
-    if not props.has_method("live_sprite_count") or int(props.call("live_sprite_count")) != 33:
+    if not props.has_method("live_sprite_count") or int(props.call("live_sprite_count")) != 31:
         return false
     return host.has_method("_feedback") \
         and host.has_method("debug_v165_diesel_ready") \

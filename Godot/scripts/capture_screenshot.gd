@@ -50,8 +50,8 @@ func _capture() -> void:
     if archive_props == null or not archive_props.has_method("debug_ready") or not bool(archive_props.call("debug_ready")):
         _fail("compact promoted sprite props are not loaded at their live-map scale")
         return
-    if int(archive_props.call("live_sprite_count")) != 33:
-        _fail("expected 33 compact promoted sprite cells")
+    if int(archive_props.call("live_sprite_count")) != 31:
+        _fail("expected 31 compact promoted sprite cells")
         return
 
     # Actual movement/cadence is validated by validate_player_walk_motion.gd in
@@ -104,5 +104,5 @@ func _capture() -> void:
         _fail("screenshot is dominated by one color: %.1f%%" % (dominant_ratio * 100.0))
         return
 
-    print("HASH RACE SCREENSHOT CAPTURE PASS: full v0.165 gameplay; 33 compact sprite cells; authored live-world walk pose; %dx%d PNG; %d sampled colors; dominant %.1f%%. Saved %s" % [image.get_width(), image.get_height(), histogram.size(), dominant_ratio * 100.0, output_file])
+    print("HASH RACE SCREENSHOT CAPTURE PASS: full v0.165 gameplay; 31 compact sprite cells; authored live-world walk pose; %dx%d PNG; %d sampled colors; dominant %.1f%%. Saved %s" % [image.get_width(), image.get_height(), histogram.size(), dominant_ratio * 100.0, output_file])
     quit(0)

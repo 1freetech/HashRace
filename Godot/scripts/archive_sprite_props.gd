@@ -34,9 +34,17 @@ const CLUSTER_ANCHORS = [
     Vector2i(400, 940), Vector2i(730, 940), Vector2i(1060, 940),
 ]
 
+# The harmonic-filter sheet was sliced badly: its "bench" and "lightning"
+# cells hold a cut-off work table, a loose gadget, a crate and a bare mast that
+# read as clutter between the real equipment. Keep the harmonic filter only.
+const OMITTED_CELLS = {
+    "bench": true,
+    "lightning_protection": true,
+}
+const LIVE_PROP_COUNT := 31
+
 const NONBLOCKING = {
     "handhole": true,
-    "bench": true,
     "eyewash": true,
     "hydrant": true,
     "weather_station": true,
@@ -71,6 +79,8 @@ func _build_props() -> void:
         var cell: int = int(spec["cell"])
         var names: Array = Array(spec["names"])
         for cell_index in range(names.size()):
+            if OMITTED_CELLS.has(String(names[cell_index])):
+                continue
             var region_rect: Rect2i = Rect2i(cell_index * cell, 0, cell, cell)
             var cell_image: Image = atlas_image.get_region(region_rect)
             var prepared: Image = _prepare_cell_image(cell_image)
@@ -300,7 +310,7 @@ func live_sheet_count() -> int:
     return loaded_sheet_count
 
 func debug_ready() -> bool:
-    if loaded_sheet_count != SHEETS.size() or live_sprites.size() != 33:
+    if loaded_sheet_count != SHEETS.size() or live_sprites.size() != LIVE_PROP_COUNT:
         return false
     if collision_footprints.size() < 20:
         return false

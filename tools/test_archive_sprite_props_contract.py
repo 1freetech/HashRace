@@ -87,7 +87,7 @@ for marker in [
     "CanvasItem.TEXTURE_FILTER_NEAREST",
     "y_sort_enabled = true",
     "collision_footprints",
-    "live_sprites.size() != 33",
+    "live_sprites.size() != LIVE_PROP_COUNT",
     "loaded_sheet_count != SHEETS.size()",
     "const LIVE_PROP_TARGET_HEIGHT_PX := 72.0",
     "const LIVE_PROP_MAX_WIDTH_PX := 96.0",
@@ -134,7 +134,7 @@ for marker in [
     "debug_force_fault",
     "[E/F] INSPECT",
     "[R] REPAIR",
-    "EQUIPMENT_INFO.size() != 33",
+    "EQUIPMENT_INFO.size() != 31",
 ]:
     assert marker in INTERACTION, marker
 
@@ -157,4 +157,4 @@ assert '[node name="ArchiveSpriteProps" type="Node2D" parent="."]' in SCENE
 assert 'res://scripts/archive_sprite_props.gd' in SCENE
 assert 'res://scripts/archive_sprite_interaction.gd' in SCENE
 assert '[node name="EquipmentSurvey" type="Node2D" parent="ArchiveSpriteProps"]' in SCENE
-print("HASH RACE ARCHIVE SPRITE CONTRACT OK: 11 PNG sheets / 33 readable live cells / inspect + fault + repair operations gameplay / uptime economics / v0.165 chain")
+print("HASH RACE ARCHIVE SPRITE CONTRACT OK: 11 PNG sheets / 31 readable live cells / inspect + fault + repair operations gameplay / uptime economics / v0.165 chain")

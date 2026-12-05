@@ -3,7 +3,7 @@ class_name HashRaceArchiveSpriteLayoutTuner
 
 # Keep every promoted sprite-sheet object in the live world, but stop presenting
 # them as a rigid proof grid. This helper runs after ArchiveSpriteProps builds its
-# 33 Sprite2D children, applies authored relative scale, hand-places them into
+# 31 Sprite2D children, applies authored relative scale, hand-places them into
 # functional campus service zones, and rebuilds navigation from the final ground
 # contacts. The source PNGs and archive-sprite renderer remain untouched.
 
@@ -28,7 +28,6 @@ const NORTH_SOUTH_ROAD_CLEAR_RIGHT := 31.0 * 48.0
 const SCALE_BY_NODE := {
     "ArchiveProp_Handhole": 0.72,
     "ArchiveProp_Bollards": 0.78,
-    "ArchiveProp_Bench": 0.78,
     "ArchiveProp_Eyewash": 0.76,
     "ArchiveProp_CableReel": 0.82,
     "ArchiveProp_Hydrant": 0.82,
@@ -47,7 +46,6 @@ const LAYOUT_PIXEL_GRID_REVISION := 3
 
 const NONBLOCKING_NODES := {
     "ArchiveProp_Handhole": true,
-    "ArchiveProp_Bench": true,
     "ArchiveProp_Eyewash": true,
     "ArchiveProp_Hydrant": true,
     "ArchiveProp_WeatherStation": true,
@@ -177,7 +175,7 @@ func debug_ready() -> bool:
     if props == null:
         return false
     var sprites_value: Variant = props.get("live_sprites")
-    if not sprites_value is Array or sprites_value.size() != 33:
+    if not sprites_value is Array or sprites_value.size() != 31:
         return false
     var sprites: Array = sprites_value
     for index in range(sprites.size()):

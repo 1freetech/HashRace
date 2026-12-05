@@ -31,8 +31,8 @@ func _capture() -> void:
     if not props.has_method("debug_ready") or not bool(props.call("debug_ready")):
         _fail("archive sprite layer did not validate all promoted sheets and cells")
         return
-    if int(props.call("live_sheet_count")) != 11 or int(props.call("live_sprite_count")) != 33:
-        _fail("expected 11 live sheets and 33 live atlas sprites")
+    if int(props.call("live_sheet_count")) != 11 or int(props.call("live_sprite_count")) != 31:
+        _fail("expected 11 live sheets and 31 live atlas sprites")
         return
     var layout := props.get_node_or_null("LayoutTuner")
     if layout == null or not layout.has_method("debug_ready") or not bool(layout.call("debug_ready")):
@@ -218,5 +218,5 @@ func _capture() -> void:
         _fail("treasury turn projection did not recover after equipment repair")
         return
 
-    print("ARCHIVE SPRITE PROOF PASS: 11 exact sheets, 33 grounded live props, visible inspection + fault + repair gameplay, visible treasury fault sync %.0f -> %.0f -> %.0f, uptime %.3f -> %.3f, repair $%d, restored %.3f (%s); %dx%d PNG saved %s" % [projected_profit_before, projected_profit_fault, projected_profit_restored, uptime_before, uptime_after, int(repair_cost), uptime_restored, nearest_name, image.get_width(), image.get_height(), output_file])
+    print("ARCHIVE SPRITE PROOF PASS: 11 exact sheets, 31 grounded live props, visible inspection + fault + repair gameplay, visible treasury fault sync %.0f -> %.0f -> %.0f, uptime %.3f -> %.3f, repair $%d, restored %.3f (%s); %dx%d PNG saved %s" % [projected_profit_before, projected_profit_fault, projected_profit_restored, uptime_before, uptime_after, int(repair_cost), uptime_restored, nearest_name, image.get_width(), image.get_height(), output_file])
     quit(0)
