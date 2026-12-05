@@ -17,7 +17,7 @@ for marker in [
     'asset_id == "solar_array"',
     'asset_id == "wind_farm"',
     'func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: bool) -> void:',
-    'super._draw_tech_rep(pos, accent, scanner, true)',
+    '_draw_player_figure(pos)',
     'func _v165_draw_npc_rep(',
     'func _draw_neon_character_name(',
     'func debug_v165_npc_identity_ready() -> bool:',
@@ -26,10 +26,10 @@ for marker in [
     assert marker in world, f"v0.165 cleanup marker missing: {marker}"
 
 # The live head must not route stationary NPCs back through the inherited
-# player-sheet renderer. Only the is_player path may call super.
+# player-sheet renderer. Only the is_player path draws the player figure.
 npc_block = world.split('func _draw_tech_rep', 1)[1].split('func _v165_draw_npc_rep', 1)[0]
 assert 'if is_player:' in npc_block
-assert 'super._draw_tech_rep(pos, accent, scanner, true)' in npc_block
+assert '_draw_player_figure(pos)' in npc_block
 assert 'super._draw_tech_rep(pos, accent, scanner, false)' not in npc_block
 
 print("v0.165 cleanup contract passed: owned solar/wind collision + distinct contextual NPC rendering.")

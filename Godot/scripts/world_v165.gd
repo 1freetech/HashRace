@@ -1630,9 +1630,35 @@ func _v165_cells_for_rect(rect: Rect2) -> Array[Vector2i]:
 # deterministic field-tech renderer keyed by their existing accent/scanner data.
 func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: bool) -> void:
     if is_player:
-        super._draw_tech_rep(pos, accent, scanner, true)
+        _draw_player_figure(pos)
         return
     _v165_draw_npc_rep(pos, accent, scanner)
+
+# v0.189 player presentation: same approved sheet, poses and walk timing, drawn
+# at the supporting cast's scale, centred on the torso (no side-walk jitter or
+# jump when turning) and grounded by a shadow directly under the feet.
+const PLAYER_DRAW_SCALE := 0.44
+
+func _draw_player_figure(pos: Vector2) -> void:
+    _refresh_v144_player_texture()
+    if v144_player_texture == null:
+        return
+    var moving := not rep_animation_state.ends_with("_idle")
+    var frame := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
+    var region := DefaultPlayerSheetV144.frame_region(rep_facing, frame)
+    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
+    var anchor := Vector2(DefaultPlayerSheetV144.body_anchor_x(region), float(region.size.y))
+    var dest := Rect2(VisualStack.snap_to_pixel(foot - anchor * PLAYER_DRAW_SCALE), Vector2(region.size) * PLAYER_DRAW_SCALE)
+    # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
+    # a standing figure's shadow belongs under its feet.
+    draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
+    draw_texture_rect_region(v144_player_texture, dest, Rect2(region))
+    set_meta("hashrace_player_torso_anchored", true)
+
+# The RPG layer's debug facing arrow (a green line and dot) was still drawn
+# through the player's face, chest or hair. The sprite already shows facing.
+func _draw_direction_state() -> void:
+    pass
 
 # Representatives without authored art are drawn as members of the supporting
 # cast: the same chibi build as the player with their own skin, hair and outfit.
