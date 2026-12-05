@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // Soft screen-edge vignette that frames the playfield without touching the HUD.
-uniform float strength = 0.30;
+uniform float strength = 0.24;
 
 void fragment() {
 	vec2 d = UV - vec2(0.5);

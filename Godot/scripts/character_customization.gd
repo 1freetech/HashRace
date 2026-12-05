@@ -7,6 +7,10 @@ const DEFAULT_OUTFIT: int = 0
 const DEFAULT_SCOUTER_COLOR: int = 0
 const DEFAULT_SCOUTER_EYE: int = 1
 const DEFAULT_SUIT_COLOR: int = 1
+const DEFAULT_HAIR_STYLE: int = 0
+const DEFAULT_HAIR_COLOR: int = 0
+const DEFAULT_PRESET: int = 0
+const Palettes = preload("res://scripts/character_palettes.gd")
 
 const SKIN_TONES: Array = [
     {"id":"deep", "name":"Deep", "skin":Color("5d3526"), "highlight":Color("875239")},
@@ -58,13 +62,61 @@ const SUIT_COLORS: Array = [
 # Outfit skins are gameplay cosmetics purchased with company cash after the
 # campaign begins.
 const OUTFITS: Array = [
-    {"id":"operator", "name":"Neon Operator Armor", "cost":0.0, "primary":Color("171b20"), "secondary":Color("39ff75"), "neon":Color("39ff75")},
-    {"id":"grid_runner", "name":"Grid Runner", "cost":12000.0, "primary":Color("17273a"), "secondary":Color("315d78"), "neon":Color("52e7ff")},
-    {"id":"silicon_tech", "name":"Silicon Tech", "cost":18000.0, "primary":Color("21182f"), "secondary":Color("60447a"), "neon":Color("bd8cff")},
-    {"id":"hydro_tech", "name":"Hydro Tech", "cost":24000.0, "primary":Color("0f2930"), "secondary":Color("276b75"), "neon":Color("4df0ff")},
-    {"id":"executive_miner", "name":"Executive Miner", "cost":35000.0, "primary":Color("2a2418"), "secondary":Color("725c2f"), "neon":Color("ffd36e")},
-    {"id":"night_shift", "name":"Night Shift", "cost":50000.0, "primary":Color("120f1d"), "secondary":Color("3f315b"), "neon":Color("ff66c4")}
+    {"id":"operator", "name":"Neon Operator Armor", "cost":0.0, "primary":Color("171b20"), "secondary":Color("39ff75"), "neon":Color("39ff75"), "armor":Color("f4f6f7")},
+    {"id":"grid_runner", "name":"Grid Runner", "cost":12000.0, "primary":Color("17273a"), "secondary":Color("315d78"), "neon":Color("52e7ff"), "armor":Color("4a7fae")},
+    {"id":"silicon_tech", "name":"Silicon Tech", "cost":18000.0, "primary":Color("21182f"), "secondary":Color("60447a"), "neon":Color("bd8cff"), "armor":Color("7a5c9e")},
+    {"id":"hydro_tech", "name":"Hydro Tech", "cost":24000.0, "primary":Color("0f2930"), "secondary":Color("276b75"), "neon":Color("4df0ff"), "armor":Color("3a8f94")},
+    {"id":"executive_miner", "name":"Executive Miner", "cost":35000.0, "primary":Color("2a2418"), "secondary":Color("725c2f"), "neon":Color("ffd36e"), "armor":Color("d1b064")},
+    {"id":"night_shift", "name":"Night Shift", "cost":50000.0, "primary":Color("120f1d"), "secondary":Color("3f315b"), "neon":Color("ff66c4"), "armor":Color("3a3450")}
 ]
+
+# Ready-made people in the player's build. Picking one fills in every identity
+# control; each control can still be changed afterwards.
+const CHARACTER_PRESETS: Array = [
+    {"name":"Dex", "skin":2, "hair_style":0, "hair_color":0, "suit":1, "gender":0},
+    {"name":"Amara", "skin":0, "hair_style":2, "hair_color":0, "suit":4, "gender":1},
+    {"name":"Kai", "skin":4, "hair_style":1, "hair_color":1, "suit":3, "gender":2},
+    {"name":"Rosa", "skin":3, "hair_style":3, "hair_color":2, "suit":5, "gender":1},
+    {"name":"Viktor", "skin":5, "hair_style":4, "hair_color":3, "suit":2, "gender":2},
+    {"name":"Lena", "skin":5, "hair_style":2, "hair_color":3, "suit":1, "gender":1},
+    {"name":"Malik", "skin":1, "hair_style":1, "hair_color":0, "suit":0, "gender":2},
+    {"name":"Yuki", "skin":4, "hair_style":3, "hair_color":5, "suit":3, "gender":0},
+    {"name":"Ines", "skin":2, "hair_style":4, "hair_color":6, "suit":4, "gender":1},
+    {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":2},
+]
+
+static func hair_style_name(index: int) -> String:
+    return String(Palettes.HAIR_STYLES[clampi(index, 0, Palettes.HAIR_STYLES.size() - 1)])
+
+static func hair_color_name(index: int) -> String:
+    return String(Palettes.HAIR_RAMPS[clampi(index, 0, Palettes.HAIR_RAMPS.size() - 1)]["name"])
+
+static func hair_style_count() -> int:
+    return Palettes.HAIR_STYLES.size()
+
+static func hair_color_count() -> int:
+    return Palettes.HAIR_RAMPS.size()
+
+static func preset(index: int) -> Dictionary:
+    return CHARACTER_PRESETS[clampi(index, 0, CHARACTER_PRESETS.size() - 1)]
+
+static func outfit_armor(index: int) -> Color:
+    return Color(outfit(index).get("armor", Color("f4f6f7")))
+
+## Everything the sprite builder needs from a player-like dictionary.
+static func look_for(state: Dictionary) -> Dictionary:
+    return {
+        "skin": int(state.get("skin_tone_idx", DEFAULT_SKIN_TONE)),
+        "hair_style": int(state.get("hair_style_idx", DEFAULT_HAIR_STYLE)),
+        "hair_color": int(state.get("hair_color_idx", DEFAULT_HAIR_COLOR)),
+        "accent": Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"]),
+        "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
+        "lens": scouter_lens_color(int(state.get("scouter_color_idx", DEFAULT_SCOUTER_COLOR))),
+    }
+
+static func look_key(state: Dictionary) -> String:
+    var look := look_for(state)
+    return "%d|%d|%d|%s|%s|%s" % [look["skin"], look["hair_style"], look["hair_color"], Color(look["accent"]).to_html(), Color(look["armor"]).to_html(), Color(look["lens"]).to_html()]
 
 static func skin_tone(index: int) -> Dictionary:
     return SKIN_TONES[clampi(index, 0, SKIN_TONES.size() - 1)]

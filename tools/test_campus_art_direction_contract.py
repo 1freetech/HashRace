@@ -63,7 +63,24 @@ def main() -> None:
     assert generated == committed, "facility_buildings_sheet.svg is stale; run tools/generate_facility_buildings_sheet.py"
     assert 'width="480" height="384"' in committed
 
+    variants = module.to_svg(module.render(module.RIVAL_VARIANTS), len(module.RIVAL_VARIANTS), 1)
+    assert variants == (GODOT / "art/buildings/rival_hq_variants.svg").read_text(), "rival_hq_variants.svg is stale"
+
+    # Streets: sidewalks, crosswalks at intersections, barricaded dead ends.
+    for token in ["is_intersection", "Crosswalks on the approach", "Dead ends get a striped barricade", "Concrete sidewalk"]:
+        assert token in terrain, f"terrain shader missing {token}"
+    assert "KIND_LAMP" in scenery and "_place_campus_street_lights" in world
+
+    # Battery storage no longer uses the near-empty atlas cell.
+    assert (GODOT / "art/energy/battery_storage.png").exists()
+    assert 'asset_id == "battery" and _campus_battery_texture() != null' in world
+
+    v159 = read("scripts/world_v159.gd")
+    assert "FacilityBuildingSheet.rival_variant(entity)" in v159
+    assert "Run the walkway on to the sidewalk" in v159
+
     catalog = read("scripts/facility_building_sheet.gd")
+    assert "RIVAL_VARIANT_COUNT" in catalog
     assert "CONTENT_SPAN" in catalog and "DOOR_X" in catalog
     print("CAMPUS ART DIRECTION CONTRACT PASS")
 

@@ -275,6 +275,10 @@ jobs:
         run: python tools/test_v127_asset_bundle_contract.py
       - name: Historical source fixture - Test v0.128 road de-clutter and C-01 container contract
         run: python tools/test_v128_road_container_contract.py
+      - name: Test character variants contract (hair styles, skin palettes, NPC cast)
+        run: |
+          python -m pip install --quiet numpy pillow
+          python tools/test_character_variants_contract.py
       - name: Test live campus art-direction contract (terrain shader, facility sheet, scenery)
         run: python tools/test_campus_art_direction_contract.py
       - name: Validate v0.160 extracted real transformer PNG and runtime wiring
