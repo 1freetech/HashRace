@@ -1208,7 +1208,8 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         for cell in _v165_cells_for_rect(foot):
             var sample: Vector2 = grid_nav.cell_to_world(cell)
             var tile := int(art_cells.get(_world_to_art_cell(sample), TILE_WATER))
-            if not grid_nav.is_walkable(cell) or tile in [TILE_WATER, TILE_ROAD]:
+            # A tree trunk is scenery, not equipment: the pad clears it.
+            if (not grid_nav.is_walkable(cell) and cell not in campus_tree_blocked_cells) or tile in [TILE_WATER, TILE_ROAD]:
                 clear = false
                 break
         if not clear:
@@ -1223,9 +1224,36 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
             if dest.intersects(Rect2(at - half, half * 2.0)):
                 clear = false
                 break
-        if clear and (item_id not in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID] or _dedicated_equipment_approach(art.destination(base), base, campus_exclusions) != Vector2.INF):
+        # Every pad needs open, reachable ground beside it so the owner can walk
+        # up to the plant; without the old equipment yard filling the lawn,
+        # the first free spot can otherwise hug the mining hall.
+        var utility := item_id in [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID]
+        if clear and _dedicated_equipment_approach(art.destination(base), base, campus_exclusions, [] if utility else PLANT_VIEW_OFFSETS) != Vector2.INF:
+            _clear_campus_scenery(art.destination(base).grow(96.0))
             return base
     return Vector2.ZERO
+
+# Grove trees and bushes are decoration laid down before any purchase. A new
+# equipment pad clears them from its footprint and the ground around it, so the
+# plant stays visible and reachable on foot.
+func _clear_campus_scenery(area: Rect2) -> void:
+    var kept: Array[Dictionary] = []
+    for tree in campus_trees:
+        var base: Vector2 = tree["base"]
+        if area.has_point(base):
+            var trunk: Vector2i = grid_nav.world_to_cell(base - Vector2(0.0, 6.0))
+            if trunk in campus_tree_blocked_cells:
+                campus_tree_blocked_cells.erase(trunk)
+                grid_nav.set_blocked(trunk, false)
+        else:
+            kept.append(tree)
+    campus_trees.assign(kept)
+    var ground: Array[Dictionary] = []
+    for item in campus_ground_scenery:
+        if not area.has_point(Vector2(item["base"])):
+            ground.append(item)
+    campus_ground_scenery.assign(ground)
+    queue_redraw()
 
 func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(HydroLoopArt.destination(base), base, existing)
@@ -1233,13 +1261,18 @@ func _hydro_loop_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
 func _substation_approach(base: Vector2, existing: Array[Rect2]) -> Vector2:
     return _dedicated_equipment_approach(SubstationArt.destination(base), base, existing)
 
-func _dedicated_equipment_approach(destination: Rect2, base: Vector2, existing: Array[Rect2]) -> Vector2:
+# Generation plants keep a standing spot within arm's reach, not just nearby.
+const PLANT_VIEW_OFFSETS := [Vector2(75, 42), Vector2(-75, 42), Vector2(56, 68), Vector2(-56, 68), Vector2(0, 78), Vector2(112, 15), Vector2(-112, 15), Vector2(88, -32), Vector2(-88, -32)]
+
+func _dedicated_equipment_approach(destination: Rect2, base: Vector2, existing: Array[Rect2], offsets: Array = []) -> Vector2:
     var bounds: Array[Rect2] = existing.duplicate()
     bounds.append(destination)
     for nearby in entities:
         if WorldScale.is_building_kind(nearby["kind"]):
             bounds.append(WorldScale.visual_rect(nearby["kind"], nearby["pos"]))
-    for offset in [Vector2(105, 60), Vector2(-105, 60), Vector2(56, 105), Vector2(-56, 105), Vector2(0, 115), Vector2(135, 10), Vector2(-135, 10), Vector2(115, -45), Vector2(-115, -45), Vector2(155, 55), Vector2(-155, 55), Vector2(95, 125), Vector2(-95, 125), Vector2(142, -78), Vector2(-142, -78)]:
+    if offsets.is_empty():
+        offsets = [Vector2(105, 60), Vector2(-105, 60), Vector2(56, 105), Vector2(-56, 105), Vector2(0, 115), Vector2(135, 10), Vector2(-135, 10), Vector2(115, -45), Vector2(-115, -45), Vector2(155, 55), Vector2(-155, 55), Vector2(95, 125), Vector2(-95, 125), Vector2(142, -78), Vector2(-142, -78)]
+    for offset in offsets:
         var at: Vector2 = base + offset
         var figure := Rect2(at - Vector2(24, 28), Vector2(48, 72))
         var clear := true
