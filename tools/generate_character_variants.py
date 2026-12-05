@@ -10,7 +10,8 @@ the original frame boxes, and writes:
       One 1536x1024 mask per hair style stacked vertically (1536 x 1024*N).
       Per pixel: R = part class * 32, G = shade (0-255), A = alpha.
       Classes: 0 removed, 1 keep sheet colour, 2 skin, 3 hair, 4 suit accent,
-      5 armour, 6 scouter lens, 7 outline.
+      5 armour, 6 scouter lens, 7 outline. B = 255 marks armour on the legs
+      (the undersuit), which outfits may colour separately from the plates.
       The game recolours parts with the palette ramps below at runtime, so the
       player can combine any skin tone, hair style/colour and suit.
 
@@ -58,7 +59,11 @@ C_REMOVED, C_BASE, C_SKIN, C_HAIR, C_ACCENT, C_ARMOR, C_SCOUTER, C_OUTLINE = ran
 # Shade windows: the sheet value range each recolourable class spans.
 SHADE_WINDOWS = {C_SKIN: (0.20, 0.80), C_HAIR: (0.03, 0.34), C_ACCENT: (0.45, 1.0), C_ARMOR: (0.55, 1.0), C_SCOUTER: (0.25, 1.0)}
 
-HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk"]
+HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Afro", "Hard Hat"]
+STYLE_AFRO = 5
+STYLE_HARD_HAT = 6
+# Armour below this fraction of the frame height is the undersuit (legs).
+UNDERSUIT_FROM = 0.665
 
 # Five-step ramps, darkest to lightest.
 SKIN_RAMPS = [
@@ -77,6 +82,8 @@ HAIR_RAMPS = [
     ("Silver", ["3c3f45", "62666e", "8c9098", "b4b8bf", "dcdfe4"]),
     ("Teal Dye", ["0b3a3c", "13605f", "1f8784", "36ada6", "64d3c8"]),
     ("Pink Dye", ["4a1030", "7a1f50", "a83472", "cf5294", "ee7fb6"]),
+    ("Safety Yellow", ["6b4a0a", "a8770f", "d9a21c", "f2c230", "ffe27a"]),
+    ("Safety Orange", ["6a2508", "a8420f", "d9631c", "f28a30", "ffb877"]),
 ]
 ARMOR_COLORS = [
     ("White", "f4f6f7"), ("Graphite", "5a6168"), ("Navy", "34507a"), ("Khaki", "c2ad7e"),
@@ -84,7 +91,7 @@ ARMOR_COLORS = [
 ]
 
 # Supporting cast in the player's build. (name, skin, hair style, hair colour,
-# armour colour index, accent hex, lens hex)
+# armour colour index, accent hex, lens hex[, undersuit hex])
 NPC_CAST = [
     ("Maya Okafor", 0, 2, 0, 2, "f2c230", "52e7ff"),
     ("Theo Lindqvist", 5, 1, 3, 1, "4b7cff", "52e7ff"),
@@ -98,6 +105,15 @@ NPC_CAST = [
     ("Arjun Mehta", 2, 1, 0, 2, "ffd36e", "52e7ff"),
     ("Nia Walker", 1, 3, 6, 0, "ff66c4", "ff66c4"),
     ("Lukas Weber", 4, 4, 5, 1, "39ff75", "39ff75"),
+    # Spin-offs from the campus concept art: the hard-hat site crew, the R&D
+    # lead, the recovery-centre medic and the Afro'd operator's crewmates.
+    ("Rex Okoro", 1, 6, 7, 0, "ff8d28", "39ff75", "1d2230"),
+    ("Dana Cruz", 3, 6, 7, 1, "f2c230", "52e7ff", "1d2230"),
+    ("Ivo Marsh", 4, 6, 8, 0, "ff6a00", "39ff75", "283040"),
+    ("Dr. Ada Quinn", 5, 1, 4, 0, "52e7ff", "52e7ff"),
+    ("Medic Tomas Reyes", 2, 1, 1, 0, "ff3b3b", "ff5c68", "f4f6f7"),
+    ("Zuri Adeyemi", 0, 5, 0, 0, "ff6a00", "39ff75", "1d2230"),
+    ("Kofi Asante", 1, 5, 1, 1, "39ff75", "39ff75", "121418"),
 ]
 
 CAST_CELL = (80, 120)
@@ -219,6 +235,16 @@ def restyle(facing: str, cell: np.ndarray, style: int):
     if style == 4:
         band = np.abs(xx - cx) <= (rx * 0.30 if facing in ("down", "up") else rx * 0.55)
         keep_zone |= band & (yy < cy - ry * 0.35)
+    afro_r = rx * 1.30
+    afro_cx = cx + face_side * -rx * 0.06
+    afro_cy = cy - rx * 0.28
+    afro_ang = np.arctan2(yy - afro_cy, xx - afro_cx)
+    afro_edge = afro_r * (1.0 + 0.07 * np.sin(afro_ang * 9.0) + 0.03 * np.sin(afro_ang * 23.0 + 1.3))
+    afro_shape = (np.sqrt((xx - afro_cx) ** 2 + (yy - afro_cy) ** 2) <= afro_edge) & (yy < ear_y + rx * 0.10)
+    if style == STYLE_AFRO:
+        keep_zone = afro_shape | (lower_head & (yy >= ear_y - rx * 0.05))
+    if style == STYLE_HARD_HAT:
+        keep_zone = lower_head | in_cap
     protected = np.isin(cls, [C_SKIN, C_SCOUTER]) | parts["headphones"]
     head_zone = yy < ear_y + 2
     remove = head_zone & ~keep_zone & ~protected & (cls != C_REMOVED)
@@ -240,6 +266,83 @@ def restyle(facing: str, cell: np.ndarray, style: int):
         shade[sides] = np.clip(shade[sides] * 0.35 + 0.05, 0, 1)
 
     added = np.zeros((H, W), bool)
+    if style in (STYLE_AFRO, STYLE_HARD_HAT):
+        # Both replace the whole crown: clear the original spikes above the
+        # ears, then paint the new silhouette.
+        crown = head_zone & (cls == C_HAIR) & ~protected
+        if face_side != 0:
+            crown |= head_zone & (cls == C_OUTLINE) & (yy < cy) & ~protected
+        cls[crown] = C_REMOVED
+        shade[crown] = 0
+        old_top = (cell[..., 3] > 0) & (yy < cy - ry * 0.2) & ~protected & ~np.isin(cls, [C_SKIN, C_SCOUTER])
+        cls[old_top] = C_REMOVED
+        shade[old_top] = 0
+    if style == STYLE_AFRO:
+        # A round, curly puff: a bumpy-edged disc set a little above the ears,
+        # lit from the upper left with a curl texture of tight clumps.
+        R = afro_r
+        acx, acy = afro_cx, afro_cy
+        puff = afro_shape.copy()
+        if facing == "down":
+            # Leave the face clear: the hairline sits above the brows.
+            face = ((xx - cx) / (rx * 0.80)) ** 2 + ((yy - (cy + rx * 0.50)) / (rx * 0.72)) ** 2 <= 1.0
+            puff &= ~face
+        elif face_side != 0:
+            face = (face_side * (xx - cx) > -rx * 0.05) & (yy > cy + rx * 0.02)
+            puff &= ~face
+        paint = puff & ~np.isin(cls, [C_SKIN, C_SCOUTER]) & ~parts["headphones"]
+        added |= paint
+        lit = 0.46 - ((xx - acx) * 0.55 + (yy - acy) * 0.80) / (R * 2.4)
+        # Curl clumps: a jittered grid of small round tufts, each lit on its
+        # upper-left and shadowed where it tucks under its neighbours.
+        cs = 9.0
+        gx, gy = np.floor(xx / cs), np.floor(yy / cs)
+        best = np.full((H, W), 1e9, np.float32)
+        rel_x = np.zeros((H, W), np.float32)
+        rel_y = np.zeros((H, W), np.float32)
+        for oy in (-1, 0, 1):
+            for ox in (-1, 0, 1):
+                nx_, ny_ = gx + ox, gy + oy
+                jx = (np.sin(nx_ * 12.9898 + ny_ * 78.233) * 43758.5453) % 1.0
+                jy = (np.sin(nx_ * 39.346 + ny_ * 11.135) * 24634.6345) % 1.0
+                ccx = (nx_ + 0.25 + 0.5 * jx) * cs
+                ccy = (ny_ + 0.25 + 0.5 * jy) * cs
+                d = np.sqrt((xx - ccx) ** 2 + (yy - ccy) ** 2)
+                closer = d < best
+                best = np.where(closer, d, best)
+                rel_x = np.where(closer, xx - ccx, rel_x)
+                rel_y = np.where(closer, yy - ccy, rel_y)
+        tuft = -(rel_x * 0.6 + rel_y * 0.8) / (cs * 0.6)
+        curls = 0.14 * np.clip(tuft, -1, 1) - 0.10 * np.clip(best / (cs * 0.75) - 0.6, 0, 1)
+        shade[paint] = np.clip(lit + curls, 0.03, 0.85)[paint]
+    if style == STYLE_HARD_HAT:
+        # Site hard hat: a domed shell with a centre ridge and a short brim,
+        # coloured by the hair ramp (Safety Yellow / Orange for the crew).
+        R = rx * 1.06
+        hcx = cx
+        hcy = cy + rx * 0.02
+        dome = (((xx - hcx) / (R + 2.0)) ** 2 + ((yy - hcy) / (R * 0.92)) ** 2 <= 1.0) & (yy <= hcy + 2)
+        brim_y0, brim_y1 = hcy - 1, hcy + max(9.0, rx * 0.26)
+        if facing in ("down", "up"):
+            brim = (yy >= brim_y0) & (yy <= brim_y1) & (np.abs(xx - hcx) <= R + 6.0)
+        else:
+            # Peak juts forward over the face; the back brim is short.
+            reach = R + rx * 0.30
+            lo, hi = (hcx - R - 2.0, hcx + reach) if face_side > 0 else (hcx - reach, hcx + R + 2.0)
+            brim = (yy >= brim_y0) & (yy <= brim_y1) & (xx >= lo) & (xx <= hi)
+            brim &= (yy <= brim_y0 + 4) | (face_side * (xx - hcx) > R * 0.2)
+        shell = dome | brim
+        paint = shell & ~np.isin(cls, [C_SCOUTER]) & ~(parts["headphones"] & ~dome)
+        added |= paint
+        lit = 0.62 - ((xx - hcx) * 0.50 + (yy - hcy) * 0.85) / (R * 2.2)
+        ridge = (np.abs(xx - hcx) <= max(2.0, rx * 0.07)) & dome & (facing != "left") & (facing != "right")
+        lit = np.where(ridge, lit + 0.22, lit)
+        lit = np.where(brim, 0.30 + 0.0 * lit, lit)
+        shade[paint] = np.clip(lit, 0.10, 0.95)[paint]
+        # Hair still showing below the hat keeps the sheet's own black, so it
+        # never takes on the helmet colour.
+        under = (cls == C_HAIR) & ~paint
+        cls[under] = C_BASE
     if style == 2:
         length = rx * 1.55
         wobble = 3.0 * np.sin(xx * 0.45)
@@ -279,6 +382,13 @@ def restyle(facing: str, cell: np.ndarray, style: int):
         nb = np.roll(np.roll(filled_any, dy, 0), dx, 1)
         border |= ~nb
     edge = filled_any & border & (cls == C_HAIR)
+    if style in (STYLE_AFRO, STYLE_HARD_HAT):
+        # The sheet's own line weight is about three pixels; match it so the
+        # new silhouettes do not look pasted on.
+        for step in (2, 3):
+            for dy, dx in ((step, 0), (-step, 0), (0, step), (0, -step)):
+                nb = np.roll(np.roll(filled_any, dy, 0), dx, 1)
+                edge |= filled_any & ~nb & (cls == C_HAIR)
     cls[edge] = C_OUTLINE
     del alpha_keep, hair_mid
     return cls, shade
@@ -302,6 +412,8 @@ def build_masks():
                 a[(cls == C_OUTLINE) & (a < 200)] = 255
                 m[y:y + h, x:x + w, 0] = cls * 32
                 m[y:y + h, x:x + w, 1] = (shade * 255).astype(np.uint8)
+                legs = (cls == C_ARMOR) & (np.arange(h)[:, None] >= h * UNDERSUIT_FROM)
+                m[y:y + h, x:x + w, 2] = np.where(legs, 255, 0).astype(np.uint8)
                 m[y:y + h, x:x + w, 3] = a
         masks.append(m)
     return sheet, masks
@@ -322,7 +434,7 @@ def tint_ramp(base_hex: str, t: np.ndarray, lo: float = 0.45, hi: float = 1.12) 
     return np.clip(out, 0, 255)
 
 
-def colourize(sheet_px: np.ndarray, mask: np.ndarray, skin: int, hair: int, armor_hex: str, accent_hex: str, lens_hex: str) -> np.ndarray:
+def colourize(sheet_px: np.ndarray, mask: np.ndarray, skin: int, hair: int, armor_hex: str, accent_hex: str, lens_hex: str, undersuit_hex: str | None = None) -> np.ndarray:
     """Python mirror of HashRaceCharacterVariants.colourize (runtime)."""
     out = sheet_px.astype(np.float32).copy()
     cls = mask[..., 0] // 32
@@ -338,6 +450,10 @@ def colourize(sheet_px: np.ndarray, mask: np.ndarray, skin: int, hair: int, armo
         m = cls == c
         if m.any():
             out[..., :3][m] = fn(t[m])
+    if undersuit_hex:
+        legs = (cls == C_ARMOR) & (mask[..., 2] > 127)
+        if legs.any():
+            out[..., :3][legs] = tint_ramp(undersuit_hex, t[legs], 0.62, 1.04)
     out[..., :3][cls == C_OUTLINE] = (14, 13, 13)
     out[cls == C_REMOVED] = 0
     return np.clip(out, 0, 255).astype(np.uint8)
@@ -348,8 +464,9 @@ def frame_offset(w: int, h: int):
 
 
 def cast_block(sheet: np.ndarray, masks, person) -> np.ndarray:
-    _, skin, style, hair, armor_i, accent, lens = person
-    coloured = colourize(sheet, masks[style], skin, hair, ARMOR_COLORS[armor_i][1], accent, lens)
+    _, skin, style, hair, armor_i, accent, lens = person[:7]
+    undersuit = person[7] if len(person) > 7 else None
+    coloured = colourize(sheet, masks[style], skin, hair, ARMOR_COLORS[armor_i][1], accent, lens, undersuit)
     cw, ch = CAST_CELL
     block = np.zeros((ch * 4, cw * 5, 4), np.uint8)
     for row, facing in enumerate(FACINGS):
@@ -376,9 +493,11 @@ def write_palettes() -> None:
             rows.append('    {"name":"%s", "ramp":[%s]},' % (name, ", ".join('Color("%s")' % s for s in stops)))
         return "\n".join(rows)
     cast_rows = []
-    for name, skin, style, hair, armor_i, accent, lens in NPC_CAST:
-        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "armor":%d, "accent":Color("%s"), "lens":Color("%s")},'
-                         % (name, skin, style, hair, armor_i, accent, lens))
+    for person in NPC_CAST:
+        name, skin, style, hair, armor_i, accent, lens = person[:7]
+        undersuit = person[7] if len(person) > 7 else ARMOR_COLORS[armor_i][1]
+        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "armor":%d, "accent":Color("%s"), "lens":Color("%s"), "undersuit":Color("%s")},'
+                         % (name, skin, style, hair, armor_i, accent, lens, undersuit))
     text = f'''extends RefCounted
 class_name HashRaceCharacterPalettes
 # Generated by tools/generate_character_variants.py. Edit the generator, not this file.

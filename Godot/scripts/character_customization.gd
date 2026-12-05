@@ -67,7 +67,9 @@ const OUTFITS: Array = [
     {"id":"silicon_tech", "name":"Silicon Tech", "cost":18000.0, "primary":Color("21182f"), "secondary":Color("60447a"), "neon":Color("bd8cff"), "armor":Color("7a5c9e")},
     {"id":"hydro_tech", "name":"Hydro Tech", "cost":24000.0, "primary":Color("0f2930"), "secondary":Color("276b75"), "neon":Color("4df0ff"), "armor":Color("3a8f94")},
     {"id":"executive_miner", "name":"Executive Miner", "cost":35000.0, "primary":Color("2a2418"), "secondary":Color("725c2f"), "neon":Color("ffd36e"), "armor":Color("d1b064")},
-    {"id":"night_shift", "name":"Night Shift", "cost":50000.0, "primary":Color("120f1d"), "secondary":Color("3f315b"), "neon":Color("ff66c4"), "armor":Color("3a3450")}
+    {"id":"night_shift", "name":"Night Shift", "cost":50000.0, "primary":Color("120f1d"), "secondary":Color("3f315b"), "neon":Color("ff66c4"), "armor":Color("3a3450")},
+    # White chest and arm plates over a dark undersuit, from the campus concept sheet.
+    {"id":"block_runner", "name":"Block Runner", "cost":15000.0, "primary":Color("1d2230"), "secondary":Color("ff6a00"), "neon":Color("39ff75"), "armor":Color("f4f6f7"), "undersuit":Color("1d2230")}
 ]
 
 # Ready-made people in the player's build. Picking one fills in every identity
@@ -83,6 +85,8 @@ const CHARACTER_PRESETS: Array = [
     {"name":"Yuki", "skin":4, "hair_style":3, "hair_color":5, "suit":3, "gender":0},
     {"name":"Ines", "skin":2, "hair_style":4, "hair_color":6, "suit":4, "gender":1},
     {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":2},
+    {"name":"Zuri", "skin":1, "hair_style":5, "hair_color":0, "suit":0, "gender":0},
+    {"name":"Rex", "skin":1, "hair_style":6, "hair_color":7, "suit":0, "gender":2},
 ]
 
 static func hair_style_name(index: int) -> String:
@@ -103,6 +107,9 @@ static func preset(index: int) -> Dictionary:
 static func outfit_armor(index: int) -> Color:
     return Color(outfit(index).get("armor", Color("f4f6f7")))
 
+static func outfit_undersuit(index: int) -> Color:
+    return Color(outfit(index).get("undersuit", outfit_armor(index)))
+
 ## Everything the sprite builder needs from a player-like dictionary.
 static func look_for(state: Dictionary) -> Dictionary:
     return {
@@ -111,12 +118,13 @@ static func look_for(state: Dictionary) -> Dictionary:
         "hair_color": int(state.get("hair_color_idx", DEFAULT_HAIR_COLOR)),
         "accent": Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"]),
         "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
+        "undersuit": outfit_undersuit(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
         "lens": scouter_lens_color(int(state.get("scouter_color_idx", DEFAULT_SCOUTER_COLOR))),
     }
 
 static func look_key(state: Dictionary) -> String:
     var look := look_for(state)
-    return "%d|%d|%d|%s|%s|%s" % [look["skin"], look["hair_style"], look["hair_color"], Color(look["accent"]).to_html(), Color(look["armor"]).to_html(), Color(look["lens"]).to_html()]
+    return "%d|%d|%d|%s|%s|%s|%s" % [look["skin"], look["hair_style"], look["hair_color"], Color(look["accent"]).to_html(), Color(look["armor"]).to_html(), Color(look["lens"]).to_html(), Color(look["undersuit"]).to_html()]
 
 static func skin_tone(index: int) -> Dictionary:
     return SKIN_TONES[clampi(index, 0, SKIN_TONES.size() - 1)]

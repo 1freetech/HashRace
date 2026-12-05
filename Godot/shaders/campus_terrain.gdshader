@@ -4,7 +4,7 @@ render_mode unshaded;
 // Hash Race campus terrain. One full-map pass replaces per-tile flat fills:
 // pixel-snapped grass with tonal patches, tufts and flowers; asphalt service
 // roads with concrete curbs and lane dashes; animated water with shallows,
-// foam and a sandy bank; and a forest canopy outside the playable bounds.
+// foam and a rocky boulder bank; and a forest canopy outside the playable bounds.
 // The navigation tile map is uploaded as an R8 texture (one texel per tile).
 
 uniform sampler2D tile_map : filter_nearest, repeat_disable;
@@ -215,6 +215,40 @@ vec3 road_color(vec2 p, ivec2 c) {
 	return col;
 }
 
+// Rocky bank: rounded boulders from a cellular pattern, lit from the upper
+// left with a dark outline between stones, like a natural pond edge.
+// Returns alpha 0 where there is no stone (gaps show what lies beneath).
+vec4 shore_rock(vec2 p) {
+	float cell_size = 26.0;
+	vec2 cell = floor(p / cell_size);
+	float best = 1e5;
+	float second = 1e5;
+	vec2 best_center = vec2(0.0);
+	vec2 best_id = vec2(0.0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 n = cell + vec2(float(x), float(y));
+			vec2 center = (n + 0.2 + 0.6 * vec2(hash12(n + 1.7), hash12(n + 9.3))) * cell_size;
+			float dd = length(p - center);
+			if (dd < best) { second = best; best = dd; best_center = center; best_id = n; }
+			else if (dd < second) { second = dd; }
+		}
+	}
+	float radius = cell_size * (0.52 + hash12(best_id + 3.1) * 0.20);
+	if (best > radius) { return vec4(0.0); }
+	if (second - best < pixel_size * 0.9 || best > radius - pixel_size * 0.9) {
+		return vec4(0.20, 0.20, 0.19, 1.0);
+	}
+	float tint = hash12(best_id + 5.5);
+	vec3 base = tint < 0.5 ? vec3(0.561, 0.553, 0.514) : (tint < 0.8 ? vec3(0.522, 0.494, 0.447) : vec3(0.612, 0.596, 0.541));
+	vec2 rel = (p - best_center) / radius;
+	vec3 col = base;
+	if (rel.x + rel.y < -0.55) { col = base * 1.22 + vec3(0.03); }
+	else if (rel.x + rel.y > 0.50) { col = base * 0.72; }
+	if (hash12(floor(p / pixel_size) + 31.0) > 0.90) { col *= 0.92; }
+	return vec4(col, 1.0);
+}
+
 vec3 water_color(vec2 p, float t) {
 	vec3 deep = vec3(0.157, 0.369, 0.553);
 	vec3 mid = vec3(0.208, 0.471, 0.651);
@@ -224,6 +258,12 @@ vec3 water_color(vec2 p, float t) {
 	float wob = (fbm(p / 40.0 + vec2(t * 0.08, 0.0)) - 0.5) * 10.0;
 	float depth = shore + wob;
 	vec3 col = depth < 22.0 ? shallow : (depth < 70.0 ? mid : deep);
+	// Boulders spill a little way into the water so the bank is not a ruler line.
+	float spill = 4.0 + fbm(p / 30.0 + vec2(3.0, 8.0)) * 22.0;
+	if (shore < spill) {
+		vec4 rock = shore_rock(p);
+		if (rock.a > 0.0) { return rock.rgb; }
+	}
 	// Animated foam band that breathes against the bank.
 	float breathe = (sin(t * 1.4 + p.x * 0.02 + p.y * 0.015) * 0.5 + 0.5) * 4.0;
 	if (shore < pixel_size + breathe) {
@@ -300,15 +340,18 @@ void fragment() {
 		if (local.x < pixel_size || local.y < pixel_size) { col *= 0.86; }
 	} else {
 		col = grass_color(p);
-		// Sandy bank where grass meets water.
+		// Rocky bank where grass meets water: a ragged band of boulders over
+		// damp earth, with mossy darker grass just behind it.
 		float wd = dist_to(p, 0);
-		float bank = 10.0 + (fbm(p / 30.0) - 0.5) * 10.0;
+		float bank = 16.0 + fbm(p / 40.0) * 22.0;
 		if (wd < bank) {
-			vec3 sand = vec3(0.788, 0.718, 0.502);
-			vec3 wet = vec3(0.612, 0.557, 0.412);
-			col = wd < bank * 0.40 ? wet : sand;
-			if (hash12(floor(p / pixel_size) + 2.0) > 0.88) { col *= 0.90; }
+			vec4 rock = shore_rock(p);
+			vec3 earth = vec3(0.392, 0.345, 0.255);
+			if (hash12(floor(p / pixel_size) + 2.0) > 0.80) { earth *= 0.86; }
+			col = rock.a > 0.0 ? rock.rgb : earth;
 		} else if (wd < bank + pixel_size * 2.0) {
+			col *= 0.80;
+		} else if (wd < bank + pixel_size * 4.0) {
 			col *= 0.90;
 		}
 		// Concrete sidewalk with expansion joints along every road, then a

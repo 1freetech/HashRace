@@ -234,7 +234,7 @@ func _build_campus_scenery() -> void:
         return
     campus_scenery_built = true
     var textures := {}
-    for kind in [CampusScenery.KIND_OAK, CampusScenery.KIND_PINE, CampusScenery.KIND_BIRCH, CampusScenery.KIND_SHRUB, CampusScenery.KIND_ROCK]:
+    for kind in [CampusScenery.KIND_OAK, CampusScenery.KIND_PINE, CampusScenery.KIND_BIRCH, CampusScenery.KIND_SHRUB, CampusScenery.KIND_ROCK, CampusScenery.KIND_BUSH]:
         var variants: Array[Texture2D] = []
         for v in range(3):
             variants.append(CampusScenery.make_texture(kind, 7919 * (kind + 1) + v * 104729))
@@ -257,13 +257,6 @@ func _build_campus_scenery() -> void:
     var hq := _player_hq_center()
     avoid.append(Vector3(hq.x, hq.y, 420.0))
     avoid.append(Vector3(rep_pos.x, rep_pos.y, 160.0))
-    var props := get_node_or_null("ArchiveSpriteProps")
-    if props != null:
-        for raw_sprite in Array(props.get("live_sprites")):
-            var sprite := raw_sprite as Sprite2D
-            if sprite != null:
-                var sp := to_local(sprite.global_position)
-                avoid.append(Vector3(sp.x, sp.y - 20.0, 110.0))
     var cell_size: float = float(grid_nav.cell_size)
     for cy in range(art_rows):
         for cx in range(art_columns):
@@ -289,7 +282,7 @@ func _build_campus_scenery() -> void:
             var h := absi(cx * 73856093 ^ cy * 19349663) % 1000
             var grove := groves.get_noise_2d(center.x, center.y)
             var edge := minf(minf(center.x, WORLD_SIZE.x - center.x), minf(center.y, WORLD_SIZE.y - center.y))
-            var tree_chance := 0.10 + maxf(grove, 0.0) * 0.9
+            var tree_chance := 0.13 + maxf(grove, 0.0) * 0.9
             if edge < 140.0:
                 tree_chance += 0.35
             var jitter := Vector2(float(h % 17) - 8.0, float((h / 17) % 13) - 6.0)
@@ -301,13 +294,28 @@ func _build_campus_scenery() -> void:
                 elif h % 5 == 0:
                     tree_kind = CampusScenery.KIND_BIRCH
                 var tex_list: Array = textures[tree_kind]
-                campus_trees.append({"kind": tree_kind, "base": base, "texture": tex_list[h % tex_list.size()]})
-                var trunk: Vector2i = grid_nav.world_to_cell(base - Vector2(0.0, 6.0))
-                if grid_nav.is_walkable(trunk):
-                    grid_nav.set_blocked(trunk, true)
-                    campus_tree_blocked_cells.append(trunk)
-            elif float(h % 97) / 97.0 < 0.16:
-                var small_kind := CampusScenery.KIND_SHRUB if h % 4 != 0 else CampusScenery.KIND_ROCK
+                _add_campus_tree(tree_kind, base, tex_list[h % tex_list.size()])
+                # Groves read as tight clumps of overlapping crowns, edged
+                # with round bushes, rather than single evenly spaced trees.
+                if grove > 0.12 or edge < 140.0:
+                    var clump := [Vector2(-18.0, -8.0), Vector2(17.0, -10.0), Vector2(3.0, 11.0), Vector2(-14.0, 14.0)]
+                    var extra := 1 + h % 3
+                    for k in range(extra):
+                        var spot: Vector2 = (base + clump[(h + k) % clump.size()]).round()
+                        if _campus_spot_clear(spot, avoid):
+                            var kind_k := tree_kind if (h + k) % 3 != 0 else CampusScenery.KIND_OAK
+                            var list_k: Array = textures[kind_k]
+                            _add_campus_tree(kind_k, spot, list_k[(h + k) % list_k.size()])
+                    var bush_spot: Vector2 = (base + Vector2(22.0 if h % 2 == 0 else -24.0, 16.0)).round()
+                    if h % 3 != 1 and _campus_spot_clear(bush_spot, avoid):
+                        var bush_list: Array = textures[CampusScenery.KIND_BUSH]
+                        campus_ground_scenery.append({"kind": CampusScenery.KIND_BUSH, "base": bush_spot, "texture": bush_list[h % bush_list.size()]})
+            elif float(h % 97) / 97.0 < 0.20:
+                var small_kind := CampusScenery.KIND_BUSH
+                if h % 5 == 0:
+                    small_kind = CampusScenery.KIND_ROCK
+                elif h % 5 == 1:
+                    small_kind = CampusScenery.KIND_SHRUB
                 var small_list: Array = textures[small_kind]
                 campus_ground_scenery.append({"kind": small_kind, "base": base, "texture": small_list[h % small_list.size()]})
     _place_campus_street_lights(avoid)
@@ -315,12 +323,37 @@ func _build_campus_scenery() -> void:
     set_meta("hashrace_campus_scenery_trees", campus_trees.size())
     queue_redraw()
 
+func _add_campus_tree(kind: int, base: Vector2, texture: Texture2D) -> void:
+    campus_trees.append({"kind": kind, "base": base, "texture": texture})
+    var trunk: Vector2i = grid_nav.world_to_cell(base - Vector2(0.0, 6.0))
+    if grid_nav.is_walkable(trunk):
+        grid_nav.set_blocked(trunk, true)
+        campus_tree_blocked_cells.append(trunk)
+
+# A clump member may only stand on open lawn, off any path, away from the
+# places the main pass keeps clear.
+func _campus_spot_clear(spot: Vector2, avoid: Array[Vector3]) -> bool:
+    if spot.x < 24.0 or spot.y < 24.0 or spot.x > WORLD_SIZE.x - 24.0 or spot.y > WORLD_SIZE.y - 24.0:
+        return false
+    for dy in [-20.0, 0.0, 12.0]:
+        for dx in [-16.0, 0.0, 16.0]:
+            var tile := int(art_cells.get(Vector2i(int((spot.x + dx) / ART_TILE_SIZE), int((spot.y + dy) / ART_TILE_SIZE)), TILE_GRASS))
+            if tile != TILE_GRASS and tile != TILE_GRASS_DARK:
+                return false
+    if not grid_nav.world_is_walkable(spot - Vector2(0.0, 6.0)):
+        return false
+    for a in avoid:
+        if spot.distance_to(Vector2(a.x, a.y)) < a.z:
+            return false
+    return true
+
 # Street lights stand on the sidewalk every few tiles along straight road
 # runs, alternating sides. They are thin, so they do not block navigation.
 func _place_campus_street_lights(avoid: Array[Vector3]) -> void:
     var lamp_tex := CampusScenery.make_texture(CampusScenery.KIND_LAMP, 1)
     var spacing := 5
     var lamps := 0
+    var benches := 0
     for cy in range(art_rows):
         for cx in range(art_columns):
             var cell := Vector2i(cx, cy)
@@ -351,7 +384,20 @@ func _place_campus_street_lights(avoid: Array[Vector3]) -> void:
                 continue
             campus_trees.append({"kind": CampusScenery.KIND_LAMP, "base": base, "texture": lamp_tex})
             lamps += 1
+            # Every other light gets a park bench beside it on the same verge.
+            if lamps % 2 == 0:
+                var along := Vector2(30.0, -2.0) if (l and r) else Vector2(0.0, 30.0)
+                var bench_base := (base + along).round()
+                var bench_clear := true
+                for a in avoid:
+                    if bench_base.distance_to(Vector2(a.x, a.y)) < minf(a.z, 70.0):
+                        bench_clear = false
+                        break
+                if bench_clear:
+                    campus_trees.append({"kind": CampusScenery.KIND_BENCH, "base": bench_base, "texture": CampusScenery.prop_texture(CampusScenery.KIND_BENCH)})
+                    benches += 1
     set_meta("hashrace_campus_street_lights", lamps)
+    set_meta("hashrace_campus_benches", benches)
 
 func _campus_player_foot_y() -> float:
     return rep_pos.y + 43.0
@@ -373,30 +419,6 @@ func _campus_rect_visible(rect: Rect2) -> bool:
     return Rect2(focus - half, half * 2.0).grow(80.0).intersects(rect)
 
 func _draw_campus_ground_scenery() -> void:
-    # Fenced gravel yards under each cluster of promoted equipment.
-    var props := get_node_or_null("ArchiveSpriteProps")
-    if props != null:
-        var rects: Array[Rect2] = []
-        for raw_sprite in Array(props.get("live_sprites")):
-            var sprite := raw_sprite as Sprite2D
-            if sprite == null or sprite.texture == null:
-                continue
-            var size := sprite.texture.get_size() * sprite.scale
-            var foot := to_local(sprite.global_position)
-            rects.append(Rect2(foot - Vector2(size.x * 0.5, 22.0), Vector2(size.x, 30.0)))
-        rects.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.y < b.position.y or (is_equal_approx(a.position.y, b.position.y) and a.position.x < b.position.x))
-        var yards: Array[Rect2] = []
-        for r in rects:
-            if not yards.is_empty():
-                var last: Rect2 = yards[yards.size() - 1]
-                if absf(last.position.y - r.position.y) < 24.0 and r.position.x - last.end.x < 40.0:
-                    yards[yards.size() - 1] = last.merge(r)
-                    continue
-            yards.append(r)
-        for i in range(yards.size()):
-            var yard: Rect2 = yards[i].grow_individual(12.0, 6.0, 12.0, 6.0)
-            if _campus_rect_visible(yard):
-                CampusScenery.draw_equipment_yard(self, yard, 4099 + i)
     # Docks under representatives whose post is out over the water.
     for raw in entities:
         var entity: Dictionary = raw
@@ -418,7 +440,8 @@ func _draw_campus_ground_scenery() -> void:
     var foot_y := _campus_player_foot_y()
     for item in campus_trees:
         var base: Vector2 = item["base"]
-        if int(item["kind"]) != CampusScenery.KIND_LAMP and _campus_scenery_visible(base):
+        var shadow_kind := int(item["kind"])
+        if shadow_kind != CampusScenery.KIND_LAMP and shadow_kind != CampusScenery.KIND_BENCH and _campus_scenery_visible(base):
             CampusScenery.draw_tree_shadow(self, item["texture"], base)
     for item in campus_trees:
         var base: Vector2 = item["base"]
@@ -1647,7 +1670,9 @@ func _npc_cast_index(entity: Dictionary) -> int:
             var e: Dictionary = raw
             var kind := String(e.get("kind", ""))
             if kind == "partner_rep" or kind == "rival_rep":
-                npc_cast_assignment[String(e.get("name", ""))] = next % CharacterVariants.cast_size()
+                # Step through the cast with a stride that is coprime with its
+                # size, so the newer spin-off crew is not left at the end.
+                npc_cast_assignment[String(e.get("name", ""))] = (next * 5 + 12) % CharacterVariants.cast_size()
                 next += 1
     var key := String(entity.get("name", ""))
     if not npc_cast_assignment.has(key):

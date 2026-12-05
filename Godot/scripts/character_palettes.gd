@@ -12,7 +12,7 @@ const CLASS_SCOUTER := 6
 const CLASS_OUTLINE := 7
 const OUTLINE_COLOR := Color("0e0d0d")
 
-const HAIR_STYLES: Array = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk"]
+const HAIR_STYLES: Array = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Afro", "Hard Hat"]
 
 const SKIN_RAMPS: Array = [
     {"name":"Deep", "ramp":[Color("2b1710"), Color("4a2a1c"), Color("643a27"), Color("7e4c33"), Color("9a6245")]},
@@ -31,6 +31,8 @@ const HAIR_RAMPS: Array = [
     {"name":"Silver", "ramp":[Color("3c3f45"), Color("62666e"), Color("8c9098"), Color("b4b8bf"), Color("dcdfe4")]},
     {"name":"Teal Dye", "ramp":[Color("0b3a3c"), Color("13605f"), Color("1f8784"), Color("36ada6"), Color("64d3c8")]},
     {"name":"Pink Dye", "ramp":[Color("4a1030"), Color("7a1f50"), Color("a83472"), Color("cf5294"), Color("ee7fb6")]},
+    {"name":"Safety Yellow", "ramp":[Color("6b4a0a"), Color("a8770f"), Color("d9a21c"), Color("f2c230"), Color("ffe27a")]},
+    {"name":"Safety Orange", "ramp":[Color("6a2508"), Color("a8420f"), Color("d9631c"), Color("f28a30"), Color("ffb877")]},
 ]
 
 const ARMOR_COLORS: Array = [
@@ -46,18 +48,25 @@ const ARMOR_COLORS: Array = [
 
 # Supporting cast baked into art/characters/npc_cast_atlas.png in this order.
 const NPC_CAST: Array = [
-    {"name":"Maya Okafor", "skin":0, "hair_style":2, "hair_color":0, "armor":2, "accent":Color("f2c230"), "lens":Color("52e7ff")},
-    {"name":"Theo Lindqvist", "skin":5, "hair_style":1, "hair_color":3, "armor":1, "accent":Color("4b7cff"), "lens":Color("52e7ff")},
-    {"name":"Priya Raman", "skin":2, "hair_style":3, "hair_color":0, "armor":4, "accent":Color("ff66c4"), "lens":Color("ffd36e")},
-    {"name":"Diego Alvarez", "skin":3, "hair_style":4, "hair_color":1, "armor":0, "accent":Color("ff5c68"), "lens":Color("39ff75")},
-    {"name":"Hana Sato", "skin":4, "hair_style":2, "hair_color":0, "armor":5, "accent":Color("bd8cff"), "lens":Color("bd8cff")},
-    {"name":"Kwame Mensah", "skin":1, "hair_style":1, "hair_color":0, "armor":3, "accent":Color("39ff75"), "lens":Color("39ff75")},
-    {"name":"Elena Petrova", "skin":5, "hair_style":3, "hair_color":4, "armor":6, "accent":Color("52e7ff"), "lens":Color("52e7ff")},
-    {"name":"Jamal Brooks", "skin":0, "hair_style":0, "hair_color":1, "armor":1, "accent":Color("ff8d28"), "lens":Color("ff8d28")},
-    {"name":"Sofia Reyes", "skin":3, "hair_style":2, "hair_color":2, "armor":7, "accent":Color("3fb6a0"), "lens":Color("ffd36e")},
-    {"name":"Arjun Mehta", "skin":2, "hair_style":1, "hair_color":0, "armor":2, "accent":Color("ffd36e"), "lens":Color("52e7ff")},
-    {"name":"Nia Walker", "skin":1, "hair_style":3, "hair_color":6, "armor":0, "accent":Color("ff66c4"), "lens":Color("ff66c4")},
-    {"name":"Lukas Weber", "skin":4, "hair_style":4, "hair_color":5, "armor":1, "accent":Color("39ff75"), "lens":Color("39ff75")},
+    {"name":"Maya Okafor", "skin":0, "hair_style":2, "hair_color":0, "armor":2, "accent":Color("f2c230"), "lens":Color("52e7ff"), "undersuit":Color("34507a")},
+    {"name":"Theo Lindqvist", "skin":5, "hair_style":1, "hair_color":3, "armor":1, "accent":Color("4b7cff"), "lens":Color("52e7ff"), "undersuit":Color("5a6168")},
+    {"name":"Priya Raman", "skin":2, "hair_style":3, "hair_color":0, "armor":4, "accent":Color("ff66c4"), "lens":Color("ffd36e"), "undersuit":Color("3f8f8a")},
+    {"name":"Diego Alvarez", "skin":3, "hair_style":4, "hair_color":1, "armor":0, "accent":Color("ff5c68"), "lens":Color("39ff75"), "undersuit":Color("f4f6f7")},
+    {"name":"Hana Sato", "skin":4, "hair_style":2, "hair_color":0, "armor":5, "accent":Color("bd8cff"), "lens":Color("bd8cff"), "undersuit":Color("8a3446")},
+    {"name":"Kwame Mensah", "skin":1, "hair_style":1, "hair_color":0, "armor":3, "accent":Color("39ff75"), "lens":Color("39ff75"), "undersuit":Color("c2ad7e")},
+    {"name":"Elena Petrova", "skin":5, "hair_style":3, "hair_color":4, "armor":6, "accent":Color("52e7ff"), "lens":Color("52e7ff"), "undersuit":Color("5d7fa8")},
+    {"name":"Jamal Brooks", "skin":0, "hair_style":0, "hair_color":1, "armor":1, "accent":Color("ff8d28"), "lens":Color("ff8d28"), "undersuit":Color("5a6168")},
+    {"name":"Sofia Reyes", "skin":3, "hair_style":2, "hair_color":2, "armor":7, "accent":Color("3fb6a0"), "lens":Color("ffd36e"), "undersuit":Color("e0d3b4")},
+    {"name":"Arjun Mehta", "skin":2, "hair_style":1, "hair_color":0, "armor":2, "accent":Color("ffd36e"), "lens":Color("52e7ff"), "undersuit":Color("34507a")},
+    {"name":"Nia Walker", "skin":1, "hair_style":3, "hair_color":6, "armor":0, "accent":Color("ff66c4"), "lens":Color("ff66c4"), "undersuit":Color("f4f6f7")},
+    {"name":"Lukas Weber", "skin":4, "hair_style":4, "hair_color":5, "armor":1, "accent":Color("39ff75"), "lens":Color("39ff75"), "undersuit":Color("5a6168")},
+    {"name":"Rex Okoro", "skin":1, "hair_style":6, "hair_color":7, "armor":0, "accent":Color("ff8d28"), "lens":Color("39ff75"), "undersuit":Color("1d2230")},
+    {"name":"Dana Cruz", "skin":3, "hair_style":6, "hair_color":7, "armor":1, "accent":Color("f2c230"), "lens":Color("52e7ff"), "undersuit":Color("1d2230")},
+    {"name":"Ivo Marsh", "skin":4, "hair_style":6, "hair_color":8, "armor":0, "accent":Color("ff6a00"), "lens":Color("39ff75"), "undersuit":Color("283040")},
+    {"name":"Dr. Ada Quinn", "skin":5, "hair_style":1, "hair_color":4, "armor":0, "accent":Color("52e7ff"), "lens":Color("52e7ff"), "undersuit":Color("f4f6f7")},
+    {"name":"Medic Tomas Reyes", "skin":2, "hair_style":1, "hair_color":1, "armor":0, "accent":Color("ff3b3b"), "lens":Color("ff5c68"), "undersuit":Color("f4f6f7")},
+    {"name":"Zuri Adeyemi", "skin":0, "hair_style":5, "hair_color":0, "armor":0, "accent":Color("ff6a00"), "lens":Color("39ff75"), "undersuit":Color("1d2230")},
+    {"name":"Kofi Asante", "skin":1, "hair_style":5, "hair_color":1, "armor":1, "accent":Color("39ff75"), "lens":Color("39ff75"), "undersuit":Color("121418")},
 ]
 const CAST_CELL := Vector2i(80, 120)
 const CAST_FOOT := Vector2i(40, 116)

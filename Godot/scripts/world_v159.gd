@@ -93,9 +93,16 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
         VisualStack.snap_to_pixel(Vector2(x0 - unit.x * 3.0, ground_y - unit.y * 4.0)),
         Vector2(roundf(x1 - x0 + unit.x * 6.0), roundf(unit.y * 7.0 + 4.0))
     )
-    draw_rect(apron, Color("8d918a"), true)
-    draw_rect(Rect2(apron.position, Vector2(apron.size.x, 2.0)), Color("b4b8ae"), true)
-    draw_rect(Rect2(Vector2(apron.position.x, apron.end.y - 2.0), Vector2(apron.size.x, 2.0)), Color("62675f"), true)
+    # Stone-paved forecourt: warm slabs with joints, a lit front kerb and a
+    # darker back edge, instead of a flat grey strip.
+    draw_rect(apron, Color("a39d8c"), true)
+    var slab_x := apron.position.x + 12.0
+    while slab_x < apron.end.x - 2.0:
+        draw_rect(Rect2(Vector2(slab_x, apron.position.y + 2.0), Vector2(2.0, apron.size.y - 4.0)), Color("8a8474"), true)
+        slab_x += 14.0
+    draw_rect(Rect2(Vector2(apron.position.x, apron.position.y + apron.size.y * 0.5), Vector2(apron.size.x, 2.0)), Color("8a8474"), true)
+    draw_rect(Rect2(apron.position, Vector2(apron.size.x, 2.0)), Color("c9c2ad"), true)
+    draw_rect(Rect2(Vector2(apron.position.x, apron.end.y - 2.0), Vector2(apron.size.x, 2.0)), Color("6b6556"), true)
     var walk_w := roundf(unit.x * 24.0)
     var door_frame_x := float(FacilityBuildingSheet.DOOR_X[frame])
     if rival_variant > 0:
@@ -114,14 +121,32 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
             break
         probe_y += 8.0
     var walk := Rect2(VisualStack.snap_to_pixel(Vector2(door_x - walk_w * 0.5, apron.end.y)), Vector2(walk_w, walk_len))
-    draw_rect(walk, Color("9a9d94"), true)
-    draw_rect(Rect2(walk.position, Vector2(2.0, walk.size.y)), Color("b4b8ae"), true)
-    draw_rect(Rect2(Vector2(walk.end.x - 2.0, walk.position.y), Vector2(2.0, walk.size.y)), Color("6d7169"), true)
+    # Packed gravel path with speckled stones and dark edging.
+    draw_rect(walk, Color("b8a47c"), true)
+    var gravel := RandomNumberGenerator.new()
+    gravel.seed = int(door_x * 31.0 + ground_y * 17.0)
+    for _i in range(int(walk.size.x * walk.size.y / 36.0)):
+        var gp := Vector2(
+            floorf(gravel.randf_range(walk.position.x + 2.0, walk.end.x - 4.0) / 2.0) * 2.0,
+            floorf(gravel.randf_range(walk.position.y, walk.end.y - 2.0) / 2.0) * 2.0
+        )
+        draw_rect(Rect2(gp, Vector2(2.0, 2.0)), Color("9c8862") if gravel.randf() < 0.65 else Color("d6c49c"), true)
+    draw_rect(Rect2(walk.position, Vector2(2.0, walk.size.y)), Color("7d6c4c"), true)
+    draw_rect(Rect2(Vector2(walk.end.x - 2.0, walk.position.y), Vector2(2.0, walk.size.y)), Color("7d6c4c"), true)
 
     if rival_variant > 0:
         draw_texture_rect_region(variant_tex, dest, FacilityBuildingSheet.rival_variant_rect(rival_variant))
     else:
         draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
+
+    # Entrance dressing: clipped shrubs in stone planters either side of the
+    # door, and a stack of supply crates against the side of some buildings.
+    var front_y := apron.end.y - 3.0
+    HashRaceCampusScenery.draw_prop(self, HashRaceCampusScenery.KIND_PLANTER, Vector2(door_x - walk_w * 0.5 - 14.0, front_y))
+    HashRaceCampusScenery.draw_prop(self, HashRaceCampusScenery.KIND_PLANTER, Vector2(door_x + walk_w * 0.5 + 14.0, front_y))
+    var dressing := posmod(idx * 5 + 1, 3)
+    if dressing == 0:
+        HashRaceCampusScenery.draw_prop(self, HashRaceCampusScenery.KIND_CRATES, Vector2(x1 + 14.0, ground_y + 2.0), int(pos.x) % 2)
 
     # Company identity lives on the building itself: rival HQs repaint their
     # facade band and stack bands; the player HQ keeps its authored accent.

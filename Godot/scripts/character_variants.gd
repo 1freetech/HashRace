@@ -74,7 +74,9 @@ static func _tint_lut(base: Color, lo: float, hi: float) -> PackedByteArray:
 		lut[i * 3 + 2] = clampi(int(c.b * 255.0), 0, 255)
 	return lut
 
-## look keys: skin, hair_style, hair_color (ints); accent, armor, lens (Colors).
+## look keys: skin, hair_style, hair_color (ints); accent, armor, lens and
+## optional undersuit (Colors). The mask's blue channel marks leg armour, which
+## takes the undersuit colour; without one it matches the armour plates.
 static func build_texture(look: Dictionary) -> Texture2D:
 	if not _load_inputs():
 		return null
@@ -88,6 +90,11 @@ static func build_texture(look: Dictionary) -> Texture2D:
 		Palettes.CLASS_ACCENT: _tint_lut(Color(look.get("accent", Color("ff6a00"))), 0.55, 1.10),
 		Palettes.CLASS_SCOUTER: _tint_lut(Color(look.get("lens", Color("39ff75"))), 0.45, 1.15),
 	}
+	var armor_color := Color(look.get("armor", Color("f4f6f7")))
+	var undersuit_color := Color(look.get("undersuit", armor_color))
+	var undersuit_lut := PackedByteArray()
+	if undersuit_color != armor_color:
+		undersuit_lut = _tint_lut(undersuit_color, 0.62, 1.04)
 	var outline := Palettes.OUTLINE_COLOR
 	var base := _base_image.get_data()
 	var mask := _mask_image.get_data()
@@ -114,6 +121,8 @@ static func build_texture(look: Dictionary) -> Texture2D:
 						out[i + 2] = int(outline.b8)
 						continue
 					var lut: PackedByteArray = luts.get(cls, PackedByteArray())
+					if cls == Palettes.CLASS_ARMOR and not undersuit_lut.is_empty() and mask[mi + 2] > 127:
+						lut = undersuit_lut
 					if lut.is_empty():
 						continue
 					var s := mask[mi + 1] * 3
