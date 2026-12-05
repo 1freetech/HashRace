@@ -83,6 +83,9 @@ const CHARACTER_PRESETS: Array = [
     {"name":"Yuki", "skin":4, "hair_style":3, "hair_color":5, "suit":3, "gender":0},
     {"name":"Ines", "skin":2, "hair_style":4, "hair_color":6, "suit":4, "gender":1},
     {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":2},
+    {"name":"Sam", "skin":3, "hair_style":5, "hair_color":1, "suit":0, "gender":0},
+    {"name":"Zoe", "skin":5, "hair_style":6, "hair_color":2, "suit":3, "gender":1},
+    {"name":"Hank", "skin":1, "hair_style":7, "hair_color":0, "suit":0, "gender":2},
 ]
 
 static func hair_style_name(index: int) -> String:
@@ -112,6 +115,7 @@ static func look_for(state: Dictionary) -> Dictionary:
         "accent": Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"]),
         "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
         "lens": scouter_lens_color(int(state.get("scouter_color_idx", DEFAULT_SCOUTER_COLOR))),
+        "hat": Palettes.HAT_DEFAULT,
     }
 
 static func look_key(state: Dictionary) -> String:
