@@ -31,13 +31,8 @@ func _capture() -> void:
             runtime_state = Dictionary(scene.call("debug_v165_runtime_state"))
         _fail("current v0.165 runtime validation failed: %s" % str(runtime_state))
         return
-    var props := scene.get_node_or_null("ArchiveSpriteProps")
-    if props == null or not props.has_method("debug_ready") or not bool(props.call("debug_ready")):
-        _fail("promoted campus equipment layer is not live")
-        return
-    var survey := props.get_node_or_null("EquipmentSurvey")
-    if survey == null or not survey.has_method("debug_ready") or not bool(survey.call("debug_ready")):
-        _fail("equipment operations gameplay is not live")
+    if scene.get_node_or_null("ArchiveSpriteProps") != null:
+        _fail("removed archive utility props are back in the live world")
         return
 
     scene.queue_redraw()
@@ -54,5 +49,5 @@ func _capture() -> void:
     if image.save_png(ProjectSettings.globalize_path(OUTPUT)) != OK:
         _fail("screenshot save failed")
         return
-    print("GAMEPLAY PROOF PASS: live world_v165 runtime + equipment operations layer; " + ProjectSettings.globalize_path(OUTPUT))
+    print("GAMEPLAY PROOF PASS: live world_v165 runtime; " + ProjectSettings.globalize_path(OUTPUT))
     quit(0)
