@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
-"""Generate the Hash Race character-variant assets from the approved player sheet.
+"""Generate the Hash Race character build assets from the approved player sheet.
 
-The approved 32-pose player sheet (art/characters/default_player_sheet.png) is
-the single source of the chibi build. This tool splits every runtime frame
-(5 poses x 4 facings) into parts, reshapes the hair into several styles inside
-the original frame boxes, and writes:
+Every character in the live game (the player, named rivals, campus staff, the
+utility field operator and every street representative) uses one chibi build:
+the approved 32-pose player sheet (art/characters/default_player_sheet.png).
+This tool splits the 20 runtime frames (idle + 4 walk poses x 4 facings) into
+parts, reshapes the hair/headwear inside each frame, cleans the result, and
+writes:
 
-  art/characters/player_style_masks.png
-      One 1536x1024 mask per hair style stacked vertically (1536 x 1024*N).
-      Per pixel: R = part class * 32, G = shade (0-255), A = alpha.
-      Classes: 0 removed, 1 keep sheet colour, 2 skin, 3 hair, 4 suit accent,
-      5 armour, 6 scouter lens, 7 outline.
-      The game recolours parts with the palette ramps below at runtime, so the
-      player can combine any skin tone, hair style/colour and suit.
+  art/characters/character_base_compact.png   800x960
+      The approved frames relocated into a compact 5x4 grid of 160x240 cells
+      (feet at 80,232), with the soft brown alpha fringe turned into a crisp
+      outline so recoloured characters never carry a halo.
+
+  art/characters/character_style_masks.png    800 x 960*STYLES
+      One compact mask per hair style, stacked vertically. Per pixel:
+      R = part class * 16, G = shade (0-255), A = alpha.
+      Classes: 0 removed, 1 keep base colour, 2 skin, 3 hair, 4 suit accent,
+      5 armour, 6 scouter lens, 7 outline, 8 hat.
 
   art/characters/npc_cast_atlas.png
-      A compact half-resolution atlas of pre-coloured supporting characters in
-      the same build (one 400x480 block per person: 5 poses x 4 facings of
-      80x120 cells, feet at (40, 116)).
+      The supporting cast pre-coloured at the on-screen size (60x90 cells:
+      at the default 0.75 camera zoom one texel is one screen pixel), using a
+      premultiplied Lanczos downscale and a hard alpha edge. One 300x360 block
+      per person, CAST_COLUMNS blocks per row.
 
   scripts/character_palettes.gd
-      Generated palette ramps, style names and the NPC cast list shared with
-      the runtime builder.
+      Generated ramps, style names and the cast list shared with the runtime
+      builder (scripts/character_variants.gd).
 
 Run: python3 tools/generate_character_variants.py [--preview out.png]
 """
@@ -37,15 +43,18 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 GODOT = ROOT / "Godot"
 SHEET = GODOT / "art/characters/default_player_sheet.png"
-MASK_OUT = GODOT / "art/characters/player_style_masks.png"
+BASE_OUT = GODOT / "art/characters/character_base_compact.png"
+MASK_OUT = GODOT / "art/characters/character_style_masks.png"
 CAST_OUT = GODOT / "art/characters/npc_cast_atlas.png"
 PALETTE_OUT = GODOT / "scripts/character_palettes.gd"
+LEGACY = [GODOT / "art/characters/player_style_masks.png"]
 
-SHEET_W, SHEET_H = 1536, 1024
 FRAME_W, FRAME_H = 160, 240
 FOOT = (80, 232)
 FACINGS = ["down", "left", "right", "up"]
 EFFECTIVE = [0, 1, 3, 5, 7]
+POSES = len(EFFECTIVE)
+COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
 FRAME_REGIONS = {
     "down": [(58, 41, 125, 216), (250, 40, 125, 219), (434, 41, 125, 217), (618, 40, 124, 218), (803, 41, 124, 217), (983, 40, 125, 218), (1167, 40, 124, 219), (1354, 40, 124, 218)],
     "left": [(60, 273, 131, 221), (251, 273, 128, 221), (436, 273, 131, 221), (618, 273, 135, 221), (803, 274, 131, 221), (988, 273, 130, 221), (1170, 274, 133, 220), (1354, 274, 128, 220)],
@@ -53,14 +62,15 @@ FRAME_REGIONS = {
     "up": [(56, 745, 131, 222), (245, 745, 130, 225), (431, 745, 128, 225), (614, 745, 130, 225), (798, 745, 129, 225), (979, 745, 131, 225), (1163, 745, 133, 225), (1354, 745, 130, 222)],
 }
 
-C_REMOVED, C_BASE, C_SKIN, C_HAIR, C_ACCENT, C_ARMOR, C_SCOUTER, C_OUTLINE = range(8)
+C_REMOVED, C_BASE, C_SKIN, C_HAIR, C_ACCENT, C_ARMOR, C_SCOUTER, C_OUTLINE, C_HAT = range(9)
+CLASS_SCALE = 16
+OUTLINE_RGB = (14, 13, 13)
 
-# Shade windows: the sheet value range each recolourable class spans.
 SHADE_WINDOWS = {C_SKIN: (0.20, 0.80), C_HAIR: (0.03, 0.34), C_ACCENT: (0.45, 1.0), C_ARMOR: (0.55, 1.0), C_SCOUTER: (0.25, 1.0)}
 
-HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk"]
+HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail", "Hard Hat"]
+S_SPIKY, S_CROP, S_LONG, S_BUN, S_MOHAWK, S_BUZZ, S_PONY, S_HAT = range(len(HAIR_STYLES))
 
-# Five-step ramps, darkest to lightest.
 SKIN_RAMPS = [
     ("Deep", ["2b1710", "4a2a1c", "643a27", "7e4c33", "9a6245"]),
     ("Rich", ["3a2016", "5c3523", "7a4a31", "96603f", "b07a55"]),
@@ -82,27 +92,50 @@ ARMOR_COLORS = [
     ("White", "f4f6f7"), ("Graphite", "5a6168"), ("Navy", "34507a"), ("Khaki", "c2ad7e"),
     ("Teal", "3f8f8a"), ("Burgundy", "8a3446"), ("Denim", "5d7fa8"), ("Sand", "e0d3b4"),
 ]
+HAT_DEFAULT = "f2c230"
 
-# Supporting cast in the player's build. (name, skin, hair style, hair colour,
-# armour colour index, accent hex, lens hex)
+# The cast: every non-player character in the live game, in the player's build.
+# key: "" for generic street reps, or a stable id the world matches on.
+# (key, name, skin, style, hair colour, armour hex, accent hex, lens hex, hat hex)
 NPC_CAST = [
-    ("Maya Okafor", 0, 2, 0, 2, "f2c230", "52e7ff"),
-    ("Theo Lindqvist", 5, 1, 3, 1, "4b7cff", "52e7ff"),
-    ("Priya Raman", 2, 3, 0, 4, "ff66c4", "ffd36e"),
-    ("Diego Alvarez", 3, 4, 1, 0, "ff5c68", "39ff75"),
-    ("Hana Sato", 4, 2, 0, 5, "bd8cff", "bd8cff"),
-    ("Kwame Mensah", 1, 1, 0, 3, "39ff75", "39ff75"),
-    ("Elena Petrova", 5, 3, 4, 6, "52e7ff", "52e7ff"),
-    ("Jamal Brooks", 0, 0, 1, 1, "ff8d28", "ff8d28"),
-    ("Sofia Reyes", 3, 2, 2, 7, "3fb6a0", "ffd36e"),
-    ("Arjun Mehta", 2, 1, 0, 2, "ffd36e", "52e7ff"),
-    ("Nia Walker", 1, 3, 6, 0, "ff66c4", "ff66c4"),
-    ("Lukas Weber", 4, 4, 5, 1, "39ff75", "39ff75"),
+    ("juno", "Juno Kade", 4, S_CROP, 1, "34507a", "e9b53c", "7fe7ef", HAT_DEFAULT),
+    ("imani", "Imani Vale", 1, S_BUN, 0, "4f6a96", "f08a2c", "ffd23e", HAT_DEFAULT),
+    ("rook", "Rook Calder", 3, S_HAT, 1, "3a3f58", "f07a2c", "ffd36e", "f2c230"),
+    ("field_operator", "Field Operator", 2, S_HAT, 0, "3b4148", "36c6c0", "52e7ff", "f26a1f"),
+    ("role0", "Campus Lead", 0, S_HAT, 0, "1e5aa8", "e9b53c", "ffd36e", "e9b53c"),
+    ("role1", "Campus Analyst", 4, S_LONG, 2, "7b2d8e", "ff66c4", "bd8cff", HAT_DEFAULT),
+    ("role2", "Campus Engineer", 2, S_CROP, 0, "16705a", "39ff75", "39ff75", HAT_DEFAULT),
+    ("role3", "Campus Planner", 5, S_HAT, 3, "9b3b31", "ffd36e", "52e7ff", "e6e8eb"),
+    ("role4", "Campus Security", 3, S_BUZZ, 0, "344252", "9bb6c4", "ff5c68", HAT_DEFAULT),
+    ("role5", "Campus Surveyor", 4, S_PONY, 1, "687b56", "e5a84b", "ffd36e", HAT_DEFAULT),
+    ("role6", "Campus Technician", 2, S_HAT, 1, "be4e24", "f4c054", "52e7ff", "f26a1f"),
+    ("role7", "Campus Hydro Lead", 1, S_BUN, 5, "24737e", "4df0ff", "4df0ff", HAT_DEFAULT),
+    ("", "Maya Okafor", 0, S_LONG, 0, "34507a", "f2c230", "52e7ff", HAT_DEFAULT),
+    ("", "Theo Lindqvist", 5, S_CROP, 3, "5a6168", "4b7cff", "52e7ff", HAT_DEFAULT),
+    ("", "Priya Raman", 2, S_BUN, 0, "3f8f8a", "ff66c4", "ffd36e", HAT_DEFAULT),
+    ("", "Diego Alvarez", 3, S_MOHAWK, 1, "f4f6f7", "ff5c68", "39ff75", HAT_DEFAULT),
+    ("", "Hana Sato", 4, S_PONY, 0, "8a3446", "bd8cff", "bd8cff", HAT_DEFAULT),
+    ("", "Kwame Mensah", 1, S_BUZZ, 0, "c2ad7e", "39ff75", "39ff75", HAT_DEFAULT),
+    ("", "Elena Petrova", 5, S_LONG, 4, "5d7fa8", "52e7ff", "52e7ff", HAT_DEFAULT),
+    ("", "Jamal Brooks", 0, S_SPIKY, 1, "5a6168", "ff8d28", "ff8d28", HAT_DEFAULT),
+    ("", "Sofia Reyes", 3, S_LONG, 2, "e0d3b4", "3fb6a0", "ffd36e", HAT_DEFAULT),
+    ("", "Arjun Mehta", 2, S_CROP, 0, "34507a", "ffd36e", "52e7ff", HAT_DEFAULT),
+    ("", "Nia Walker", 1, S_BUN, 6, "f4f6f7", "ff66c4", "ff66c4", HAT_DEFAULT),
+    ("", "Lukas Weber", 4, S_MOHAWK, 5, "5a6168", "39ff75", "39ff75", HAT_DEFAULT),
+    ("", "Grace Liu", 5, S_PONY, 0, "3f8f8a", "ffd36e", "52e7ff", HAT_DEFAULT),
+    ("", "Tomas Silva", 3, S_HAT, 1, "34507a", "f26a1f", "52e7ff", "f4f6f7"),
+    ("", "Zainab Yusuf", 0, S_PONY, 0, "8a3446", "f2c230", "ffd23e", HAT_DEFAULT),
+    ("", "Owen Clarke", 5, S_BUZZ, 2, "c2ad7e", "4b7cff", "52e7ff", HAT_DEFAULT),
 ]
 
-CAST_CELL = (80, 120)
-CAST_FOOT = (40, 116)
+CAST_CELL = (60, 90)
+CAST_FOOT = (30, 87)
+CAST_COLUMNS = 7
 
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
 
 def rgb(hexs: str) -> np.ndarray:
     return np.array([int(hexs[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
@@ -127,8 +160,7 @@ def hsv(a: np.ndarray):
     return h, s, mx
 
 
-def components(mask: np.ndarray, seeds: np.ndarray) -> np.ndarray:
-    """Pixels of mask 4-connected to any seed pixel."""
+def flood(mask: np.ndarray, seeds: np.ndarray) -> np.ndarray:
     out = np.zeros_like(mask)
     q = deque(zip(*np.nonzero(seeds & mask)))
     for y, x in q:
@@ -144,6 +176,75 @@ def components(mask: np.ndarray, seeds: np.ndarray) -> np.ndarray:
     return out
 
 
+def largest_component(mask: np.ndarray) -> np.ndarray:
+    """Keep only the largest 4-connected component (drops stray islands)."""
+    seen = np.zeros_like(mask)
+    best = np.zeros_like(mask)
+    best_n = 0
+    for y, x in zip(*np.nonzero(mask)):
+        if seen[y, x]:
+            continue
+        seed = np.zeros_like(mask)
+        seed[y, x] = True
+        comp = flood(mask, seed)
+        seen |= comp
+        n = int(comp.sum())
+        if n > best_n:
+            best, best_n = comp, n
+    return best
+
+
+def neighbours_any(mask: np.ndarray) -> np.ndarray:
+    nb = np.zeros_like(mask)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nb |= np.roll(np.roll(mask, dy, 0), dx, 1)
+    return nb
+
+
+def neighbours_all(mask: np.ndarray) -> np.ndarray:
+    nb = np.ones_like(mask)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nb &= np.roll(np.roll(mask, dy, 0), dx, 1)
+    return nb
+
+
+def torso_anchor_x(crop: np.ndarray) -> float:
+    """Same rule as DefaultPlayerSheet.body_anchor_x(): mean x of solid pixels
+    in the 45%-80% height band, so poses do not jitter or jump when turning."""
+    h = crop.shape[0]
+    band = crop[int(h * 0.45):int(h * 0.80), :, 3] > 140
+    xs = np.nonzero(band)[1]
+    return float(np.round(xs.mean())) if len(xs) else crop.shape[1] * 0.5
+
+
+def compact_frames(sheet: np.ndarray):
+    """Yield (facing, pose, cell RGBA 240x160) with feet at FOOT."""
+    for facing in FACINGS:
+        for pose, idx in enumerate(EFFECTIVE):
+            x, y, w, h = FRAME_REGIONS[facing][idx]
+            cell = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
+            crop = sheet[y:y + h, x:x + w]
+            ox, oy = int(round(FOOT[0] - torso_anchor_x(crop))), FOOT[1] - h
+            ox = max(0, min(FRAME_W - w, ox))
+            cell[oy:oy + h, ox:ox + w] = crop
+            yield facing, pose, cell
+
+
+def crisp_fringe(cell: np.ndarray) -> np.ndarray:
+    """The approved sheet has a soft brownish alpha fringe. Turn it into a
+    crisp outline (or drop the faintest pixels) so recolours stay clean."""
+    out = cell.copy()
+    a = out[..., 3]
+    out[(a > 0) & (a < 90)] = 0
+    soft = (a >= 90) & (a < 230)
+    out[soft] = (*OUTLINE_RGB, 255)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# classification and restyling
+# ---------------------------------------------------------------------------
+
 def classify(cell: np.ndarray):
     h_, s_, v_ = hsv(cell)
     alpha = cell[..., 3]
@@ -154,41 +255,37 @@ def classify(cell: np.ndarray):
     cls = np.zeros((H, W), np.uint8)
     cls[alpha > 0] = C_BASE
     accent = opaque & (h_ >= 0.025) & (h_ <= 0.115) & (s_ >= 0.78) & (v_ >= 0.48)
-    skin = opaque & head & (h_ >= 0.025) & (h_ <= 0.115) & (s_ >= 0.30) & (s_ < 0.78) & (v_ >= 0.18) & (v_ <= 0.82)
+    skin = opaque & (yy < H * 0.52) & (h_ >= 0.025) & (h_ <= 0.115) & (s_ >= 0.30) & (s_ < 0.78) & (v_ >= 0.18) & (v_ <= 0.82)
     scouter = opaque & head & (h_ >= 0.22) & (h_ <= 0.48) & (s_ >= 0.45) & (v_ >= 0.28)
     white = opaque & (s_ < 0.16) & (v_ > 0.58)
-    headphones = white & (yy < H * 0.42)
+    headphones = white & (yy < H * 0.47)
     armor = white & ~headphones
     dark = opaque & head & (s_ < 0.40) & (v_ < 0.36)
-    # Hair is the dark mass connected to the top rows of the head; this keeps
-    # eyes and brows (enclosed by skin) out of the hair class.
     top_rows = np.zeros_like(dark)
-    top_rows[: int(H * 0.12)] = True
-    hair = components(dark, top_rows)
-    outline = opaque & (v_ < 0.03)
-    hair &= ~outline
+    top_rows[: int(H * 0.30)] = True
+    hair = flood(dark, top_rows)
+    outline = opaque & (v_ < 0.06) & (s_ < 0.5)
+    # Outline pixels enclosed by hair are strand shading, not silhouette.
+    inner = outline & neighbours_all(hair | outline) & neighbours_any(hair)
+    hair = (hair & ~outline) | inner
     cls[accent] = C_ACCENT
     cls[armor] = C_ARMOR
     cls[skin] = C_SKIN
     cls[scouter] = C_SCOUTER
     cls[hair] = C_HAIR
-    # Soft fringe pixels inherit the class of an adjacent opaque pixel.
-    fringe = (alpha > 0) & ~opaque
-    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1)):
-        shifted = np.roll(np.roll(cls, dy, 0), dx, 1)
-        take = fringe & (cls == C_BASE) & np.isin(shifted, [C_SKIN, C_HAIR, C_ACCENT, C_ARMOR])
-        cls[take] = shifted[take]
+    cls[(alpha > 0) & (cls == C_BASE) & (v_ < 0.06)] = C_OUTLINE
     shade = np.zeros((H, W), np.float32)
     for c, (lo, hi) in SHADE_WINDOWS.items():
         m = cls == c
         shade[m] = np.clip((v_[m] - lo) / (hi - lo), 0, 1)
-    return cls, shade, dict(skin=skin, hair=hair, headphones=headphones, scouter=scouter, opaque=opaque, v=v_)
+    shade[inner] = 0.02
+    return cls, shade, dict(skin=skin, hair=hair, headphones=headphones, scouter=scouter, opaque=opaque)
 
 
 def head_geometry(facing: str, parts: dict, shape):
     H, W = shape
     ys, xs = np.nonzero(parts["headphones"])
-    skin_y, skin_x = np.nonzero(parts["skin"])
+    skin_y, skin_x = np.nonzero(parts["skin"] & (np.arange(H)[:, None] < H * 0.42))
     hair_y, hair_x = np.nonzero(parts["hair"])
     ear_y = float(ys.mean()) if len(ys) else H * 0.30
     if facing in ("down", "up"):
@@ -203,108 +300,151 @@ def head_geometry(facing: str, parts: dict, shape):
     return cx, ear_y, rx, face_side
 
 
+def smooth_hair(cls: np.ndarray, shade: np.ndarray, radius: int = 2, keep: float = 0.35):
+    hair = cls == C_HAIR
+    if not hair.any():
+        return cls, shade
+    acc = np.zeros_like(shade)
+    cnt = np.zeros_like(shade)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            acc += np.roll(np.roll(np.where(hair, shade, 0), dy, 0), dx, 1)
+            cnt += np.roll(np.roll(hair.astype(np.float32), dy, 0), dx, 1)
+    blurred = acc / np.maximum(cnt, 1)
+    shade = shade.copy()
+    shade[hair] = blurred[hair] * (1.0 - keep) + shade[hair] * keep
+    return cls, shade
+
+
 def restyle(facing: str, cell: np.ndarray, style: int):
     cls, shade, parts = classify(cell)
-    if style == 0:
-        return cls, shade
+    if style == S_SPIKY:
+        return smooth_hair(cls, shade, 1, 0.5)
     H, W = cls.shape
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     cx, ear_y, rx, face_side = head_geometry(facing, parts, (H, W))
+    back = -face_side
     cy = ear_y - rx * 0.18
-    ry = rx * (0.96 if style != 4 else 0.92)
-    capx = rx + 3.0
+    tight = style in (S_BUZZ, S_HAT)
+    ry = rx * (0.86 if tight else (0.92 if style == S_MOHAWK else 0.96))
+    capx = rx + (1.0 if tight else 3.0)
     in_cap = ((xx - cx) / capx) ** 2 + ((yy - cy) / ry) ** 2 <= 1.0
-    lower_head = (yy >= cy) & (((xx - cx) / (rx + 4.0)) ** 2 + ((yy - cy) / (rx * 1.05)) ** 2 <= 1.0)
+    lower_head = (yy >= cy) & (((xx - cx) / (rx + 3.0)) ** 2 + ((yy - cy) / (rx * 1.02)) ** 2 <= 1.0)
     keep_zone = in_cap | lower_head
-    if style == 4:
-        band = np.abs(xx - cx) <= (rx * 0.30 if facing in ("down", "up") else rx * 0.55)
+    if style == S_MOHAWK:
+        band = np.abs(xx - cx) <= (rx * 0.28 if facing in ("down", "up") else rx * 0.55)
         keep_zone |= band & (yy < cy - ry * 0.35)
     protected = np.isin(cls, [C_SKIN, C_SCOUTER]) | parts["headphones"]
     head_zone = yy < ear_y + 2
     remove = head_zone & ~keep_zone & ~protected & (cls != C_REMOVED)
     if face_side != 0:
-        # Side views: clear the original spikes trailing behind the skull
-        # below ear level without touching the collar or shoulder armour.
-        back = -face_side
         trailing = (yy < ear_y + rx * 0.75) & (back * (xx - cx) > rx + 3.0)
         remove |= trailing & ~protected & ~np.isin(cls, [C_ARMOR, C_ACCENT, C_REMOVED])
     cls[remove] = C_REMOVED
     shade[remove] = 0
-    alpha_keep = np.ones((H, W), bool)
 
-    hair_mid = 0.40
-    if style == 4 and facing in ("down", "up"):
-        # Shaved sides: the cap outside the crest becomes short stubble.
-        sides = (cls == C_HAIR) & in_cap & (np.abs(xx - cx) > rx * 0.32) & (yy < cy + 2)
-        # Close-cropped dark fade rather than bare scalp.
-        shade[sides] = np.clip(shade[sides] * 0.35 + 0.05, 0, 1)
+    hair_px = cls == C_HAIR
+    if style in (S_MOHAWK, S_BUZZ) and facing in ("down", "up", "left", "right"):
+        fade = hair_px & in_cap & (yy < cy + 2)
+        if style == S_MOHAWK and facing in ("down", "up"):
+            fade &= np.abs(xx - cx) > rx * 0.30
+        # Close-cropped fade: darker, flatter hair instead of the spiky texture.
+        shade[fade] = np.clip(shade[fade] * 0.30 + 0.06, 0, 1)
 
     added = np.zeros((H, W), bool)
-    if style == 2:
-        length = rx * 1.55
-        wobble = 3.0 * np.sin(xx * 0.45)
+    if style == S_LONG:
+        length = rx * 1.5
+        edge_wave = 2.5 * np.sin(xx * 0.35)
         if facing == "down":
-            curtain = (yy >= cy) & (yy <= cy + length + wobble) & (
-                ((xx >= cx - rx - 6) & (xx <= cx - rx * 0.55)) | ((xx >= cx + rx * 0.55) & (xx <= cx + rx + 6)))
+            curtain = (yy >= cy) & (yy <= cy + length + edge_wave) & (
+                ((xx >= cx - rx - 6) & (xx <= cx - rx * 0.58)) | ((xx >= cx + rx * 0.58) & (xx <= cx + rx + 6)))
             paint = curtain & ~np.isin(cls, [C_SKIN, C_SCOUTER]) & ~parts["headphones"]
         elif facing == "up":
-            curtain = (yy >= cy) & (yy <= cy + length + wobble) & (np.abs(xx - cx) <= rx + 4)
+            curtain = (yy >= cy) & (yy <= cy + length + edge_wave) & (np.abs(xx - cx) <= rx + 4)
             paint = curtain & ~parts["headphones"]
         else:
-            back = -face_side
             lo, hi = sorted([cx + back * rx * 0.30, cx + back * (rx + 6)])
-            curtain = (yy >= cy) & (yy <= cy + length + wobble) & (xx >= lo) & (xx <= hi)
+            curtain = (yy >= cy) & (yy <= cy + length + edge_wave) & (xx >= lo) & (xx <= hi)
             paint = curtain & ~np.isin(cls, [C_SKIN, C_SCOUTER]) & ~parts["headphones"]
         added |= paint
-    if style == 3:
-        r = rx * 0.46
-        bx = cx + (-face_side) * rx * 0.55
-        by = cy - ry - r * 0.25
-        bun = ((xx - bx) ** 2 + (yy - by) ** 2) <= r * r
-        added |= bun & (cls == C_REMOVED) | (bun & (cls == C_BASE) & (yy < cy))
-        lit = np.clip(0.42 - ((xx - bx) * 0.6 + (yy - by) * 0.8) / (r * 2.6), 0.08, 0.72)
-        shade[bun] = lit[bun]
+        strands = 0.46 + 0.06 * np.sin(xx * 0.5) - 0.26 * np.clip((yy - cy) / (rx * 1.5), 0, 1)
+        shade[paint] = np.clip(strands[paint], 0.06, 0.85)
+    if style in (S_BUN, S_PONY):
+        r = rx * (0.44 if style == S_BUN else 0.36)
+        if style == S_BUN:
+            bx, by = cx + back * rx * 0.55, cy - ry - r * 0.20
+        else:
+            bx, by = cx + back * rx * 0.95, cy - ry * 0.35
+        knot = ((xx - bx) ** 2 + (yy - by) ** 2) <= r * r
+        if style == S_PONY:
+            # Tail falls from the knot down behind the neck.
+            tail_w = r * 0.75 * (1.0 - np.clip((yy - by) / (rx * 1.6), 0, 0.6))
+            tail_x = bx + back * np.clip((yy - by) * 0.25, 0, rx * 0.35)
+            knot |= (yy >= by) & (yy <= by + rx * 1.55) & (np.abs(xx - tail_x) <= tail_w)
+            if facing in ("down",):
+                knot &= False  # tail hidden behind the head from the front
+        over = [C_REMOVED, C_BASE, C_OUTLINE, C_HAIR] + ([C_ARMOR, C_ACCENT] if facing == "up" else [])
+        paint = knot & (np.isin(cls, over) | (yy < cy))
+        paint &= ~parts["headphones"] & ~np.isin(cls, [C_SKIN, C_SCOUTER])
+        added |= paint
+        lit = np.clip(0.46 - ((xx - bx) * 0.5 + (yy - by) * 0.7) / (rx * 1.4), 0.06, 0.75)
+        shade[paint] = lit[paint]
     if added.any():
         cls[added] = C_HAIR
-        if style == 2:
-            strands = 0.50 + 0.07 * np.sin(xx * 0.55 + yy * 0.05) - 0.28 * np.clip((yy - cy) / (rx * 1.6), 0, 1) \
-                + 0.10 * (np.abs(xx - cx) < rx * 0.9)
-            shade[added] = np.clip(strands[added], 0.05, 0.9)
-    # Re-outline the new hair silhouette.
+
+    if style == S_HAT:
+        # Hard hat: shell over the cropped head plus a brim at the hairline.
+        dome = ((xx - cx) / (rx + 5.0)) ** 2 + ((yy - (cy + 1.0)) / (ry + 5.0)) ** 2 <= 1.0
+        dome &= yy <= cy + (rx * 0.35 if facing == "up" else 2.0)
+        brim_lo = cx - rx - 9.0 if face_side == 0 else (cx - rx - 4.0 if face_side > 0 else cx - rx - 14.0)
+        brim_hi = cx + rx + 9.0 if face_side == 0 else (cx + rx + 14.0 if face_side > 0 else cx + rx + 4.0)
+        brim = (yy >= cy - 1.0) & (yy <= cy + 4.0) & (xx >= brim_lo) & (xx <= brim_hi)
+        hat = (dome | brim) & ~parts["headphones"]
+        cls[hat] = C_HAT
+        light = 0.62 - ((xx - cx) * 0.45 + (yy - cy) * 0.9) / (rx * 2.4)
+        ridge = (np.abs(xx - cx - face_side * rx * 0.15) < 2.5) & dome & (yy < cy - 2)
+        shade[hat] = np.clip(light[hat], 0.12, 0.95)
+        shade[ridge] = np.clip(shade[ridge] + 0.25, 0, 1)
+        shade[brim & hat] = np.clip(shade[brim & hat] * 0.75, 0.05, 1)
+
+    # Smooth hair shading: the approved strands are high-contrast, which turns
+    # into speckle once recoloured light (blonde, silver, dyes).
+    cls, shade = smooth_hair(cls, shade)
+
+    # Clean up: keep the single connected character, then re-outline every
+    # restyled edge in the head so there are no stray or open pixels.
+    alive = cls != C_REMOVED
+    alive = largest_component(alive)
+    cls[~alive] = C_REMOVED
     filled = cls != C_REMOVED
-    filled &= cell[..., 3] > 0 if False else filled
-    filled_any = (cls != C_REMOVED) & ((cell[..., 3] > 0) | added | (cls == C_HAIR))
-    border = np.zeros((H, W), bool)
-    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        nb = np.roll(np.roll(filled_any, dy, 0), dx, 1)
-        border |= ~nb
-    edge = filled_any & border & (cls == C_HAIR)
+    edge = filled & ~neighbours_all(filled) & np.isin(cls, [C_HAIR, C_HAT]) & (yy < ear_y + rx * 1.8)
     cls[edge] = C_OUTLINE
-    del alpha_keep, hair_mid
+    outside = ~filled & neighbours_any(filled & np.isin(cls, [C_HAIR, C_HAT])) & (yy < ear_y + rx * 1.8)
+    cls[outside] = C_OUTLINE
     return cls, shade
 
 
-def build_masks():
+# ---------------------------------------------------------------------------
+# build
+# ---------------------------------------------------------------------------
+
+def build():
     sheet = np.array(Image.open(SHEET).convert("RGBA"))
-    assert sheet.shape[:2] == (SHEET_H, SHEET_W), sheet.shape
-    masks = []
-    for style in range(len(HAIR_STYLES)):
-        m = np.zeros((SHEET_H, SHEET_W, 4), np.uint8)
-        for facing in FACINGS:
-            for idx in EFFECTIVE:
-                x, y, w, h = FRAME_REGIONS[facing][idx]
-                cell = sheet[y:y + h, x:x + w]
-                cls, shade = restyle(facing, cell, style)
-                a = cell[..., 3].copy()
-                a[cls == C_REMOVED] = 0
-                added = (cell[..., 3] == 0) & (cls != C_REMOVED) & (cls != C_BASE)
-                a[added] = 255
-                a[(cls == C_OUTLINE) & (a < 200)] = 255
-                m[y:y + h, x:x + w, 0] = cls * 32
-                m[y:y + h, x:x + w, 1] = (shade * 255).astype(np.uint8)
-                m[y:y + h, x:x + w, 3] = a
-        masks.append(m)
-    return sheet, masks
+    base = np.zeros((COMPACT_H, COMPACT_W, 4), np.uint8)
+    masks = [np.zeros((COMPACT_H, COMPACT_W, 4), np.uint8) for _ in HAIR_STYLES]
+    for facing, pose, raw in compact_frames(sheet):
+        cell = crisp_fringe(raw)
+        row = FACINGS.index(facing)
+        oy, ox = row * FRAME_H, pose * FRAME_W
+        base[oy:oy + FRAME_H, ox:ox + FRAME_W] = cell
+        for style in range(len(HAIR_STYLES)):
+            cls, shade = restyle(facing, cell, style)
+            a = np.where(cls != C_REMOVED, 255, 0).astype(np.uint8)
+            m = masks[style]
+            m[oy:oy + FRAME_H, ox:ox + FRAME_W, 0] = cls * CLASS_SCALE
+            m[oy:oy + FRAME_H, ox:ox + FRAME_W, 1] = (shade * 255).astype(np.uint8)
+            m[oy:oy + FRAME_H, ox:ox + FRAME_W, 3] = a
+    return base, masks
 
 
 def ramp_color(stops: list[str], t: np.ndarray) -> np.ndarray:
@@ -315,85 +455,119 @@ def ramp_color(stops: list[str], t: np.ndarray) -> np.ndarray:
     return pts[i] * (1 - k) + pts[i + 1] * k
 
 
-def tint_ramp(base_hex: str, t: np.ndarray, lo: float = 0.45, hi: float = 1.12) -> np.ndarray:
+def tint_ramp(base_hex: str, t: np.ndarray, lo: float, hi: float) -> np.ndarray:
     base = rgb(base_hex)
     f = (lo + (hi - lo) * np.clip(t, 0, 1))[..., None]
     out = np.where(f <= 1.0, base * f, base + (255 - base) * (f - 1.0))
     return np.clip(out, 0, 255)
 
 
-def colourize(sheet_px: np.ndarray, mask: np.ndarray, skin: int, hair: int, armor_hex: str, accent_hex: str, lens_hex: str) -> np.ndarray:
-    """Python mirror of HashRaceCharacterVariants.colourize (runtime)."""
-    out = sheet_px.astype(np.float32).copy()
-    cls = mask[..., 0] // 32
+TINTS = {C_ARMOR: (0.62, 1.04), C_ACCENT: (0.55, 1.10), C_SCOUTER: (0.45, 1.15), C_HAT: (0.55, 1.12)}
+
+
+def colourize(base: np.ndarray, mask: np.ndarray, look: dict) -> np.ndarray:
+    """Python mirror of HashRaceCharacterVariants.build_compact_image()."""
+    out = base.astype(np.float32).copy()
+    cls = mask[..., 0] // CLASS_SCALE
     t = mask[..., 1].astype(np.float32) / 255.0
     out[..., 3] = mask[..., 3]
-    for c, fn in (
-        (C_SKIN, lambda tt: ramp_color(SKIN_RAMPS[skin][1], tt)),
-        (C_HAIR, lambda tt: ramp_color(HAIR_RAMPS[hair][1], tt)),
-        (C_ARMOR, lambda tt: tint_ramp(armor_hex, tt, 0.62, 1.04)),
-        (C_ACCENT, lambda tt: tint_ramp(accent_hex, tt, 0.55, 1.10)),
-        (C_SCOUTER, lambda tt: tint_ramp(lens_hex, tt, 0.45, 1.15)),
-    ):
+    fills = {
+        C_SKIN: lambda tt: ramp_color(SKIN_RAMPS[look["skin"]][1], tt),
+        C_HAIR: lambda tt: ramp_color(HAIR_RAMPS[look["hair_color"]][1], tt),
+        C_ARMOR: lambda tt: tint_ramp(look["armor"], tt, *TINTS[C_ARMOR]),
+        C_ACCENT: lambda tt: tint_ramp(look["accent"], tt, *TINTS[C_ACCENT]),
+        C_SCOUTER: lambda tt: tint_ramp(look["lens"], tt, *TINTS[C_SCOUTER]),
+        C_HAT: lambda tt: tint_ramp(look.get("hat", HAT_DEFAULT), tt, *TINTS[C_HAT]),
+    }
+    for c, fn in fills.items():
         m = cls == c
         if m.any():
             out[..., :3][m] = fn(t[m])
-    out[..., :3][cls == C_OUTLINE] = (14, 13, 13)
+    out[..., :3][cls == C_OUTLINE] = OUTLINE_RGB
     out[cls == C_REMOVED] = 0
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def frame_offset(w: int, h: int):
-    return (FRAME_W - w) // 2, FOOT[1] - h
+def display_downscale(cell: np.ndarray, size=CAST_CELL) -> np.ndarray:
+    """Premultiplied Lanczos to on-screen size, then a hard alpha edge.
+    Mirrored at runtime by HashRaceCharacterVariants.display_atlas()."""
+    f = cell.astype(np.float32)
+    f[..., :3] *= f[..., 3:4] / 255.0
+    r = np.array(Image.fromarray(np.clip(f, 0, 255).astype(np.uint8), "RGBA").resize(size, Image.LANCZOS)).astype(np.float32)
+    a = r[..., 3:4]
+    r[..., :3] = np.where(a > 0, r[..., :3] * 255.0 / np.maximum(a, 1), 0)
+    keep = r[..., 3] >= 110
+    r[..., 3] = np.where(keep, 255, 0)
+    r[~keep, :3] = 0
+    return np.clip(r, 0, 255).astype(np.uint8)
 
 
-def cast_block(sheet: np.ndarray, masks, person) -> np.ndarray:
-    _, skin, style, hair, armor_i, accent, lens = person
-    coloured = colourize(sheet, masks[style], skin, hair, ARMOR_COLORS[armor_i][1], accent, lens)
+def look_of(person) -> dict:
+    _, _, skin, style, hair, armor, accent, lens, hat = person
+    return {"skin": skin, "hair_style": style, "hair_color": hair, "armor": armor, "accent": accent, "lens": lens, "hat": hat}
+
+
+def cast_block(base, masks, person) -> np.ndarray:
+    look = look_of(person)
+    coloured = colourize(base, masks[look["hair_style"]], look)
     cw, ch = CAST_CELL
-    block = np.zeros((ch * 4, cw * 5, 4), np.uint8)
-    for row, facing in enumerate(FACINGS):
-        for col, idx in enumerate(EFFECTIVE):
-            x, y, w, h = FRAME_REGIONS[facing][idx]
-            frame = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
-            ox, oy = frame_offset(w, h)
-            frame[oy:oy + h, ox:ox + w] = coloured[y:y + h, x:x + w]
-            # Premultiplied downscale so transparent pixels never bleed colour.
-            f = frame.astype(np.float32)
-            f[..., :3] *= f[..., 3:4] / 255.0
-            img = Image.fromarray(f.astype(np.uint8), "RGBA").resize((cw, ch), Image.LANCZOS)
-            g = np.array(img).astype(np.float32)
-            a = g[..., 3:4]
-            g[..., :3] = np.where(a > 0, g[..., :3] * 255.0 / np.maximum(a, 1), 0)
-            block[row * ch:(row + 1) * ch, col * cw:(col + 1) * cw] = np.clip(g, 0, 255).astype(np.uint8)
+    block = np.zeros((ch * len(FACINGS), cw * POSES, 4), np.uint8)
+    for row in range(len(FACINGS)):
+        for pose in range(POSES):
+            cell = coloured[row * FRAME_H:(row + 1) * FRAME_H, pose * FRAME_W:(pose + 1) * FRAME_W]
+            block[row * ch:(row + 1) * ch, pose * cw:(pose + 1) * cw] = display_downscale(cell)
     return block
+
+
+def build_cast(base, masks) -> np.ndarray:
+    blocks = [cast_block(base, masks, p) for p in NPC_CAST]
+    rows = (len(blocks) + CAST_COLUMNS - 1) // CAST_COLUMNS
+    bh, bw = blocks[0].shape[:2]
+    atlas = np.zeros((bh * rows, bw * CAST_COLUMNS, 4), np.uint8)
+    for i, b in enumerate(blocks):
+        r, c = divmod(i, CAST_COLUMNS)
+        atlas[r * bh:(r + 1) * bh, c * bw:(c + 1) * bw] = b
+    return atlas
 
 
 def write_palettes() -> None:
     def ramp_list(ramps):
-        rows = []
-        for name, stops in ramps:
-            rows.append('    {"name":"%s", "ramp":[%s]},' % (name, ", ".join('Color("%s")' % s for s in stops)))
-        return "\n".join(rows)
-    cast_rows = []
-    for name, skin, style, hair, armor_i, accent, lens in NPC_CAST:
-        cast_rows.append('    {"name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "armor":%d, "accent":Color("%s"), "lens":Color("%s")},'
-                         % (name, skin, style, hair, armor_i, accent, lens))
-    text = f'''extends RefCounted
+        return "\n".join('    {"name":"%s", "ramp":[%s]},' % (n, ", ".join('Color("%s")' % s for s in stops)) for n, stops in ramps)
+    cast_rows = "\n".join(
+        '    {"key":"%s", "name":"%s", "skin":%d, "hair_style":%d, "hair_color":%d, "armor":Color("%s"), "accent":Color("%s"), "lens":Color("%s"), "hat":Color("%s")},'
+        % p for p in NPC_CAST)
+    styles = ", ".join('"%s"' % s for s in HAIR_STYLES)
+    armors = "\n".join('    {"name":"%s", "color":Color("%s")},' % a for a in ARMOR_COLORS)
+    tints = "\n".join('    %d: Vector2(%.2f, %.2f),' % (c, lo, hi) for c, (lo, hi) in TINTS.items())
+    PALETTE_OUT.write_text(f'''extends RefCounted
 class_name HashRaceCharacterPalettes
 # Generated by tools/generate_character_variants.py. Edit the generator, not this file.
 
-const CLASS_REMOVED := 0
-const CLASS_BASE := 1
-const CLASS_SKIN := 2
-const CLASS_HAIR := 3
-const CLASS_ACCENT := 4
-const CLASS_ARMOR := 5
-const CLASS_SCOUTER := 6
-const CLASS_OUTLINE := 7
-const OUTLINE_COLOR := Color("0e0d0d")
+const CLASS_SCALE := {CLASS_SCALE}
+const CLASS_REMOVED := {C_REMOVED}
+const CLASS_BASE := {C_BASE}
+const CLASS_SKIN := {C_SKIN}
+const CLASS_HAIR := {C_HAIR}
+const CLASS_ACCENT := {C_ACCENT}
+const CLASS_ARMOR := {C_ARMOR}
+const CLASS_SCOUTER := {C_SCOUTER}
+const CLASS_OUTLINE := {C_OUTLINE}
+const CLASS_HAT := {C_HAT}
+const OUTLINE_COLOR := Color("{'%02x%02x%02x' % OUTLINE_RGB}")
+const HAT_DEFAULT := Color("{HAT_DEFAULT}")
 
-const HAIR_STYLES: Array = {HAIR_STYLES!r}
+const FRAME_SIZE := Vector2i({FRAME_W}, {FRAME_H})
+const FRAME_FOOT := Vector2i({FOOT[0]}, {FOOT[1]})
+const FACINGS: Array = ["down", "left", "right", "up"]
+const POSES := {POSES}
+
+const HAIR_STYLES: Array = [{styles}]
+const STYLE_HARD_HAT := {S_HAT}
+
+# Tint windows (dark, light) for colour-driven parts.
+const TINTS := {{
+{tints}
+}}
 
 const SKIN_RAMPS: Array = [
 {ramp_list(SKIN_RAMPS)}
@@ -404,56 +578,46 @@ const HAIR_RAMPS: Array = [
 ]
 
 const ARMOR_COLORS: Array = [
-{chr(10).join('    {"name":"%s", "color":Color("%s")},' % (n, c) for n, c in ARMOR_COLORS)}
+{armors}
 ]
 
-# Supporting cast baked into art/characters/npc_cast_atlas.png in this order.
+# Every non-player character, baked into art/characters/npc_cast_atlas.png in
+# this order at on-screen size. "key" ties named characters to their entity.
 const NPC_CAST: Array = [
-{chr(10).join(cast_rows)}
+{cast_rows}
 ]
 const CAST_CELL := Vector2i({CAST_CELL[0]}, {CAST_CELL[1]})
 const CAST_FOOT := Vector2i({CAST_FOOT[0]}, {CAST_FOOT[1]})
-const CAST_COLUMNS := 4
-'''
-    text = text.replace("['", '["').replace("']", '"]').replace("', '", '", "')
-    PALETTE_OUT.write_text(text)
+const CAST_COLUMNS := {CAST_COLUMNS}
+const DISPLAY_ALPHA_CUT := 110
+''')
 
 
 def main() -> None:
-    sheet, masks = build_masks()
-    stack = np.concatenate(masks, 0)
-    Image.fromarray(stack, "RGBA").save(MASK_OUT, optimize=True)
-    blocks = [cast_block(sheet, masks, p) for p in NPC_CAST]
-    cols = 4
-    rows = (len(blocks) + cols - 1) // cols
-    bh, bw = blocks[0].shape[:2]
-    atlas = np.zeros((bh * rows, bw * cols, 4), np.uint8)
-    for i, b in enumerate(blocks):
-        r, c = divmod(i, cols)
-        atlas[r * bh:(r + 1) * bh, c * bw:(c + 1) * bw] = b
+    base, masks = build()
+    Image.fromarray(base, "RGBA").save(BASE_OUT, optimize=True)
+    Image.fromarray(np.concatenate(masks, 0), "RGBA").save(MASK_OUT, optimize=True)
+    atlas = build_cast(base, masks)
     Image.fromarray(atlas, "RGBA").save(CAST_OUT, optimize=True)
     write_palettes()
+    for old in LEGACY:
+        if old.exists():
+            old.unlink()
     if "--preview" in sys.argv:
         out = sys.argv[sys.argv.index("--preview") + 1]
-        tiles = []
+        rows = []
         for style in range(len(HAIR_STYLES)):
-            col = colourize(sheet, masks[style], style % 6, style % len(HAIR_RAMPS), ARMOR_COLORS[0][1], "ff6a00", "39ff75")
-            row = []
-            for facing in FACINGS:
-                x, y, w, h = FRAME_REGIONS[facing][0]
-                frame = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
-                ox, oy = frame_offset(w, h)
-                frame[oy:oy + h, ox:ox + w] = col[y:y + h, x:x + w]
-                row.append(frame)
-            tiles.append(np.concatenate(row, 1))
-        grid = np.concatenate(tiles, 0)
+            look = {"skin": style % 6, "hair_style": style, "hair_color": style % len(HAIR_RAMPS), "armor": "f4f6f7", "accent": "ff6a00", "lens": "39ff75", "hat": "f2c230"}
+            col = colourize(base, masks[style], look)
+            rows.append(np.concatenate([col[r * FRAME_H:(r + 1) * FRAME_H, 0:FRAME_W] for r in range(4)], 1))
+        grid = np.concatenate(rows, 0)
         bg = np.zeros_like(grid)
         bg[...] = (70, 120, 70, 255)
         a = grid[..., 3:4].astype(np.float32) / 255
         comp = (grid[..., :3] * a + bg[..., :3] * (1 - a)).astype(np.uint8)
-        Image.fromarray(comp).resize((comp.shape[1] * 2, comp.shape[0] * 2), Image.NEAREST).save(out)
+        Image.fromarray(comp).save(out)
         Image.fromarray(atlas).save(out.replace(".png", "-cast.png"))
-    print("wrote", MASK_OUT.name, CAST_OUT.name, PALETTE_OUT.name)
+    print("wrote", BASE_OUT.name, MASK_OUT.name, CAST_OUT.name, PALETTE_OUT.name)
 
 
 if __name__ == "__main__":
