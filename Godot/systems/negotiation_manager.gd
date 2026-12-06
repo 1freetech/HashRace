@@ -21,6 +21,9 @@ func launch(host: Node, context: Dictionary) -> Node:
         return null
 
     active_context = context.duplicate(true)
+    # The battle screen shows both negotiators; the host world knows who they are.
+    if host.has_method("negotiation_character_looks"):
+        active_context.merge(Dictionary(host.call("negotiation_character_looks", active_context)), false)
     scene.call("configure", active_context)
     scene.connect("negotiation_finished", Callable(self, "_on_negotiation_finished"))
     scene.connect("scene_closed", Callable(self, "_on_scene_closed"))

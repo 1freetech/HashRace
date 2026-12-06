@@ -8,6 +8,7 @@ const Art := preload("res://scripts/campus_npc_art.gd")
 const Imani := preload("res://scripts/imani_vale_art.gd")
 const Juno := preload("res://scripts/juno_kade_art.gd")
 const Rook := preload("res://scripts/rook_calder_art.gd")
+const CastPalettes := preload("res://scripts/character_palettes.gd")
 const Motion := preload("res://scripts/campus_npc_motion.gd")
 
 func _ready() -> void:
@@ -75,7 +76,8 @@ func _run() -> void:
             return
         for direction in ["down", "up", "left", "right"]:
             var sprite := role_frames[direction] as Texture2D
-            if not _check(sprite != null and sprite.get_size() == Vector2(160, 240), "role frame size or texture invalid"):
+            # Campus staff use the shared chibi build at on-screen size.
+            if not _check(sprite != null and sprite.get_size() == Vector2(CastPalettes.CAST_CELL), "role frame size or texture invalid"):
                 return
         var idle_pixel_hash := (role_frames["down"] as Texture2D).get_image().get_data().hex_encode().sha256_text()
         hashes[idle_pixel_hash] = true

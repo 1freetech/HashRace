@@ -133,6 +133,7 @@ const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
 var v165_player_look_key := ""
+var v165_player_display: Texture2D
 const CampusAtmosphere = preload("res://scripts/campus_atmosphere.gd")
 var campus_atmosphere: CanvasLayer
 const SCENERY_CAMPUS_CLEARANCE := 700.0
@@ -179,15 +180,12 @@ func _ready() -> void:
     for role in range(CampusNpcArt.ROLE_COUNT):
         var directions := {}
         var walk_directions := {}
+        var person := CharacterVariants.cast_index_for_key("role%d" % role)
         for facing in CampusNpcMotion.DIRECTIONS:
-            directions[facing] = CampusNpcArt.make_texture(role, facing)
-            # Both passing phases share the same artwork in the source sheet.
-            var poses: Array[Texture2D] = [
-                directions[facing],
-                CampusNpcArt.make_texture(role, facing, 1),
-                directions[facing],
-                CampusNpcArt.make_texture(role, facing, 3),
-            ]
+            directions[facing] = _cast_frame_texture(person, facing, 0) if person >= 0 else CampusNpcArt.make_texture(role, facing)
+            var poses: Array[Texture2D] = []
+            for pose in range(4):
+                poses.append(_cast_frame_texture(person, facing, pose + 1) if person >= 0 else directions[facing])
             walk_directions[facing] = poses
         campus_role_textures[role] = directions
         campus_walk_textures[role] = walk_directions
@@ -480,11 +478,12 @@ func _refresh_v144_player_texture() -> void:
     var key := CharacterCustomization.look_key(player)
     if v144_player_texture != null and key == v165_player_look_key:
         return
-    var texture := CharacterVariants.build_texture(CharacterCustomization.look_for(player))
-    if texture == null:
+    var compact := CharacterVariants.build_compact_image(CharacterCustomization.look_for(player))
+    if compact == null:
         super._refresh_v144_player_texture()
         return
-    v144_player_texture = texture
+    v144_player_texture = ImageTexture.create_from_image(compact)
+    v165_player_display = ImageTexture.create_from_image(CharacterVariants.display_image(compact))
     v165_player_look_key = key
     v144_palette_key = Vector3i(
         int(player.get("skin_tone_idx", CharacterCustomization.DEFAULT_SKIN_TONE)),
@@ -1634,24 +1633,29 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
         return
     _v165_draw_npc_rep(pos, accent, scanner)
 
-# v0.189 player presentation: same approved sheet, poses and walk timing, drawn
-# at the supporting cast's scale, centred on the torso (no side-walk jitter or
-# jump when turning) and grounded by a shadow directly under the feet.
+# Player presentation: the approved sheet recoloured for the chosen look and
+# drawn from on-screen-size frames (the same build, size and torso-centred
+# anchoring as every cast member), grounded by a shadow under the feet.
 const PLAYER_DRAW_SCALE := 0.44
 
 func _draw_player_figure(pos: Vector2) -> void:
     _refresh_v144_player_texture()
-    if v144_player_texture == null:
-        return
     var moving := not rep_animation_state.ends_with("_idle")
     var frame := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
-    var region := DefaultPlayerSheetV144.frame_region(rep_facing, frame)
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
-    var anchor := Vector2(DefaultPlayerSheetV144.body_anchor_x(region), float(region.size.y))
-    var dest := Rect2(VisualStack.snap_to_pixel(foot - anchor * PLAYER_DRAW_SCALE), Vector2(region.size) * PLAYER_DRAW_SCALE)
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
     draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
+    if v165_player_display != null:
+        draw_texture_rect_region(v165_player_display, CharacterVariants.world_rect(foot), CharacterVariants.display_region(rep_facing, frame))
+        set_meta("hashrace_player_display_atlas", true)
+        set_meta("hashrace_player_torso_anchored", true)
+        return
+    if v144_player_texture == null:
+        return
+    var region := DefaultPlayerSheetV144.frame_region(rep_facing, frame)
+    var anchor := Vector2(DefaultPlayerSheetV144.body_anchor_x(region), float(region.size.y))
+    var dest := Rect2(VisualStack.snap_to_pixel(foot - anchor * PLAYER_DRAW_SCALE), Vector2(region.size) * PLAYER_DRAW_SCALE)
     draw_texture_rect_region(v144_player_texture, dest, Rect2(region))
     set_meta("hashrace_player_torso_anchored", true)
 
@@ -1660,25 +1664,81 @@ func _draw_player_figure(pos: Vector2) -> void:
 func _draw_direction_state() -> void:
     pass
 
-# Representatives without authored art are drawn as members of the supporting
-# cast: the same chibi build as the player with their own skin, hair and outfit.
-# Each one keeps a stable identity and turns to face the player nearby.
+# Every non-player character uses the player's chibi build: named rivals,
+# campus staff, the utility field operator and street representatives are all
+# members of the generated cast (art/characters/npc_cast_atlas.png), drawn at
+# the same size as the player from on-screen-size frames.
 var npc_cast_current: Dictionary = {}
 var npc_cast_assignment: Dictionary = {}
 
 func _npc_cast_index(entity: Dictionary) -> int:
     if npc_cast_assignment.is_empty():
+        var generic := CharacterVariants.generic_cast_indices()
         var next := 0
         for raw in entities:
             var e: Dictionary = raw
             var kind := String(e.get("kind", ""))
-            if kind == "partner_rep" or kind == "rival_rep":
-                npc_cast_assignment[String(e.get("name", ""))] = next % CharacterVariants.cast_size()
+            if (kind == "partner_rep" or kind == "rival_rep") and _cast_key_for(e) == "":
+                npc_cast_assignment[String(e.get("name", ""))] = generic[next % generic.size()]
                 next += 1
-    var key := String(entity.get("name", ""))
-    if not npc_cast_assignment.has(key):
-        npc_cast_assignment[key] = absi(key.hash()) % CharacterVariants.cast_size()
-    return int(npc_cast_assignment[key])
+    var key := _cast_key_for(entity)
+    if key != "":
+        var named := CharacterVariants.cast_index_for_key(key)
+        if named >= 0:
+            return named
+    var name_key := String(entity.get("name", ""))
+    if not npc_cast_assignment.has(name_key):
+        var pool := CharacterVariants.generic_cast_indices()
+        npc_cast_assignment[name_key] = pool[absi(name_key.hash()) % pool.size()]
+    return int(npc_cast_assignment[name_key])
+
+func _cast_key_for(entity: Dictionary) -> String:
+    if JunoArt.matches(entity):
+        return "juno"
+    if ImaniArt.matches(entity):
+        return "imani"
+    if RookArt.matches(entity):
+        return "rook"
+    if _is_utility_field_operator(entity):
+        return "field_operator"
+    var role := _campus_role_for(entity)
+    if role >= 0:
+        return "role%d" % role
+    return ""
+
+func _v191_money(value: float) -> String:
+    var whole := int(roundf(value))
+    var text := str(absi(whole))
+    var grouped := ""
+    while text.length() > 3:
+        grouped = "," + text.substr(text.length() - 3) + grouped
+        text = text.substr(0, text.length() - 3)
+    return ("-" if whole < 0 else "") + "$" + text + grouped
+
+## Looks for the battle-style negotiation screen: the player as customised, and
+## the counterparty as the same cast member the world draws for them.
+func negotiation_character_looks(context: Dictionary) -> Dictionary:
+    var looks := {"player_look": CharacterCustomization.look_for(player)}
+    var name_key := String(context.get("opponent_name", ""))
+    var person := -1
+    var partner_idx := int(context.get("partner_idx", -1))
+    var rival := int(context.get("rival_idx", -1))
+    for raw in entities:
+        var e: Dictionary = raw
+        var kind := String(e.get("kind", ""))
+        var same := (kind == "partner_rep" and partner_idx >= 0 and int(e.get("partner_idx", -2)) == partner_idx) \
+            or (kind == "rival_rep" and rival >= 0 and int(e.get("rival_idx", -2)) == rival) \
+            or (name_key != "" and String(e.get("name", "")) == name_key)
+        if same:
+            person = _npc_cast_index(e)
+            break
+    if person < 0:
+        var pool := CharacterVariants.generic_cast_indices()
+        person = pool[absi(name_key.hash()) % pool.size()]
+    var cast: Dictionary = Palettes.NPC_CAST[person]
+    looks["opponent_look"] = {"skin": cast["skin"], "hair_style": cast["hair_style"], "hair_color": cast["hair_color"],
+        "armor": cast["armor"], "accent": cast["accent"], "lens": cast["lens"], "hat": cast["hat"]}
+    return looks
 
 func _npc_cast_facing(pos: Vector2) -> String:
     var to_player := rep_pos - pos
@@ -1688,18 +1748,21 @@ func _npc_cast_facing(pos: Vector2) -> String:
         return "right" if to_player.x > 0.0 else "left"
     return "down" if to_player.y > 0.0 else "up"
 
-func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
+## Draw one cast frame standing at foot. pose 0 = idle, 1..4 = walk.
+func _draw_cast_frame(person: int, foot: Vector2, facing: String, pose: int) -> void:
     var tex := CharacterVariants.cast_texture()
-    var person := _npc_cast_index(entity)
-    var facing := _npc_cast_facing(pos)
-    var source := CharacterVariants.cast_region(person, facing, 0)
-    var scale_value := 0.94
-    var size_value := source.size * scale_value
-    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
-    var anchor := Vector2(Palettes.CAST_FOOT) * scale_value
-    draw_ellipse_shadow(foot + Vector2(0.0, 1.0), 24.0, 7.0)
-    draw_texture_rect_region(tex, Rect2(foot - anchor, size_value), source)
+    if tex == null:
+        return
+    draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 20.0, 6.0)
+    draw_texture_rect_region(tex, CharacterVariants.world_rect(foot), CharacterVariants.cast_region(person, facing, pose))
     set_meta("hashrace_npc_cast_drawn", true)
+
+func _cast_pose(motion: CampusNpcMotion) -> int:
+    return 1 + motion.walk_pose() if motion.walking else 0
+
+func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
+    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
+    _draw_cast_frame(_npc_cast_index(entity), foot, _npc_cast_facing(pos), 0)
 
 func _v165_draw_npc_rep(pos: Vector2, accent: Color, scanner: String) -> void:
     if not npc_cast_current.is_empty() and CharacterVariants.cast_texture() != null:
@@ -1805,8 +1868,8 @@ func _open_partner_rep(entity: Dictionary) -> void:
     var signed := signed_partners.has(partner_id)
     var relationship := _v165_partner_relationship(partner_id)
     dialog_title.text = "%s // %s" % [String(rep["name"]), String(partner["name"])]
-    dialog_text.text = "%s represents %s. Contract: %s. Listed value $%d. Relationship %d/100. Status: %s." % [
-        String(rep["name"]), String(partner["sector"]), String(partner["boost"]), int(partner["cost"]),
+    dialog_text.text = "%s represents %s. Contract: %s. Listed value %s. Relationship %d/100. Status: %s." % [
+        String(rep["name"]), String(partner["sector"]), String(partner["boost"]), _v191_money(float(partner["cost"])),
         relationship, "SIGNED" if signed else "AVAILABLE"
     ]
     if signed:
@@ -1892,8 +1955,8 @@ func _v165_resolve_partner_contract(result: Dictionary) -> void:
         return
     player["cash"] = float(player.get("cash", 0.0)) - final_cost
     _v165_set_partner_relationship(partner_id, relationship + 8)
-    company_news = "CONTRACT CLOSED with %s for $%d • relationship %d/100 • %s" % [
-        String(partner["name"]), int(roundf(final_cost)), _v165_partner_relationship(partner_id), String(partner["boost"])
+    company_news = "CONTRACT CLOSED with %s for %s • relationship %d/100 • %s" % [
+        String(partner["name"]), _v191_money(final_cost), _v165_partner_relationship(partner_id), String(partner["boost"])
     ]
     _feedback(company_news)
     _refresh_ui()
@@ -2058,7 +2121,7 @@ func _on_negotiation_resolved(result: Dictionary) -> void:
     rivals[rival_idx] = rival
     _v165_set_rival_relationship(rival_idx, relationship + 7)
     _v165_record_rival_contract(result)
-    company_news = "DEAL CLOSED with %s: %s for $%d • relationship %d/100." % [String(rival.get("name", "rival")), String(result.get("target_asset_label", "contract")), int(roundf(cost)), _v165_rival_relationship(rival_idx)]
+    company_news = "DEAL CLOSED with %s: %s for %s • relationship %d/100." % [String(rival.get("name", "rival")), String(result.get("target_asset_label", "contract")), _v191_money(cost), _v165_rival_relationship(rival_idx)]
     _feedback(company_news)
     _refresh_ui()
 
@@ -2156,6 +2219,12 @@ func _process(delta: float) -> void:
     if not campus_scenery_built:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
+    v191_label_scan -= delta
+    if v191_label_scan <= 0.0:
+        v191_label_scan = 0.2
+        _v191_group_money_labels(self)
+    if is_instance_valid(v191_portrait_frame) and is_instance_valid(dialog_panel) and not dialog_panel.visible:
+        v191_portrait_person = -1
     if not bool(get_meta("hashrace_whole_map_capture_camera", false)):
         return
     if not is_instance_valid(camera):
@@ -2235,62 +2304,46 @@ func _campus_role_for(entity: Dictionary) -> int:
     return int(CAMPUS_ROLES_BY_PARTNER.get(String(PARTNERS[index]["id"]), -1))
 
 func _draw_stationary_rep(entity: Dictionary) -> void:
-    if JunoArt.matches(entity) and JunoArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + juno_motion.offset)
-        var cell := JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(JunoArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), JunoArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        juno_frame_drawn = cell
+    var cast_ready := CharacterVariants.cast_texture() != null
+    if JunoArt.matches(entity) and cast_ready:
+        juno_frame_drawn = _draw_named_cast(entity, juno_motion, JunoArt.frame(juno_motion.draw_facing, juno_motion.walking, juno_motion.walk_pose()))
         return
-    if ImaniArt.matches(entity) and ImaniArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + imani_motion.offset)
-        var cell := ImaniArt.frame(imani_motion.draw_facing, imani_motion.walking, imani_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(ImaniArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), ImaniArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        imani_frame_drawn = cell
+    if ImaniArt.matches(entity) and cast_ready:
+        imani_frame_drawn = _draw_named_cast(entity, imani_motion, ImaniArt.frame(imani_motion.draw_facing, imani_motion.walking, imani_motion.walk_pose()))
         return
-    if RookArt.matches(entity) and RookArt.sheet() != null:
-        var anchor: Vector2 = entity["pos"]
-        var foot := VisualStack.snap_to_pixel(anchor + Vector2(0, 43) + rook_motion.offset)
-        var cell := RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose())
-        draw_ellipse_shadow(foot + Vector2(0, 2), 16.0, 5.0)
-        draw_texture_rect_region(RookArt.sheet(), Rect2(foot - Vector2(30, 87), Vector2(60, 90)), RookArt.region(cell))
-        _draw_neon_character_name(anchor, String(entity["name"]))
-        rook_frame_drawn = cell
+    if RookArt.matches(entity) and cast_ready:
+        rook_frame_drawn = _draw_named_cast(entity, rook_motion, RookArt.frame(rook_motion.draw_facing, rook_motion.walking, rook_motion.walk_pose()))
         return
     var role := _campus_role_for(entity)
-    if campus_role_textures.has(role):
-        var position_on_map: Vector2 = entity["pos"]
+    if campus_role_textures.has(role) and cast_ready:
         var motion: CampusNpcMotion = campus_role_motion[role]
-        var facing := motion.draw_facing
-        var role_frames: Dictionary = campus_role_textures[role]
-        var texture: Texture2D = role_frames.get(facing, role_frames["down"])
-        if motion.walking:
-            texture = campus_walk_textures[role][facing][motion.walk_pose()]
-        # Keep the existing sorted entity pass and the original hit target.
-        var foot := VisualStack.snap_to_pixel(position_on_map + Vector2(0.0, 43.0) + motion.offset)
-        var size := Vector2(60.0, 90.0)
-        draw_ellipse_shadow(foot + Vector2(0.0, 2.0), 16.0, 5.0)
-        draw_texture_rect(texture, Rect2(foot - Vector2(size.x * 0.5, 87.0), size), false)
-        _draw_neon_character_name(position_on_map, String(entity["name"]))
-        campus_roles_drawn[role] = facing
+        _draw_named_cast(entity, motion, Vector2i.ZERO)
+        campus_roles_drawn[role] = motion.draw_facing
         return
-    # The utility operator uses its own authored sheet, now with the same
-    # obstacle-aware greeting movement as the other campus representatives.
-    if _is_utility_field_operator(entity):
-        var pos: Vector2 = entity["pos"]
-        _v165_draw_field_operator(pos, field_operator_motion)
-        _draw_neon_character_name(pos, String(entity["name"]))
+    # The utility operator keeps its obstacle-aware greeting movement.
+    if _is_utility_field_operator(entity) and cast_ready:
+        field_operator_frame_drawn = _draw_named_cast(entity, field_operator_motion, _field_operator_frame(field_operator_motion))
         return
     npc_visual_seed_anchor = entity.get("npc_visual_seed_anchor", Vector2.INF)
     npc_cast_current = entity
     super._draw_stationary_rep(entity)
     npc_cast_current = {}
     npc_visual_seed_anchor = Vector2.INF
+
+## Named characters walk with their own motion controller. Returns the legacy
+## frame cell so existing proofs that track animation phases keep working.
+func _draw_named_cast(entity: Dictionary, motion: CampusNpcMotion, legacy_cell: Vector2i) -> Vector2i:
+    var anchor: Vector2 = entity["pos"]
+    var foot := VisualStack.snap_to_pixel(anchor + Vector2(0.0, 43.0) + motion.offset)
+    _draw_cast_frame(_npc_cast_index(entity), foot, motion.draw_facing, _cast_pose(motion))
+    _draw_neon_character_name(anchor, String(entity["name"]))
+    return legacy_cell
+
+func _cast_frame_texture(person: int, facing: String, pose: int) -> Texture2D:
+    var atlas := AtlasTexture.new()
+    atlas.atlas = CharacterVariants.cast_texture()
+    atlas.region = CharacterVariants.cast_region(person, facing, pose)
+    return atlas
 
 func _is_utility_field_operator(entity: Dictionary) -> bool:
     if String(entity.get("kind", "")) != "partner_rep":
@@ -2436,3 +2489,120 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
+
+# ---------------------------------------------------------------------------
+# v0.191 polish: speaker portraits in the dialog box, and readable amounts.
+# ---------------------------------------------------------------------------
+
+var v191_portrait_frame: Panel
+var v191_portrait: TextureRect
+var v191_portrait_cache: Dictionary = {}
+var v191_portrait_person: int = -1
+var v191_label_scan: float = 0.0
+var v191_money_re: RegEx
+
+func _open_entity(idx: int) -> void:
+    super._open_entity(idx)
+    var person := -1
+    if idx >= 0 and idx < entities.size():
+        var e: Dictionary = entities[idx]
+        var kind := String(e.get("kind", ""))
+        if kind == "rival_rep" or kind == "partner_rep":
+            person = _npc_cast_index(e)
+    _v191_set_portrait(person)
+
+func _open_message(title_text: String, body_text: String) -> void:
+    super._open_message(title_text, body_text)
+    _v191_set_portrait(-1)
+
+## The speaker's close-up sits at the left of the dialog box, cut from the
+## same character build the world and the negotiation screen use.
+func _v191_set_portrait(person: int) -> void:
+    if not is_instance_valid(dialog_panel):
+        return
+    if v191_portrait_frame == null:
+        v191_portrait_frame = Panel.new()
+        v191_portrait_frame.position = Vector2(14.0, 14.0)
+        v191_portrait_frame.size = Vector2(128.0, 152.0)
+        var style := StyleBoxFlat.new()
+        style.bg_color = Color("f6f2e4")
+        style.border_color = Color("6ff0a8")
+        style.set_border_width_all(2)
+        style.set_corner_radius_all(6)
+        v191_portrait_frame.add_theme_stylebox_override("panel", style)
+        v191_portrait_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        v191_portrait = TextureRect.new()
+        v191_portrait.position = Vector2(4.0, 4.0)
+        v191_portrait.size = Vector2(120.0, 144.0)
+        v191_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        v191_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        v191_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+        v191_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        v191_portrait_frame.add_child(v191_portrait)
+        dialog_panel.add_child(v191_portrait_frame)
+    v191_portrait_person = person
+    var texture := _v191_portrait_texture(person) if person >= 0 else null
+    var shown := texture != null
+    v191_portrait_frame.visible = shown
+    if shown:
+        v191_portrait.texture = texture
+    var left := 160.0 if shown else 18.0
+    var width := 828.0 if shown else 970.0
+    for node in [dialog_title, dialog_text, action_row]:
+        var c := node as Control
+        if is_instance_valid(c):
+            c.position.x = left
+            c.size.x = width
+
+func _v191_portrait_texture(person: int) -> Texture2D:
+    if v191_portrait_cache.has(person):
+        return v191_portrait_cache[person]
+    if person < 0 or person >= Palettes.NPC_CAST.size():
+        return null
+    var cast: Dictionary = Palettes.NPC_CAST[person]
+    var look := {"skin": cast["skin"], "hair_style": cast["hair_style"], "hair_color": cast["hair_color"],
+        "armor": cast["armor"], "accent": cast["accent"], "lens": cast["lens"], "hat": cast["hat"]}
+    var image := CharacterVariants.build_compact_image(look)
+    if image == null:
+        return null
+    var atlas := AtlasTexture.new()
+    atlas.atlas = ImageTexture.create_from_image(image)
+    # Head and shoulders of the front-facing standing frame.
+    atlas.region = Rect2(20.0, 4.0, 120.0, 144.0)
+    v191_portrait_cache[person] = atlas
+    return atlas
+
+## Amounts are written as "$27500" in many older dialog strings; every label
+## on screen gets thousands separators so cash always reads the same way.
+func _v191_group_money_labels(node: Node) -> void:
+    if node is HashRaceNegotiationScene:
+        return
+    if node is Label or node is Button:
+        var current := String(node.get("text"))
+        if current.contains("$"):
+            var grouped := _v191_group_money_text(current)
+            if grouped != current:
+                node.set("text", grouped)
+    elif node is RichTextLabel:
+        var rich := node as RichTextLabel
+        if rich.text.contains("$"):
+            var grouped_rich := _v191_group_money_text(rich.text)
+            if grouped_rich != rich.text:
+                rich.text = grouped_rich
+    for child in node.get_children():
+        _v191_group_money_labels(child)
+
+func _v191_group_money_text(text: String) -> String:
+    if v191_money_re == null:
+        v191_money_re = RegEx.new()
+        v191_money_re.compile("\\$(\\d{4,})(?![\\d,])")
+    var matches := v191_money_re.search_all(text)
+    if matches.is_empty():
+        return text
+    var out := ""
+    var cursor := 0
+    for m in matches:
+        out += text.substr(cursor, m.get_start() - cursor)
+        out += _v191_money(float(m.get_string(1)))
+        cursor = m.get_end()
+    return out + text.substr(cursor)
