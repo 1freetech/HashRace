@@ -67,7 +67,7 @@ def source_contract() -> None:
         "rook_frame_drawn = _draw_named_cast(",
         "field_operator_frame_drawn = _draw_named_cast(",
         "_cast_frame_texture(person, facing, 0)",
-        "CharacterVariants.display_region(rep_facing, pose)",
+        "CharacterVariants.display_region(rep_facing, frame)",
     ]:
         assert token in world, token
     # Authored per-NPC sheets are no longer drawn in the live dispatch.

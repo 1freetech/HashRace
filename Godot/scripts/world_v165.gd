@@ -1706,6 +1706,40 @@ func _cast_key_for(entity: Dictionary) -> String:
         return "role%d" % role
     return ""
 
+func _v191_money(value: float) -> String:
+    var whole := int(roundf(value))
+    var text := str(absi(whole))
+    var grouped := ""
+    while text.length() > 3:
+        grouped = "," + text.substr(text.length() - 3) + grouped
+        text = text.substr(0, text.length() - 3)
+    return ("-" if whole < 0 else "") + "$" + text + grouped
+
+## Looks for the battle-style negotiation screen: the player as customised, and
+## the counterparty as the same cast member the world draws for them.
+func negotiation_character_looks(context: Dictionary) -> Dictionary:
+    var looks := {"player_look": CharacterCustomization.look_for(player)}
+    var name_key := String(context.get("opponent_name", ""))
+    var person := -1
+    var partner_idx := int(context.get("partner_idx", -1))
+    var rival := int(context.get("rival_idx", -1))
+    for raw in entities:
+        var e: Dictionary = raw
+        var kind := String(e.get("kind", ""))
+        var same := (kind == "partner_rep" and partner_idx >= 0 and int(e.get("partner_idx", -2)) == partner_idx) \
+            or (kind == "rival_rep" and rival >= 0 and int(e.get("rival_idx", -2)) == rival) \
+            or (name_key != "" and String(e.get("name", "")) == name_key)
+        if same:
+            person = _npc_cast_index(e)
+            break
+    if person < 0:
+        var pool := CharacterVariants.generic_cast_indices()
+        person = pool[absi(name_key.hash()) % pool.size()]
+    var cast: Dictionary = Palettes.NPC_CAST[person]
+    looks["opponent_look"] = {"skin": cast["skin"], "hair_style": cast["hair_style"], "hair_color": cast["hair_color"],
+        "armor": cast["armor"], "accent": cast["accent"], "lens": cast["lens"], "hat": cast["hat"]}
+    return looks
+
 func _npc_cast_facing(pos: Vector2) -> String:
     var to_player := rep_pos - pos
     if to_player.length() > 240.0:
@@ -1834,8 +1868,8 @@ func _open_partner_rep(entity: Dictionary) -> void:
     var signed := signed_partners.has(partner_id)
     var relationship := _v165_partner_relationship(partner_id)
     dialog_title.text = "%s // %s" % [String(rep["name"]), String(partner["name"])]
-    dialog_text.text = "%s represents %s. Contract: %s. Listed value $%d. Relationship %d/100. Status: %s." % [
-        String(rep["name"]), String(partner["sector"]), String(partner["boost"]), int(partner["cost"]),
+    dialog_text.text = "%s represents %s. Contract: %s. Listed value %s. Relationship %d/100. Status: %s." % [
+        String(rep["name"]), String(partner["sector"]), String(partner["boost"]), _v191_money(float(partner["cost"])),
         relationship, "SIGNED" if signed else "AVAILABLE"
     ]
     if signed:
@@ -1921,8 +1955,8 @@ func _v165_resolve_partner_contract(result: Dictionary) -> void:
         return
     player["cash"] = float(player.get("cash", 0.0)) - final_cost
     _v165_set_partner_relationship(partner_id, relationship + 8)
-    company_news = "CONTRACT CLOSED with %s for $%d • relationship %d/100 • %s" % [
-        String(partner["name"]), int(roundf(final_cost)), _v165_partner_relationship(partner_id), String(partner["boost"])
+    company_news = "CONTRACT CLOSED with %s for %s • relationship %d/100 • %s" % [
+        String(partner["name"]), _v191_money(final_cost), _v165_partner_relationship(partner_id), String(partner["boost"])
     ]
     _feedback(company_news)
     _refresh_ui()
@@ -2087,7 +2121,7 @@ func _on_negotiation_resolved(result: Dictionary) -> void:
     rivals[rival_idx] = rival
     _v165_set_rival_relationship(rival_idx, relationship + 7)
     _v165_record_rival_contract(result)
-    company_news = "DEAL CLOSED with %s: %s for $%d • relationship %d/100." % [String(rival.get("name", "rival")), String(result.get("target_asset_label", "contract")), int(roundf(cost)), _v165_rival_relationship(rival_idx)]
+    company_news = "DEAL CLOSED with %s: %s for %s • relationship %d/100." % [String(rival.get("name", "rival")), String(result.get("target_asset_label", "contract")), _v191_money(cost), _v165_rival_relationship(rival_idx)]
     _feedback(company_news)
     _refresh_ui()
 
