@@ -75,10 +75,12 @@ func _draw() -> void:
 	var ply_foot := PLAYER_FOOT + Vector2(player_slide * 1000.0, 0.0) + Vector2(34.0, -22.0) * player_lunge
 	_draw_platform(OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 6.0), Vector2(190.0, 40.0), Color("6fa860"))
 	_draw_platform(PLAYER_FOOT + Vector2(player_slide * 1000.0, 8.0), Vector2(250.0, 50.0), Color("6fa860"))
-	var bob_o := roundf(sin(_time * 2.6) * 3.0)
-	var bob_p := roundf(sin(_time * 2.6 + 1.7) * 3.0)
-	_draw_fighter(opponent_texture, "down", opponent_pose, opp_foot + Vector2(0.0, bob_o), OPPONENT_SCALE, opponent_flash, opponent_fade)
-	_draw_fighter(player_texture, "up", player_pose, ply_foot + Vector2(0.0, bob_p), PLAYER_SCALE, player_flash, player_fade)
+	# Both negotiators hold the standing frame; feet stay planted and only a
+	# slow breath (and a forward lean when they push an offer) moves them.
+	var breath_o := sin(_time * 2.2) * 0.012
+	var breath_p := sin(_time * 2.2 + 1.7) * 0.012
+	_draw_fighter(opponent_texture, "down", opponent_pose, opp_foot, OPPONENT_SCALE, opponent_flash, opponent_fade, breath_o)
+	_draw_fighter(player_texture, "up", player_pose, ply_foot, PLAYER_SCALE, player_flash, player_fade, breath_p)
 	if celebrate > 0.0:
 		_draw_celebration(view)
 	_draw_popups()
@@ -134,12 +136,18 @@ func _draw_platform(center: Vector2, radius: Vector2, color: Color) -> void:
 	draw_colored_polygon(inner, color)
 	draw_polyline(outer + PackedVector2Array([outer[0]]), Color("2c4a2a"), 3.0)
 
-func _draw_fighter(tex: Texture2D, facing: String, pose: int, foot: Vector2, scale_value: float, flash: float, fade: float) -> void:
+## STANDING_POSE is the idle frame of the shared character sheet. pose is a
+## stance, not a sheet frame: 0 = at ease, anything else = leaning in.
+const STANDING_POSE := 0
+
+func _draw_fighter(tex: Texture2D, facing: String, pose: int, foot: Vector2, scale_value: float, flash: float, fade: float, breath: float = 0.0) -> void:
 	if tex == null or fade <= 0.0:
 		return
-	var cell := CharacterVariants.compact_region(facing, pose)
+	var cell := CharacterVariants.compact_region(facing, STANDING_POSE)
 	var foot_anchor := Vector2(CharacterVariants.Palettes.FRAME_FOOT)
-	var dest := Rect2((foot - foot_anchor * scale_value).round(), (cell.size * scale_value).round())
+	var lean := 0.05 if pose != 0 else 0.0
+	var scale_xy := Vector2(scale_value * (1.0 + lean * 0.6), scale_value * (1.0 + breath - lean))
+	var dest := Rect2((foot - foot_anchor * scale_xy).round(), (cell.size * scale_xy).round())
 	# Soft contact shadow on the platform.
 	var shadow := PackedVector2Array()
 	for i in range(24):

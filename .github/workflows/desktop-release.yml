@@ -493,7 +493,7 @@ jobs:
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
 
-          v0.191 puts every character in the main character's build and turns negotiations into a battle screen: the counterparty stands front-on across from your negotiator seen from behind, with name cards, RESOLVE and LEVERAGE bars, a battle intro, typed-out dialogue, offer and counter hits with price pop-ups, a free SIZE UP read of the other side, a deal-chance bar, keyboard selection and a celebration when the deal closes. Street reps are no longer blurry or jittery, and deal amounts show thousands separators.
+          v0.191 puts every character in the main character's build and turns negotiations into a battle screen: the counterparty stands front-on across from your negotiator seen from behind, with name cards, RESOLVE and LEVERAGE bars, a battle intro, typed-out dialogue, offer and counter hits with price pop-ups, a free SIZE UP read of the other side, a deal-chance bar, keyboard selection and a celebration when the deal closes. Both negotiators hold a planted standing pose in battle, talking to anyone in the world shows their portrait in the dialog box, street reps are no longer blurry or jittery, and every amount on screen shows thousands separators.
 
           v0.189 cleans up the main character: the leftover green debug pointer no longer sticks out of his face, chest or hair, his shadow sits under his feet instead of floating off to the side, side-view walking stays steady instead of jittering, turning no longer makes him jump sideways, and he is scaled to match the rest of the cast.
 

@@ -18,6 +18,9 @@ checks = {
     "looks applied": "stage.set_looks(_player_look(), _opponent_look())" in script,
     "size up": "func _size_up() -> void:" in script,
     "manager hook": 'negotiation_character_looks' in manager,
+    "battle sprites stand still": "CharacterVariants.compact_region(facing, STANDING_POSE)" in stage and "const STANDING_POSE := 0" in stage,
+    "dialog portraits": "func _v191_set_portrait(person: int) -> void:" in world,
+    "grouped amounts": "func _v191_group_money_labels(node: Node) -> void:" in world,
     "world looks": "func negotiation_character_looks(context: Dictionary) -> Dictionary:" in world,
 }
 failed = [k for k, ok in checks.items() if not ok]

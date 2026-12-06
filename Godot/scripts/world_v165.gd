@@ -2219,6 +2219,12 @@ func _process(delta: float) -> void:
     if not campus_scenery_built:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
+    v191_label_scan -= delta
+    if v191_label_scan <= 0.0:
+        v191_label_scan = 0.2
+        _v191_group_money_labels(self)
+    if is_instance_valid(v191_portrait_frame) and is_instance_valid(dialog_panel) and not dialog_panel.visible:
+        v191_portrait_person = -1
     if not bool(get_meta("hashrace_whole_map_capture_camera", false)):
         return
     if not is_instance_valid(camera):
@@ -2483,3 +2489,120 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
+
+# ---------------------------------------------------------------------------
+# v0.191 polish: speaker portraits in the dialog box, and readable amounts.
+# ---------------------------------------------------------------------------
+
+var v191_portrait_frame: Panel
+var v191_portrait: TextureRect
+var v191_portrait_cache: Dictionary = {}
+var v191_portrait_person: int = -1
+var v191_label_scan: float = 0.0
+var v191_money_re: RegEx
+
+func _open_entity(idx: int) -> void:
+    super._open_entity(idx)
+    var person := -1
+    if idx >= 0 and idx < entities.size():
+        var e: Dictionary = entities[idx]
+        var kind := String(e.get("kind", ""))
+        if kind == "rival_rep" or kind == "partner_rep":
+            person = _npc_cast_index(e)
+    _v191_set_portrait(person)
+
+func _open_message(title_text: String, body_text: String) -> void:
+    super._open_message(title_text, body_text)
+    _v191_set_portrait(-1)
+
+## The speaker's close-up sits at the left of the dialog box, cut from the
+## same character build the world and the negotiation screen use.
+func _v191_set_portrait(person: int) -> void:
+    if not is_instance_valid(dialog_panel):
+        return
+    if v191_portrait_frame == null:
+        v191_portrait_frame = Panel.new()
+        v191_portrait_frame.position = Vector2(14.0, 14.0)
+        v191_portrait_frame.size = Vector2(128.0, 152.0)
+        var style := StyleBoxFlat.new()
+        style.bg_color = Color("f6f2e4")
+        style.border_color = Color("6ff0a8")
+        style.set_border_width_all(2)
+        style.set_corner_radius_all(6)
+        v191_portrait_frame.add_theme_stylebox_override("panel", style)
+        v191_portrait_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        v191_portrait = TextureRect.new()
+        v191_portrait.position = Vector2(4.0, 4.0)
+        v191_portrait.size = Vector2(120.0, 144.0)
+        v191_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        v191_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        v191_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+        v191_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        v191_portrait_frame.add_child(v191_portrait)
+        dialog_panel.add_child(v191_portrait_frame)
+    v191_portrait_person = person
+    var texture := _v191_portrait_texture(person) if person >= 0 else null
+    var shown := texture != null
+    v191_portrait_frame.visible = shown
+    if shown:
+        v191_portrait.texture = texture
+    var left := 160.0 if shown else 18.0
+    var width := 828.0 if shown else 970.0
+    for node in [dialog_title, dialog_text, action_row]:
+        var c := node as Control
+        if is_instance_valid(c):
+            c.position.x = left
+            c.size.x = width
+
+func _v191_portrait_texture(person: int) -> Texture2D:
+    if v191_portrait_cache.has(person):
+        return v191_portrait_cache[person]
+    if person < 0 or person >= Palettes.NPC_CAST.size():
+        return null
+    var cast: Dictionary = Palettes.NPC_CAST[person]
+    var look := {"skin": cast["skin"], "hair_style": cast["hair_style"], "hair_color": cast["hair_color"],
+        "armor": cast["armor"], "accent": cast["accent"], "lens": cast["lens"], "hat": cast["hat"]}
+    var image := CharacterVariants.build_compact_image(look)
+    if image == null:
+        return null
+    var atlas := AtlasTexture.new()
+    atlas.atlas = ImageTexture.create_from_image(image)
+    # Head and shoulders of the front-facing standing frame.
+    atlas.region = Rect2(20.0, 4.0, 120.0, 144.0)
+    v191_portrait_cache[person] = atlas
+    return atlas
+
+## Amounts are written as "$27500" in many older dialog strings; every label
+## on screen gets thousands separators so cash always reads the same way.
+func _v191_group_money_labels(node: Node) -> void:
+    if node is HashRaceNegotiationScene:
+        return
+    if node is Label or node is Button:
+        var current := String(node.get("text"))
+        if current.contains("$"):
+            var grouped := _v191_group_money_text(current)
+            if grouped != current:
+                node.set("text", grouped)
+    elif node is RichTextLabel:
+        var rich := node as RichTextLabel
+        if rich.text.contains("$"):
+            var grouped_rich := _v191_group_money_text(rich.text)
+            if grouped_rich != rich.text:
+                rich.text = grouped_rich
+    for child in node.get_children():
+        _v191_group_money_labels(child)
+
+func _v191_group_money_text(text: String) -> String:
+    if v191_money_re == null:
+        v191_money_re = RegEx.new()
+        v191_money_re.compile("\\$(\\d{4,})(?![\\d,])")
+    var matches := v191_money_re.search_all(text)
+    if matches.is_empty():
+        return text
+    var out := ""
+    var cursor := 0
+    for m in matches:
+        out += text.substr(cursor, m.get_start() - cursor)
+        out += _v191_money(float(m.get_string(1)))
+        cursor = m.get_end()
+    return out + text.substr(cursor)
