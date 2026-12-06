@@ -49,9 +49,16 @@ jobs:
           test -s visual-proof/v166-partner-contract-open.png
           test -s visual-proof/v166-partner-contract-closed.png
           test -s visual-proof/v166-partner-contract-signed.png
+          timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v192_encounters.gd 2>&1 | tee /tmp/v192-encounter-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|V192 ENCOUNTER PROOF FAIL" /tmp/v192-encounter-proof.log; then exit 1; fi
+          grep -q "V192 ENCOUNTER PROOF PASS" /tmp/v192-encounter-proof.log
+          test -s visual-proof/v192-street-hail.png
+          test -s visual-proof/v192-encounter-negotiation.png
 
       - uses: actions/upload-artifact@v4
         with:
           name: hashrace-v166-partner-contract-proof
-          path: visual-proof/v166-partner-*.png
+          path: |
+            visual-proof/v166-partner-*.png
+            visual-proof/v192-*.png
           if-no-files-found: error

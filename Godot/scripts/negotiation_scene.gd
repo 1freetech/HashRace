@@ -37,6 +37,87 @@ var last_result: Dictionary = {}
 var _context: Dictionary = {}
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _type_tween: Tween
+var _history: Array[String] = []
+var patience: int = 5
+var patience_max: int = 5
+var talk_count: int = 0
+var counter_count: int = 0
+var final_offer_made: bool = false
+
+# Lines are game-flavoured corporate speak. {name} {company} {target} {you}
+# {ask} {amount} are filled in when spoken.
+const UNSOLICITED_OPENERS := [
+    "{name} here, {company}. Got a sec? We're seeing real synergies between our roadmap and your hashrate goals. We want to do a partnership.",
+    "Hey! {name} from {company}. We'd love to explore a strategic supply partnership. New iron, better efficiency, win-win.",
+    "Quick touch base: {company} has allocation opening up and we see you as an anchor customer. Can we align on terms?",
+    "{name}, {company}. I'll keep it high level: we think {target} is a needle-mover for you, and we're ready to move fast.",
+]
+const MEETING_OPENERS := [
+    "Thanks for reaching out. {company} is open to a partnership if the numbers move the needle for both sides.",
+    "Let's circle back on {target}. We're bullish on this, but the deal has to respect the value we bring.",
+    "Appreciate you taking the meeting. Let's put some wood behind the arrow and find a number.",
+    "Happy to explore this. {company} likes long-term partners, not one-off transactions.",
+]
+const ASK_LINES := [
+    "Our number for this is {ask}. That's already a best-in-class rate.",
+    "We're anchored at {ask}. It reflects real value at this point in the cycle.",
+    "To get this across the finish line we need {ask}.",
+]
+const PITCH_LINES := [
+    "You pitch the long game: steady volume, on-time payments, and a reference customer they can brag about.",
+    "You walk them through your growth roadmap and how this deal scales with it.",
+    "You mention the other options on your desk and that you can sign this week.",
+    "You frame it as a pilot: fair price now, more business next quarter.",
+    "You point to your uptime numbers. Partners who bet on you look smart.",
+]
+const TALK_WIN_LINES := [
+    "Fair point. We can sharpen the pencil: {ask}.",
+    "Okay, we hear you. Let's meet you partway at {ask}.",
+    "That's a compelling value prop. We'll take a haircut: {ask}.",
+    "Let me take that offline... done. We can do {ask}.",
+]
+const TALK_LOSE_LINES := [
+    "With respect, that doesn't move the needle. We're holding at {ask}.",
+    "Love the energy, but our board won't sign off below {ask}.",
+    "We've heard that pitch before. {ask} stands.",
+    "Let's not boil the ocean here. {ask} is where we are.",
+]
+const FLOOR_LINES := [
+    "We're already at our floor. {ask} is as low as this goes.",
+    "There's no more juice to squeeze. {ask}, or we park it.",
+]
+const OFFER_LINES := [
+    "You counter at {amount}.",
+    "You slide {amount} across the table.",
+    "You put {amount} on the table and wait.",
+]
+const COUNTER_LINES := [
+    "Closer. We can come down to {ask}, but you need to meet us.",
+    "We're aligned on direction, not on price. Counter at {ask}.",
+    "Directionally good. Let's land the plane at {ask}.",
+]
+const LOWBALL_LINES := [
+    "{amount}? Let's be serious. That's not a counter, that's a nonstarter.",
+    "That number is off-strategy for us. Let's not waste each other's cycles.",
+    "{amount} is a hard pass. You're testing our patience.",
+]
+const FINAL_LINES := [
+    "Let's be transparent: {ask} is our best and final. Take it or we walk.",
+    "I'm out of runway. {ask}, final offer.",
+]
+const WALKOUT_LINES := [
+    "We're going to pass for now. Circle back when the numbers make sense.",
+    "This isn't a fit. We'll take our capacity elsewhere.",
+]
+const ACCEPT_LINES := [
+    "Done. Let's put pen to paper. Great doing business, {you}.",
+    "That works. Looking forward to a long, mutually beneficial partnership.",
+    "Deal. I'll have legal send paper over within the hour.",
+]
+const PLAYER_WALK_LINES := [
+    "You thank them for their time and walk away with your cash and optionality intact.",
+    "You close your notebook. Not this time.",
+]
 
 const INK := Color("1f2a33")
 const PAPER := Color("f6f2e4")
@@ -69,7 +150,7 @@ const RULE := Color("2a3440")
 @onready var success_meter: ProgressBar = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/ChanceRow/SuccessMeter
 @onready var make_offer_button: Button = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox/MakeOfferButton
 @onready var counter_button: Button = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox/CounterOfferButton
-@onready var size_up_button: Button = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox/SizeUpButton
+@onready var amount_input: LineEdit = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/AmountRow/AmountInput
 @onready var walk_away_button: Button = $NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox/WalkAwayButton
 
 func configure(context_data: Dictionary) -> void:
@@ -141,7 +222,17 @@ func _style_ui() -> void:
     _paint_meter(player_meter)
     _paint_meter(opponent_meter)
     _paint_meter(success_meter)
-    for button in [make_offer_button, counter_button, size_up_button, walk_away_button]:
+    var input_box := _box(Color("fffdf4"), Color("4a5a66"), 2, 6, false)
+    input_box.content_margin_left = 10.0
+    amount_input.add_theme_stylebox_override("normal", input_box)
+    var input_focus := _box(Color("fffdf4"), Color("2f8a52"), 3, 6, false)
+    input_focus.content_margin_left = 10.0
+    amount_input.add_theme_stylebox_override("focus", input_focus)
+    amount_input.add_theme_color_override("font_color", INK)
+    amount_input.add_theme_color_override("font_placeholder_color", Color("9aa4aa"))
+    amount_input.add_theme_color_override("caret_color", INK)
+    ($NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/AmountRow/AmountLabel as Label).add_theme_color_override("font_color", Color("b2552c"))
+    for button in [make_offer_button, counter_button, walk_away_button]:
         var normal := _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 6, false)
         var focus := _box(Color("d9e8de"), Color("2f8a52"), 2, 6, false)
         button.add_theme_stylebox_override("normal", normal)
@@ -154,7 +245,7 @@ func _style_ui() -> void:
         button.add_theme_color_override("font_focus_color", INK)
         button.add_theme_color_override("font_pressed_color", INK)
         button.add_theme_color_override("font_disabled_color", Color("9aa4aa"))
-        button.add_theme_font_size_override("font_size", 22)
+        button.add_theme_font_size_override("font_size", 19)
         button.focus_entered.connect(_refresh_cursor)
         button.mouse_entered.connect(func() -> void: if not button.disabled: button.grab_focus())
 
@@ -164,7 +255,7 @@ func _paint_meter(meter: ProgressBar) -> void:
     meter.add_theme_stylebox_override("fill", _box(c, c.darkened(0.25), 2, 6, false))
 
 func _refresh_cursor() -> void:
-    var labels := {make_offer_button: "OFFER", counter_button: "COUNTER", size_up_button: "SIZE UP", walk_away_button: "WALK AWAY"}
+    var labels := {make_offer_button: "NEGOTIATE", counter_button: "COUNTER OFFER", walk_away_button: "WALK AWAY"}
     for button in labels:
         var b := button as Button
         b.text = ("▶ " if b.has_focus() else "   ") + String(labels[button])
@@ -198,9 +289,11 @@ func _opponent_look() -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func _connect_buttons() -> void:
-    make_offer_button.pressed.connect(Callable(self, "_make_offer"))
+    # MakeOfferButton is the NEGOTIATE (talk) command; COUNTER OFFER sends the typed number.
+    make_offer_button.pressed.connect(Callable(self, "_negotiate"))
     counter_button.pressed.connect(Callable(self, "_counter_offer"))
-    size_up_button.pressed.connect(Callable(self, "_size_up"))
+    amount_input.text_submitted.connect(func(_t: String) -> void: _counter_offer())
+    amount_input.text_changed.connect(func(_t: String) -> void: _refresh_offer_state())
     walk_away_button.pressed.connect(Callable(self, "_walk_away"))
 
 func _apply_context_to_ui() -> void:
@@ -208,11 +301,13 @@ func _apply_context_to_ui() -> void:
     player_stat_label.text = "REP %d  //  LEVERAGE %d" % [player_reputation, player_leverage]
     player_flavor_label.text = "CASH %s" % _money(player_cash_usd)
     player_meter.value = float(player_leverage)
-    var counterparty_role := String(_context.get("counterparty_role", "RIVAL MINER"))
+    var default_role := "HARDWARE SUPPLIER" if String(_context.get("source_kind", "")) == "computer_company" else "RIVAL MINER"
+    var counterparty_role := String(_context.get("counterparty_role", default_role))
     opponent_tag_label.text = "COUNTERPARTY // %s" % counterparty_role
     opponent_name_label.text = opponent_name
     opponent_stat_label.text = "%s  //  POWER %d  //  GREED %d" % [opponent_company, opponent_power, opponent_greed]
     opponent_flavor_label.text = "POSTURE %s" % _pressure_band()
+    opponent_meter.value = 100.0
     deal_label_node.text = deal_label
     pressure_label.text = "TARGET %s" % target_asset_label
     dialogue.text = ""
@@ -267,7 +362,10 @@ func _play_intro() -> void:
     var panel_tween: Tween = create_tween()
     panel_tween.tween_property(negotiation_panel, "modulate", Color.WHITE, 0.14)
     negotiation_active = true
-    _say("[b]NEGOTIATION OPEN[/b]\n%s of %s wants to talk terms! On the table: %s." % [opponent_name, opponent_company, target_asset_label])
+    _history.clear()
+    var hail := "%s of %s approaches you!" if _is_unsolicited() else "%s of %s sits down to talk terms."
+    _history.append("[b]NEGOTIATION OPEN[/b]  " + hail % [opponent_name, opponent_company])
+    _start_talks()
     _refresh_offer_state()
     make_offer_button.grab_focus()
 
@@ -296,11 +394,16 @@ func _say(text: String, append: bool = false) -> void:
     if _type_tween != null and _type_tween.is_valid():
         _type_tween.kill()
     var total := dialogue.get_total_character_count()
-    var start := 0 if not append else maxi(0, total - text.length())
+    var start := 0 if not append else maxi(0, total - _plain_length(text))
     dialogue.visible_characters = start
     _type_tween = create_tween()
     _type_tween.tween_property(dialogue, "visible_characters", total, clampf(float(total - start) / 90.0, 0.12, 0.9))
     _type_tween.finished.connect(func() -> void: dialogue.visible_characters = -1)
+
+func _plain_length(bbcode: String) -> int:
+    var re := RegEx.new()
+    re.compile("\\[[^\\]]*\\]")
+    return re.sub(bbcode, "", true).length()
 
 func _lunge(side: String) -> void:
     var t := create_tween()
@@ -319,84 +422,193 @@ func _lunge(side: String) -> void:
     f.tween_property(stage, target_flash, 0.0, 0.12)
 
 # ---------------------------------------------------------------------------
-# Deal logic (unchanged rules)
+# Deal logic
+#
+# NEGOTIATE is a talk round: make your case and, depending on your leverage and
+# reputation against their greed and power, they shave their ask or lose
+# patience. COUNTER OFFER sends the dollar amount typed in the box (prefilled
+# with a sensible next number). Patience runs out on stalling and lowballs:
+# at one left they give a final offer, at zero they walk out.
 # ---------------------------------------------------------------------------
 
-func _make_offer() -> void:
+func _opening_ask() -> float:
+    return _round_money(deal_value_usd * (0.92 + float(opponent_greed) * 0.003))
+
+func _floor_price() -> float:
+    return _round_money(deal_value_usd * (0.78 + float(opponent_greed) * 0.0025 + float(opponent_power) * 0.001))
+
+func _start_talks() -> void:
+    if opponent_offer > 0.0:
+        return
+    patience_max = clampi(3 + int((100 - opponent_greed) / 25) + int(player_reputation / 50), 3, 8)
+    patience = patience_max
+    opponent_offer = _opening_ask()
+    _log(opponent_name, _line(_opening_lines()))
+    _log(opponent_name, _line(ASK_LINES).format({"ask": _money(opponent_offer)}))
+    _refresh_amount_suggestion()
+
+func _is_unsolicited() -> bool:
+    return String(_context.get("source_kind", "")) == "computer_company" or bool(_context.get("unsolicited", false))
+
+func _opening_lines() -> Array:
+    var vars := {"name": opponent_name, "company": opponent_company, "target": target_asset_label, "you": player_company}
+    var bank: Array = UNSOLICITED_OPENERS if _is_unsolicited() else MEETING_OPENERS
+    var out: Array = []
+    for line in bank:
+        out.append(String(line).format(vars))
+    return out
+
+func _line(bank: Array) -> String:
+    return String(bank[_rng.randi_range(0, bank.size() - 1)])
+
+## NEGOTIATE: talk them down without naming a number.
+func _negotiate() -> void:
     if not negotiation_active or resolved:
         return
-    if player_offer <= 0.0:
-        player_offer = _round_money(deal_value_usd * 0.72)
-    else:
-        player_offer = _round_money(minf(deal_value_usd * 1.08, player_offer + deal_value_usd * 0.06))
-
-    _say("You put %s on the table for %s." % [_money(player_offer), target_asset_label])
-    _lunge("player")
-    stage.popup("player", _money(player_offer), Color("8dffad"))
-    var success_score: float = _calculate_success(player_offer, true)
-    if success_score >= 67.0:
-        _resolve(true, "offer_accepted", player_offer, 1)
+    if opponent_offer <= 0.0:
+        _start_talks()
         return
+    talk_count += 1
+    _log("YOU", _line(PITCH_LINES))
+    _lunge("player")
+    var chance := 40.0 + float(player_leverage) * 0.35 + float(player_reputation) * 0.20
+    chance -= float(opponent_greed) * 0.30 + float(opponent_power) * 0.10
+    chance -= float(talk_count - 1) * 12.0
+    chance += _rng.randf_range(-10.0, 10.0)
+    var floor_price := _floor_price()
+    if chance >= 50.0 and opponent_offer > floor_price:
+        var before := opponent_offer
+        opponent_offer = maxf(floor_price, _round_money(opponent_offer - deal_value_usd * _rng.randf_range(0.03, 0.07)))
+        _opponent_says(_line(TALK_WIN_LINES).format({"ask": _money(opponent_offer)}), "-%s" % _money(before - opponent_offer), Color("8dffad"))
+    else:
+        patience -= 1
+        var bank: Array = FLOOR_LINES if opponent_offer <= floor_price else TALK_LOSE_LINES
+        _opponent_says(_line(bank).format({"ask": _money(opponent_offer)}), "PATIENCE -1", Color("ffb36b"))
+    _after_round()
 
-    _issue_counter()
-    _refresh_offer_state()
-
+## COUNTER OFFER: send the number in the box.
 func _counter_offer() -> void:
     if not negotiation_active or resolved:
         return
-    if player_offer <= 0.0:
-        player_offer = _round_money(deal_value_usd * 0.72)
-    if opponent_offer <= 0.0:
-        _issue_counter()
-        if resolved:
-            return
+    var amount := _typed_amount()
+    if amount <= 0.0:
+        amount = _suggested_amount()
+    if amount > player_cash_usd and player_cash_usd > 0.0 and opponent_offer > 0.0 and amount <= opponent_offer:
+        _log("YOU", "(You only have %s on hand. That number would bounce.)" % _money(player_cash_usd))
+        return
+    _submit_offer(amount)
 
-    player_offer = _round_money((player_offer + opponent_offer) * 0.50)
-    _say("You counter at %s and ask %s to close the gap." % [_money(player_offer), opponent_name])
+## Quick offer at the suggested number (used by keyboard shortcuts and proofs).
+func _make_offer() -> void:
+    if not negotiation_active or resolved:
+        return
+    _submit_offer(_suggested_amount())
+
+func _submit_offer(amount: float) -> void:
+    _start_talks()
+    amount = maxf(100.0, _round_money(amount))
+    player_offer = amount
+    _log("YOU", _line(OFFER_LINES).format({"amount": _money(amount)}))
     _lunge("player")
-    stage.popup("player", _money(player_offer), Color("8dffad"))
-    var success_score: float = _calculate_success(player_offer, true)
-    if success_score >= 62.0 or player_offer >= opponent_offer * 0.93:
-        _resolve(true, "counter_accepted", player_offer, 1)
+    stage.popup("player", _money(amount), Color("8dffad"))
+    var outcome := "offer_accepted" if talk_count == 0 and counter_count == 0 else "counter_accepted"
+    counter_count += 1
+    if amount >= opponent_offer:
+        _close(minf(amount, opponent_offer), outcome)
         return
+    var floor_price := _floor_price()
+    if amount >= opponent_offer * 0.93 or (amount >= floor_price and _calculate_success(amount, true) >= 66.0):
+        _close(amount, outcome)
+        return
+    if amount < opponent_offer * 0.60:
+        patience -= 2
+        _opponent_says(_line(LOWBALL_LINES).format({"amount": _money(amount)}), "PATIENCE -2", Color("ff7a6b"))
+    else:
+        patience -= 1
+        var gap := opponent_offer - amount
+        var step := maxf(deal_value_usd * 0.04, gap * (0.20 + float(100 - opponent_greed) * 0.003))
+        opponent_offer = maxf(maxf(floor_price, amount), _round_money(opponent_offer - step))
+        _opponent_says(_line(COUNTER_LINES).format({"ask": _money(opponent_offer)}), _money(opponent_offer), Color("ffb36b"))
+    _after_round()
 
-    opponent_offer = _round_money(maxf(player_offer, opponent_offer - deal_value_usd * 0.04))
-    _say("\n%s moves only slightly: %s." % [opponent_name, _money(opponent_offer)], true)
-    _opponent_reply()
+func _close(price: float, outcome: String) -> void:
+    _log(opponent_name, _line(ACCEPT_LINES).format({"you": player_company}))
+    _resolve(true, outcome, price, 1)
+
+func _after_round() -> void:
+    if resolved:
+        return
+    if patience <= 0:
+        _log(opponent_name, _line(WALKOUT_LINES))
+        var t := create_tween()
+        t.tween_property(stage, "opponent_fade", 0.0, 0.5)
+        _resolve(false, "they_walked", 0.0, 0)
+        return
+    if patience == 1 and not final_offer_made:
+        final_offer_made = true
+        _log(opponent_name, _line(FINAL_LINES).format({"ask": _money(opponent_offer)}))
+    _refresh_amount_suggestion()
     _refresh_offer_state()
 
-func _issue_counter() -> void:
-    opponent_offer = _round_money(deal_value_usd * (0.92 + float(opponent_greed) * 0.003))
-    if player_offer >= opponent_offer * 0.94:
-        _resolve(true, "offer_accepted", player_offer, 1)
-        return
-    _say("\n%s counters at %s. Their posture is %s." % [opponent_name, _money(opponent_offer), _pressure_band()], true)
-    _opponent_reply()
-    _refresh_offer_state()
-
-func _opponent_reply() -> void:
+func _opponent_says(text: String, popup_text: String, popup_color: Color) -> void:
+    _log(opponent_name, text)
     var t := create_tween()
     t.tween_interval(0.34)
     t.tween_callback(func() -> void:
         _lunge("opponent")
-        stage.popup("opponent", _money(opponent_offer), Color("ffb36b")))
+        stage.popup("opponent", popup_text, popup_color))
 
-## Read the room: costs nothing and changes nothing, but tells you where they stand.
-func _size_up() -> void:
-    if not negotiation_active or resolved:
-        return
-    var expected_ask := _round_money(deal_value_usd * (0.92 + float(opponent_greed) * 0.003))
-    var read := _calculate_success(player_offer if player_offer > 0.0 else deal_value_usd * 0.72, false)
-    var tell := "They look ready to deal." if read >= 60.0 else ("They are listening, but want more." if read >= 40.0 else "They are dug in.")
-    _say("You size up %s. Posture %s, power %d, greed %d. Expect an ask near %s. %s" % [opponent_name, _pressure_band(), opponent_power, opponent_greed, _money(expected_ask), tell])
+func _suggested_amount() -> float:
+    if opponent_offer <= 0.0:
+        return _round_money(deal_value_usd * 0.72)
+    if player_offer <= 0.0:
+        return _round_money(maxf(deal_value_usd * 0.72, opponent_offer * 0.75))
+    return _round_money(minf(opponent_offer, maxf(player_offer + deal_value_usd * 0.06, (player_offer + opponent_offer) * 0.5)))
+
+func _refresh_amount_suggestion() -> void:
+    if is_instance_valid(amount_input):
+        amount_input.text = str(int(_suggested_amount()))
+        _refresh_offer_state()
+
+## Accepts "27500", "$27,500" or "27.5k".
+func _typed_amount() -> float:
+    if not is_instance_valid(amount_input):
+        return 0.0
+    var raw := amount_input.text.strip_edges().to_lower().replace("$", "").replace(",", "").replace(" ", "")
+    var multiplier := 1.0
+    if raw.ends_with("k"):
+        multiplier = 1000.0
+        raw = raw.trim_suffix("k")
+    elif raw.ends_with("m"):
+        multiplier = 1000000.0
+        raw = raw.trim_suffix("m")
+    if not raw.is_valid_float():
+        return 0.0
+    return maxf(0.0, raw.to_float() * multiplier)
 
 func _walk_away() -> void:
     if resolved:
         return
-    _say("You walk away with your cash and optionality intact.")
+    _log("YOU", _line(PLAYER_WALK_LINES))
+    if opponent_offer > 0.0:
+        _log(opponent_name, "Door's open if you change your mind.")
     var t := create_tween()
     t.tween_property(stage, "player_slide", 1.0, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
     _resolve(false, "walked_away", 0.0, 0)
+
+## Conversation log: the last few lines, newest typed out.
+func _log(speaker: String, text: String) -> void:
+    var you := speaker == "YOU"
+    var tag := "[color=#2f8a52][b]YOU[/b][/color]  " if you else "[color=#b2552c][b]%s[/b][/color]  " % speaker.to_upper()
+    var body := text if you or text.begins_with("(") else "\u201c%s\u201d" % text
+    _history.append(tag + body)
+    while _history.size() > 4:
+        _history.pop_front()
+    var earlier := "\n".join(_history.slice(0, _history.size() - 1))
+    dialogue.text = earlier
+    var start := dialogue.get_total_character_count()
+    _say(("\n" if earlier != "" else "") + _history[_history.size() - 1], true)
+    dialogue.visible_characters = start
 
 func _calculate_success(offer_value: float, include_random: bool) -> float:
     var fair_value: float = maxf(1.0, deal_value_usd)
@@ -459,8 +671,6 @@ func _resolve(success: bool, outcome: String, final_cost_usd: float, reputation_
         result_label.text = "[color=#1f8a45][b]DEAL CLOSED![/b][/color]  %s for %s  •  ESC to return" % [target_asset_label, _money(cost_state)]
         var party := create_tween()
         party.tween_property(stage, "celebrate", 1.4, 1.2).from(0.01)
-        opponent_meter.value = 0.0
-        _paint_meter(opponent_meter)
     elif outcome_state == "insufficient_cash":
         result_label.text = "[color=#b5651d][b]DEAL STALLED[/b][/color]  The terms exceed available cash  •  ESC to return"
         var sag := create_tween()
@@ -475,25 +685,36 @@ func _resolve(success: bool, outcome: String, final_cost_usd: float, reputation_
 func _set_buttons_disabled(disabled_state: bool) -> void:
     make_offer_button.disabled = disabled_state
     counter_button.disabled = disabled_state
-    size_up_button.disabled = disabled_state
+    amount_input.editable = not disabled_state
     walk_away_button.disabled = disabled_state
 
 func _refresh_offer_state() -> void:
     var parts: Array[String] = []
     if player_offer > 0.0:
-        parts.append("YOUR OFFER %s" % _money(player_offer))
+        parts.append("YOUR LAST %s" % _money(player_offer))
     if opponent_offer > 0.0:
         parts.append("THEIR ASK %s" % _money(opponent_offer))
     offer_state_label.text = "   //   ".join(parts) if not parts.is_empty() else "FAIR VALUE ~%s" % _money(deal_value_usd)
-    var probe_offer: float = player_offer if player_offer > 0.0 else deal_value_usd * 0.72
+    # DEAL CHANCE reads the number currently in the box.
+    var probe_offer: float = _typed_amount() if is_instance_valid(amount_input) else 0.0
+    if probe_offer <= 0.0:
+        probe_offer = player_offer if player_offer > 0.0 else deal_value_usd * 0.72
     var estimate: float = _calculate_success(probe_offer, false)
+    if opponent_offer > 0.0:
+        if probe_offer >= opponent_offer * 0.93:
+            estimate = 98.0
+        elif probe_offer < opponent_offer * 0.60:
+            estimate = minf(estimate, 5.0)
+        elif probe_offer < _floor_price():
+            estimate = minf(estimate, 20.0)
     success_meter.value = estimate
-    if not resolved or not bool(last_result.get("success", false)):
-        var resolve_tween := create_tween()
-        resolve_tween.tween_property(opponent_meter, "value", clampf(100.0 - estimate, 4.0, 100.0), 0.35)
-        resolve_tween.tween_callback(func() -> void: _paint_meter(opponent_meter))
     _paint_meter(success_meter)
-    pressure_label.text = "LEVERAGE %d/100  •  REP %d/100  •  DEAL READ %.0f/100  •  TARGET %s" % [player_leverage, player_reputation, estimate, target_asset_label]
+    var patience_value := 100.0 * float(maxi(patience, 0)) / float(maxi(patience_max, 1))
+    var meter_tween := create_tween()
+    meter_tween.tween_property(opponent_meter, "value", patience_value, 0.35)
+    meter_tween.tween_callback(func() -> void: _paint_meter(opponent_meter))
+    opponent_flavor_label.text = "POSTURE %s  //  PATIENCE %d/%d%s" % [_pressure_band(), maxi(patience, 0), patience_max, "  //  FINAL OFFER" if final_offer_made and not resolved else ""]
+    pressure_label.text = "LEVERAGE %d/100  •  REP %d/100  •  CASH %s  •  TARGET %s" % [player_leverage, player_reputation, _money(player_cash_usd), target_asset_label]
 
 func _round_money(value: float) -> float:
     return roundf(value / 100.0) * 100.0
@@ -528,7 +749,10 @@ func debug_force_open() -> void:
     negotiation_panel.modulate = Color.WHITE
     negotiation_active = true
     offset = Vector2.ZERO
-    dialogue.text = "[b]NEGOTIATION OPEN[/b] // DEBUG"
+    _history.clear()
+    _history.append("[b]NEGOTIATION OPEN[/b] // DEBUG")
+    dialogue.text = _history[0]
+    _start_talks()
     _refresh_offer_state()
 
 func debug_ready() -> bool:
@@ -554,5 +778,7 @@ func debug_snapshot() -> Dictionary:
         "deal": deal_label,
         "target": target_asset_label,
         "characters": stage.player_texture != null and stage.opponent_texture != null,
+        "patience": patience,
+        "talks": talk_count,
         "result": last_result.duplicate(true)
     }

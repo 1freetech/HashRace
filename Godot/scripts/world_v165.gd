@@ -2219,6 +2219,7 @@ func _process(delta: float) -> void:
     if not campus_scenery_built:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
+    _v192_update_hails(delta)
     v191_label_scan -= delta
     if v191_label_scan <= 0.0:
         v191_label_scan = 0.2
@@ -2337,6 +2338,7 @@ func _draw_named_cast(entity: Dictionary, motion: CampusNpcMotion, legacy_cell: 
     var foot := VisualStack.snap_to_pixel(anchor + Vector2(0.0, 43.0) + motion.offset)
     _draw_cast_frame(_npc_cast_index(entity), foot, motion.draw_facing, _cast_pose(motion))
     _draw_neon_character_name(anchor, String(entity["name"]))
+    _v192_draw_hail(entity, foot)
     return legacy_cell
 
 func _cast_frame_texture(person: int, facing: String, pose: int) -> Texture2D:
@@ -2510,6 +2512,11 @@ func _open_entity(idx: int) -> void:
         if kind == "rival_rep" or kind == "partner_rep":
             person = _npc_cast_index(e)
     _v191_set_portrait(person)
+    if person >= 0 and is_instance_valid(dialog_text):
+        var e2: Dictionary = entities[idx]
+        var pitch := _v192_pitch_for(e2)
+        v192_hails.erase(String(e2.get("name", "")))
+        dialog_text.text = "\u201c%s\u201d\n\n%s" % [pitch, dialog_text.text]
 
 func _open_message(title_text: String, body_text: String) -> void:
     super._open_message(title_text, body_text)
@@ -2548,6 +2555,14 @@ func _v191_set_portrait(person: int) -> void:
         v191_portrait.texture = texture
     var left := 160.0 if shown else 18.0
     var width := 828.0 if shown else 970.0
+    # Speakers get a taller box so their pitch fits above the details.
+    dialog_panel.position.y = 664.0 if shown else 708.0
+    dialog_panel.size.y = 224.0 if shown else 180.0
+    if is_instance_valid(dialog_text):
+        dialog_text.size.y = 116.0 if shown else 72.0
+    if is_instance_valid(action_row):
+        action_row.position.y = 168.0 if shown else 124.0
+    v191_portrait_frame.position.y = 36.0
     for node in [dialog_title, dialog_text, action_row]:
         var c := node as Control
         if is_instance_valid(c):
@@ -2606,3 +2621,100 @@ func _v191_group_money_text(text: String) -> String:
         out += _v191_money(float(m.get_string(1)))
         cursor = m.get_end()
     return out + text.substr(cursor)
+
+
+# ---------------------------------------------------------------------------
+# v0.192: reps hail you as you pass. A short corporate pitch pops over their
+# head; walk up and press E and they open with it.
+# ---------------------------------------------------------------------------
+
+const V192_HAIL_LINES := [
+    "Hey, {you}! We want to do a partnership. Got five minutes?",
+    "Let's sync on a strategic alliance. My door's open.",
+    "{you}! We have capacity to deploy. Let's talk synergies.",
+    "Love what you're building. Let's explore a win-win.",
+    "Ping me when you're ready to unlock some value together.",
+    "Quick sync? I think we can move the needle for both of us.",
+    "We should take this offline. Big partnership energy here.",
+    "Our {sector} team is bullish on you. Let's align on terms.",
+]
+const V192_RIVAL_LINES := [
+    "{you}, right? We should talk shared capacity before someone else does.",
+    "Competitors today, partners tomorrow? Let's discuss a deal.",
+    "We've got megawatts sitting idle. Let's monetize them together.",
+    "Heard you're scaling. Let's find a structure that works for both shops.",
+]
+const V192_HAIL_RANGE := 300.0
+const V192_HAIL_SECONDS := 4.5
+
+var v192_hails: Dictionary = {}
+var v192_hail_cooldown: float = 3.0
+var v192_rng := RandomNumberGenerator.new()
+
+func _v192_pitch_for(entity: Dictionary) -> String:
+    var key := String(entity.get("name", ""))
+    if v192_hails.has(key):
+        return String(Dictionary(v192_hails[key])["text"])
+    var bank: Array = V192_RIVAL_LINES if String(entity.get("kind", "")) == "rival_rep" else V192_HAIL_LINES
+    var line := String(bank[absi((key + str(turn)).hash()) % bank.size()])
+    return _v192_fill(line, entity)
+
+func _v192_fill(line: String, entity: Dictionary) -> String:
+    var sector := String(entity.get("subtitle", "")).replace(" REP", "").to_lower()
+    return line.format({"you": String(player.get("name", "partner")), "sector": sector if sector != "" else "partnerships"})
+
+func _v192_update_hails(delta: float) -> void:
+    for key in v192_hails.keys():
+        var h: Dictionary = v192_hails[key]
+        h["left"] = float(h["left"]) - delta
+        if float(h["left"]) <= 0.0:
+            v192_hails.erase(key)
+    v192_hail_cooldown -= delta
+    if v192_hail_cooldown > 0.0:
+        return
+    v192_hail_cooldown = v192_rng.randf_range(5.0, 11.0)
+    if is_instance_valid(dialog_panel) and dialog_panel.visible:
+        return
+    if has_method("_negotiation_is_active") and bool(call("_negotiation_is_active")):
+        return
+    var nearby: Array = []
+    for raw in entities:
+        var e: Dictionary = raw
+        var kind := String(e.get("kind", ""))
+        if (kind == "partner_rep" or kind == "rival_rep") and Vector2(e["pos"]).distance_to(rep_pos) <= V192_HAIL_RANGE:
+            if not v192_hails.has(String(e.get("name", ""))):
+                nearby.append(e)
+    if nearby.is_empty():
+        return
+    var pick: Dictionary = nearby[v192_rng.randi_range(0, nearby.size() - 1)]
+    var bank: Array = V192_RIVAL_LINES if String(pick.get("kind", "")) == "rival_rep" else V192_HAIL_LINES
+    var text := _v192_fill(String(bank[v192_rng.randi_range(0, bank.size() - 1)]), pick)
+    v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS}
+
+func _v192_draw_hail(entity: Dictionary, foot: Vector2) -> void:
+    var key := String(entity.get("name", ""))
+    if not v192_hails.has(key):
+        return
+    var h: Dictionary = v192_hails[key]
+    var alpha := clampf(float(h["left"]) * 2.0, 0.0, 1.0) * clampf((V192_HAIL_SECONDS - float(h["left"])) * 5.0, 0.0, 1.0)
+    var font := ThemeDB.fallback_font
+    var size := 19
+    var width := 270.0
+    var text := String(h["text"])
+    var text_size := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, width, size)
+    var box := Rect2(foot + Vector2(-width * 0.5 - 10.0, -178.0 - text_size.y - 14.0), Vector2(width + 20.0, text_size.y + 14.0))
+    var paper := Color(0.965, 0.949, 0.894, 0.96 * alpha)
+    var ink := Color(0.12, 0.165, 0.2, alpha)
+    draw_rect(box.grow(2.0), ink, true)
+    draw_rect(box, paper, true)
+    var tail := PackedVector2Array([box.position + Vector2(box.size.x * 0.5 - 9.0, box.size.y), box.position + Vector2(box.size.x * 0.5 + 9.0, box.size.y), box.position + Vector2(box.size.x * 0.5, box.size.y + 12.0)])
+    draw_colored_polygon(tail, paper)
+    draw_polyline(PackedVector2Array([tail[0], tail[2], tail[1]]), ink, 2.0)
+    draw_multiline_string(font, box.position + Vector2(10.0, 7.0 + font.get_ascent(size)), text, HORIZONTAL_ALIGNMENT_LEFT, width, size, -1, ink)
+
+## Test hook: make a nearby rep hail right now.
+func debug_v192_force_hail() -> String:
+    v192_hail_cooldown = 0.0
+    v192_hails.clear()
+    _v192_update_hails(0.0)
+    return "" if v192_hails.is_empty() else String(v192_hails.keys()[0])
