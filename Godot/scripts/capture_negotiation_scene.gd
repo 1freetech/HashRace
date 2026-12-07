@@ -18,8 +18,8 @@ func _capture() -> void:
     var scene: Node = packed.instantiate()
     scene.call("configure", {
         "opponent_name":"Rhea Knox",
-        "opponent_company":"NeonForge Mining",
-        "player_company":"VantaGrid Mining",
+        "opponent_company":"Neon Halo",
+        "player_company":"Vantablock",
         "opponent_power":76,
         "opponent_greed":68,
         "player_reputation":62,

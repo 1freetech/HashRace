@@ -85,12 +85,15 @@ func _run() -> void:
     if not _require(float(scene.get("opponent_offer")) > 0.0, "counterparty did not state an ask"):
         return
     var amount_input := scene.get("amount_input") as LineEdit
+    var patience_before := int(scene.get("patience"))
+    if not _require(int(scene.get("patience_max")) == 10 and patience_before >= 2 and patience_before <= 10, "patience is not rated out of 10"):
+        return
     amount_input.text = "$1,000"
     scene.call("_counter_offer")
     await _wait_frames(2)
     if not _require(is_equal_approx(float(scene.get("player_offer")), 1000.0), "typed counter amount was not used"):
         return
-    if not _require(int(scene.get("patience")) <= int(scene.get("patience_max")) - 2 or bool(scene.get("resolved")), "lowball did not cost patience"):
+    if not _require(int(scene.get("patience")) == patience_before - 2 or bool(scene.get("resolved")), "lowball did not cost patience"):
         return
     if not bool(scene.get("resolved")):
         scene.call("_negotiate")

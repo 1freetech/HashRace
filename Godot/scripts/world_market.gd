@@ -42,23 +42,23 @@ func initialize_market_fields() -> void:
 func enrich_partner_descriptions() -> void:
     for partner in partner_nodes:
         match String(partner["name"]):
-            "Cascadia Utility District":
+            "Cascadia Power":
                 partner["note"] = "Cuts $/kWh and unlocks Utility PPA. Best direct power-cost partner."
-            "Harbor Land Authority":
+            "Harborline Land":
                 partner["note"] = "Adds 10 acres and cuts future land purchases by 15%."
-            "Ironline Infrastructure":
+            "Ironclad Infra":
                 partner["note"] = "Adds 0.25 MW and cuts future interconnect expansion capex by 12%."
-            "FoundryWorks Silicon":
+            "Forgelight Silicon":
                 partner["note"] = "Adds machines, 5% machine purchase discount and 6% fleet power-efficiency gain."
-            "Meridian Finance Cooperative":
+            "Meridian Capital":
                 partner["note"] = "Adds growth cash, raises loan capacity and trims lender spread by 1 point."
-            "QuickBite Services":
+            "ByteBite Eats":
                 partner["note"] = "Adds steady non-mining commercial cash flow every quarter."
-            "Pro Circuit Sports":
+            "Overclock Sports":
                 partner["note"] = "Adds larger recurring sponsorship and venue income every quarter."
-            "BlueRiver Energy Authority":
+            "Blue River Energy":
                 partner["note"] = "Unlocks Hydro and improves clean-energy credits for off-grid generation."
-            "Satoshi Treasury Network":
+            "Satoshi Vault":
                 partner["note"] = "Adds a large sats reserve, strengthening treasury value and asset-backed borrowing."
 
 func install_market_controls() -> void:
@@ -210,16 +210,16 @@ func sign_selected_partner() -> void:
         return
     var town := towns[player_town_idx]
     match partner_name:
-        "Harbor Land Authority":
+        "Harborline Land":
             town["land_discount"] = float(town.get("land_discount", 0.0)) + 0.15
-        "Ironline Infrastructure":
+        "Ironclad Infra":
             town["power_capex_discount"] = float(town.get("power_capex_discount", 0.0)) + 0.12
-        "FoundryWorks Silicon":
+        "Forgelight Silicon":
             town["machine_efficiency_bonus"] = float(town.get("machine_efficiency_bonus", 0.0)) + 0.06
             town["partner_machine_discount"] = float(town.get("partner_machine_discount", 0.0)) + 0.05
-        "Meridian Finance Cooperative":
+        "Meridian Capital":
             town["lender_spread_discount"] = float(town.get("lender_spread_discount", 0.0)) + 0.01
-        "BlueRiver Energy Authority":
+        "Blue River Energy":
             town["clean_credit_bonus"] = float(town.get("clean_credit_bonus", 0.0)) + 0.001
     update_hud("%s partnership fully active: %s" % [partner_name, String(partner["note"])])
 

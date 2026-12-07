@@ -38,8 +38,8 @@ var _context: Dictionary = {}
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _type_tween: Tween
 var _history: Array[String] = []
-var patience: int = 5
-var patience_max: int = 5
+var patience: int = 10
+var patience_max: int = 10
 var talk_count: int = 0
 var counter_count: int = 0
 var final_offer_made: bool = false
@@ -488,8 +488,10 @@ func _start_talks() -> void:
     if opponent_offer > 0.0:
         return
     # Companies that need the deal sit through more rounds.
-    patience_max = clampi(3 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0), 2, 9)
-    patience = patience_max
+    # Patience is rated out of 10. Greedy, strong companies start low; those
+    # that need the deal (or like you) start high.
+    patience_max = 10
+    patience = clampi(4 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0), 2, 10)
     opponent_offer = _opening_ask()
     _log(opponent_name, _line(_opening_lines()))
     _log(opponent_name, _line(ASK_LINES).format({"ask": _money(opponent_offer)}))

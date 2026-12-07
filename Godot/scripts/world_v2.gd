@@ -69,15 +69,15 @@ const SITE_STAGES := [
 ]
 
 const PARTNER_DEFS := [
-    {"name":"Cascadia Utility District", "kind":"City-State Utility", "boost":"POWER", "cost":35000.0, "note":"Cuts electricity cost by $0.012/kWh and unlocks Utility PPA."},
-    {"name":"Harbor Land Authority", "kind":"Real Estate", "boost":"ACRES", "cost":28000.0, "note":"Adds 10 acres of development-ready land."},
-    {"name":"Ironline Infrastructure", "kind":"Infrastructure", "boost":"MW", "cost":45000.0, "note":"Adds 0.25 MW of energized interconnect capacity."},
-    {"name":"FoundryWorks Silicon", "kind":"Semiconductor", "boost":"MACHINES", "cost":52000.0, "note":"Delivers 10 current-generation machines and speeds chip progression."},
-    {"name":"Meridian Finance Cooperative", "kind":"Finance", "boost":"CASH", "cost":18000.0, "note":"Adds $60,000 growth capital and increases loan-to-asset capacity."},
-    {"name":"QuickBite Services", "kind":"Food", "boost":"PROFIT", "cost":30000.0, "note":"Adds $1,500 per turn of recurring commercial profit."},
-    {"name":"Pro Circuit Sports", "kind":"Sports", "boost":"PROFIT", "cost":55000.0, "note":"Adds $2,500 per turn through sponsorship and venue contracts."},
-    {"name":"BlueRiver Energy Authority", "kind":"Energy", "boost":"ENERGY", "cost":90000.0, "note":"Unlocks Hydro energy development and improves energy project access."},
-    {"name":"Satoshi Treasury Network", "kind":"Digital Finance", "boost":"SATS", "cost":22000.0, "note":"Adds 20,000,000 sats to treasury reserves."}
+    {"name":"Cascadia Power", "kind":"City-State Utility", "boost":"POWER", "cost":35000.0, "note":"Cuts electricity cost by $0.012/kWh and unlocks Utility PPA."},
+    {"name":"Harborline Land", "kind":"Real Estate", "boost":"ACRES", "cost":28000.0, "note":"Adds 10 acres of development-ready land."},
+    {"name":"Ironclad Infra", "kind":"Infrastructure", "boost":"MW", "cost":45000.0, "note":"Adds 0.25 MW of energized interconnect capacity."},
+    {"name":"Forgelight Silicon", "kind":"Semiconductor", "boost":"MACHINES", "cost":52000.0, "note":"Delivers 10 current-generation machines and speeds chip progression."},
+    {"name":"Meridian Capital", "kind":"Finance", "boost":"CASH", "cost":18000.0, "note":"Adds $60,000 growth capital and increases loan-to-asset capacity."},
+    {"name":"ByteBite Eats", "kind":"Food", "boost":"PROFIT", "cost":30000.0, "note":"Adds $1,500 per turn of recurring commercial profit."},
+    {"name":"Overclock Sports", "kind":"Sports", "boost":"PROFIT", "cost":55000.0, "note":"Adds $2,500 per turn through sponsorship and venue contracts."},
+    {"name":"Blue River Energy", "kind":"Energy", "boost":"ENERGY", "cost":90000.0, "note":"Unlocks Hydro energy development and improves energy project access."},
+    {"name":"Satoshi Vault", "kind":"Digital Finance", "boost":"SATS", "cost":22000.0, "note":"Adds 20,000,000 sats to treasury reserves."}
 ]
 
 var towns: Array = []
@@ -648,10 +648,10 @@ func change_energy() -> void:
     var next_idx := (current_idx + 1) % ENERGY_OPTIONS.size()
     var target := ENERGY_OPTIONS[next_idx]
     if target["name"] == "Utility PPA" and float(town["utility_discount"]) <= 0.0:
-        update_hud("Utility PPA requires Cascadia Utility District partnership first.")
+        update_hud("Utility PPA requires Cascadia Power partnership first.")
         return
     if target["name"] == "Hydro" and not bool(town["hydro_access"]):
-        update_hud("Hydro requires BlueRiver Energy Authority partnership first.")
+        update_hud("Hydro requires Blue River Energy partnership first.")
         return
     if target["name"] == "Solar + Storage" and float(town["acres"]) < 30.0:
         update_hud("Solar + Storage requires at least 30 acres.")

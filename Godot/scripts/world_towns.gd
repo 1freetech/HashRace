@@ -7,16 +7,16 @@ extends "res://scripts/world_overworld.gd"
 # quarter only when the player is ready.
 
 const TOWN_NAMES: Array = [
-    "VantaGrid City",
-    "Neon Forge Row",
-    "ArcShift Junction",
-    "IronVector Works",
-    "Meridian Zero Exchange",
-    "BlueNova Harbor",
-    "SignalFlux Heights",
+    "Vantablock City",
+    "Neon Halo Row",
+    "Arclight Junction",
+    "Iron Comet Works",
+    "Zerohour Exchange",
+    "Bluefire Harbor",
+    "Signal Peak Heights",
     "Parallax Ward",
-    "Lattice Reach",
-    "Epoch Port"
+    "Hexforge Reach",
+    "Epoch Prime Port"
 ]
 
 const COMPANY_REPS: Array = [

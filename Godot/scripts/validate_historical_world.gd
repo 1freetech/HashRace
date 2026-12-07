@@ -116,7 +116,7 @@ func _run() -> void:
     if scene.get_node_or_null("RPGStrategyLayer") == null:
         _fail("scanner / strategy UI layer is missing")
         return
-    if String(scene.call("debug_player_company")) != "ArcShift Mining":
+    if String(scene.call("debug_player_company")) != "Arclight":
         _fail("campaign company selection did not reach the overworld")
         return
     if String(scene.call("debug_player_rep_name")) != "Aurelia Voltana":

@@ -69,16 +69,16 @@ The strategy layer is presented through an explorable top-down company world. Th
 
 | Company | Starting identity | Initial posture |
 | --- | --- | --- |
-| VantaGrid Mining | Power cost + profit | Aggressive |
-| NeonForge Mining | Machines + cash | Aggressive |
-| ArcShift Mining | MW + power cost | Moderate |
-| IronVector Mining | Acres + MW | Conservative |
-| Meridian Zero Mining | Cash + financing | Moderate |
-| BlueNova Mining | Energy + profit | Conservative |
-| SignalFlux Mining | Machines + energy | Moderate |
-| Parallax Core Mining | Machines + MW | Aggressive |
-| LatticeX Mining | Power cost + machines | Moderate |
-| Epoch Vector Mining | Cash + acres | Conservative |
+| Vantablock | Power cost + profit | Aggressive |
+| Neon Halo | Machines + cash | Aggressive |
+| Arclight | MW + power cost | Moderate |
+| Iron Comet | Acres + MW | Conservative |
+| Zerohour | Cash + financing | Moderate |
+| Bluefire | Energy + profit | Conservative |
+| Signal Peak | Machines + energy | Moderate |
+| Parallax | Machines + MW | Aggressive |
+| Hexforge | Power cost + machines | Moderate |
+| Epoch Prime | Cash + acres | Conservative |
 
 Each company has an original history and controversy that explains its starting ratings. These values form the opening template only; they can diverge substantially during a long campaign.
 

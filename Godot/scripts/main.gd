@@ -22,7 +22,7 @@ const PARTNERS := [
     {"sector":"Real Estate","name":"MetroLand Development","cost":65000.0,"effect":"More land and site capacity","cash_bonus":0.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.30,"acq":0.0},
     {"sector":"Finance","name":"Frontier Capital","cost":90000.0,"effect":"Cheaper acquisitions","cash_bonus":0.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.0,"acq":0.20},
     {"sector":"Infrastructure","name":"SkyStack Infrastructure","cost":120000.0,"effect":"Bigger sites and cheaper expansion","cash_bonus":0.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.35,"acq":0.0},
-    {"sector":"Quick Service","name":"QuickBite Franchise Network","cost":35000.0,"effect":"Recurring commercial cash","cash_bonus":3500.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.0,"acq":0.0},
+    {"sector":"Quick Service","name":"ByteBite Franchise Network","cost":35000.0,"effect":"Recurring commercial cash","cash_bonus":3500.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.0,"acq":0.0},
     {"sector":"Sports","name":"Pro Sports Alliance","cost":70000.0,"effect":"Sponsorship cash and franchise prestige","cash_bonus":5000.0,"rd":0.0,"uptime":0.0,"power":0.0,"site":0.0,"acq":0.0}
 ]
 

@@ -13,16 +13,16 @@ const V138_LOW_HEADROOM_MW := 0.25
 const V138_MAX_BUY_UTILIZATION := 90.0
 const V138_FAB_SCALE := 1.22
 const V138_MINING_COMPANIES := [
-    "VantaGrid Mining",
-    "NeonForge Mining",
-    "ArcShift Mining",
-    "IronVector Mining",
-    "Meridian Zero Mining",
-    "BlueNova Mining",
-    "SignalFlux Mining",
-    "Parallax Core Mining",
-    "LatticeX Mining",
-    "Epoch Vector Mining",
+    "Vantablock",
+    "Neon Halo",
+    "Arclight",
+    "Iron Comet",
+    "Zerohour",
+    "Bluefire",
+    "Signal Peak",
+    "Parallax",
+    "Hexforge",
+    "Epoch Prime",
 ]
 
 func _ready() -> void:

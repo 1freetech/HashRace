@@ -16,7 +16,7 @@ checks = {
     "three commands": all(f'name="{n}"' in scene for n in ("MakeOfferButton", "CounterOfferButton", "WalkAwayButton")) and "SizeUpButton" not in scene,
     "typed amount": 'name="AmountInput" type="LineEdit"' in scene and "func _typed_amount() -> float:" in script,
     "negotiate talk round": "func _negotiate() -> void:" in script and 'make_offer_button.pressed.connect(Callable(self, "_negotiate"))' in script,
-    "patience": "func _after_round() -> void:" in script and '"they_walked"' in script,
+    "patience": "func _after_round() -> void:" in script and "patience_max = 10" in script and '"they_walked"' in script,
     "encounter openers": "UNSOLICITED_OPENERS" in script and "func _is_unsolicited() -> bool:" in script,
     "street hails": "func _v192_update_hails(delta: float) -> void:" in world and "_v192_draw_hail(entity, foot)" in world,
     "stage draws both characters": "player_texture" in stage and "opponent_texture" in stage and "CharacterVariants.build_compact_image" in stage,
