@@ -180,7 +180,7 @@ std::vector<StrategicPartnership> default_partnerships() {
         {"Finance", "Strategic Capital Partners", "20% cheaper acquisitions.", 100000.0, 90000.0, 3},
         {"Infrastructure", "Hyperscale Infrastructure Pact", "35% more site capacity and cheaper expansions.", 125000.0, 120000.0, 3},
         {"Real Estate", "MetroLand Development Group", "Cheaper site expansion and more usable property.", 70000.0, 60000.0, 2},
-        {"Quick Service", "QuickBite Franchise Network", "Adds steady commercial cash flow.", 55000.0, 45000.0, 1},
+        {"Quick Service", "ByteBite Franchise Network", "Adds steady commercial cash flow.", 55000.0, 45000.0, 1},
         {"Telecom", "FiberGrid Communications", "Higher uptime and lower operating cost.", 65000.0, 50000.0, 2},
         {"Sports", "Pro Sports Alliance", "Sponsorship income and franchise prestige.", 150000.0, 150000.0, 3},
     };

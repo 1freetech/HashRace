@@ -28,7 +28,7 @@ assert 'extends "res://scripts/world_company_effects.gd"' in league, "League mus
 for marker in ["LEAGUE #", "STANDINGS", "_league_rows", "_player_league_rank", "BITCOIN MINING LEAGUE // STANDINGS", "rows.size() == 10", "debug_league_standings_ready"]:
     assert marker in league, f"League standings missing: {marker}"
 
-companies = ["VantaGrid Mining", "NeonForge Mining", "ArcShift Mining", "IronVector Mining", "Meridian Zero Mining", "BlueNova Mining", "SignalFlux Mining", "Parallax Core Mining", "LatticeX Mining", "Epoch Vector Mining"]
+companies = ["Vantablock", "Neon Halo", "Arclight", "Iron Comet", "Zerohour", "Bluefire", "Signal Peak", "Parallax", "Hexforge", "Epoch Prime"]
 for company in companies:
     assert company in profiles, f"Missing Bitcoin mining league company: {company}"
 

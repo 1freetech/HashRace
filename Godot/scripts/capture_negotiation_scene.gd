@@ -18,8 +18,8 @@ func _capture() -> void:
     var scene: Node = packed.instantiate()
     scene.call("configure", {
         "opponent_name":"Rhea Knox",
-        "opponent_company":"NeonForge Mining",
-        "player_company":"VantaGrid Mining",
+        "opponent_company":"Neon Halo",
+        "player_company":"Vantablock",
         "opponent_power":76,
         "opponent_greed":68,
         "player_reputation":62,
@@ -41,6 +41,14 @@ func _capture() -> void:
         _fail("negotiation scene controller is not ready")
         return
 
+    # Wait for the battle intro to hand over control (slower on CI runners).
+    for _open_frame in range(240):
+        if bool(scene.get("negotiation_active")):
+            break
+        await process_frame
+    if not bool(scene.get("negotiation_active")):
+        _fail("negotiation intro did not open")
+        return
     scene.call("_make_offer")
     await create_timer(0.12).timeout
 

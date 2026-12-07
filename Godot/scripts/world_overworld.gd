@@ -38,15 +38,15 @@ const ENERGIES: Array = [
 ]
 
 const PARTNERS: Array = [
-    {"id":"utility", "name":"Cascadia Utility District", "sector":"UTILITY", "cost":35000.0, "boost":"Cheaper power + Utility PPA access"},
-    {"id":"land", "name":"Harbor Land Authority", "sector":"REAL ESTATE", "cost":28000.0, "boost":"+10 acres + 15% cheaper future land"},
-    {"id":"infra", "name":"Ironline Infrastructure", "sector":"INFRASTRUCTURE", "cost":45000.0, "boost":"+0.25 MW + cheaper future interconnect"},
-    {"id":"semi", "name":"FoundryWorks Silicon", "sector":"SEMICONDUCTOR", "cost":52000.0, "boost":"+10 machines + 6% fleet efficiency + machine discount"},
-    {"id":"finance", "name":"Meridian Finance Cooperative", "sector":"FINANCE", "cost":18000.0, "boost":"+$60K cash + better borrowing"},
-    {"id":"food", "name":"QuickBite Services", "sector":"FOOD", "cost":30000.0, "boost":"+$6K recurring quarterly income"},
-    {"id":"sports", "name":"Pro Circuit Sports", "sector":"SPORTS", "cost":55000.0, "boost":"+$10K recurring quarterly income"},
-    {"id":"energy", "name":"BlueRiver Energy Authority", "sector":"ENERGY", "cost":90000.0, "boost":"Hydro access + stronger clean-power reward"},
-    {"id":"treasury", "name":"Satoshi Treasury Network", "sector":"DIGITAL FINANCE", "cost":22000.0, "boost":"+20,000,000 sats"}
+    {"id":"utility", "name":"Cascadia Power", "sector":"UTILITY", "cost":35000.0, "boost":"Cheaper power + Utility PPA access"},
+    {"id":"land", "name":"Harborline Land", "sector":"REAL ESTATE", "cost":28000.0, "boost":"+10 acres + 15% cheaper future land"},
+    {"id":"infra", "name":"Ironclad Infra", "sector":"INFRASTRUCTURE", "cost":45000.0, "boost":"+0.25 MW + cheaper future interconnect"},
+    {"id":"semi", "name":"Forgelight Silicon", "sector":"SEMICONDUCTOR", "cost":52000.0, "boost":"+10 machines + 6% fleet efficiency + machine discount"},
+    {"id":"finance", "name":"Meridian Capital", "sector":"FINANCE", "cost":18000.0, "boost":"+$60K cash + better borrowing"},
+    {"id":"food", "name":"ByteBite Eats", "sector":"FOOD", "cost":30000.0, "boost":"+$6K recurring quarterly income"},
+    {"id":"sports", "name":"Overclock Sports", "sector":"SPORTS", "cost":55000.0, "boost":"+$10K recurring quarterly income"},
+    {"id":"energy", "name":"Blue River Energy", "sector":"ENERGY", "cost":90000.0, "boost":"Hydro access + stronger clean-power reward"},
+    {"id":"treasury", "name":"Satoshi Vault", "sector":"DIGITAL FINANCE", "cost":22000.0, "boost":"+20,000,000 sats"}
 ]
 
 var company_idx: int = 0
@@ -581,10 +581,10 @@ func _change_energy() -> void:
     var target: Dictionary = ENERGIES[next_idx]
     var name: String = String(target["name"])
     if name == "Utility PPA" and not bool(player["utility_access"]):
-        _feedback("Utility PPA needs a Cascadia Utility District deal.")
+        _feedback("Utility PPA needs a Cascadia Power deal.")
         return
     if name == "Hydro" and not bool(player["hydro_access"]):
-        _feedback("Hydro needs a BlueRiver Energy Authority deal.")
+        _feedback("Hydro needs a Blue River Energy deal.")
         return
     if name == "Solar + Storage" and float(player["acres"]) < 30.0:
         _feedback("Solar + Storage needs at least 30 acres.")

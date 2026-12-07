@@ -138,7 +138,9 @@ func _capture() -> void:
     if treasury_status_label == null or not treasury_status_label.is_visible_in_tree():
         _fail("treasury reliability status is not visibly rendered in the opened module")
         return
-    if "Reliability: FAULT" not in treasury_status_label.text or "-3.5% uptime" not in treasury_status_label.text or "safe liquidity $%d" % int(repair_liquidity_target) not in treasury_status_label.text:
+    # Amounts may be shown with thousands separators; compare digits only.
+    var treasury_status_text := treasury_status_label.text.replace(",", "")
+    if "Reliability: FAULT" not in treasury_status_text or "-3.5% uptime" not in treasury_status_text or "safe liquidity $%d" % int(repair_liquidity_target) not in treasury_status_text:
         _fail("visible treasury module does not show the active reliability penalty")
         return
 

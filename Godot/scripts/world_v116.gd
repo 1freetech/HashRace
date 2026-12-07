@@ -2,7 +2,7 @@ extends "res://scripts/world_v115.gd"
 
 # Hash Race v0.116 exact semiconductor-fab asset integration.
 # The uploaded Hash Race semiconductor-fab sheet is materialized as a real JPEG
-# in the Godot project and the live FoundryWorks Silicon partner building draws
+# in the Godot project and the live Forgelight Silicon partner building draws
 # directly from that exact repository file. The sheet is a 2x2 orientation grid:
 # UP, DOWN, LEFT, RIGHT. Stationary building frontage uses DOWN.
 

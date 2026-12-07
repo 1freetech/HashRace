@@ -64,7 +64,7 @@ theme_override_constants/separation = 10
 [node name="MeterLabel" type="Label" parent="OpponentCard/Margin/VBox/MeterRow"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
-text = "RESOLVE"
+text = "PATIENCE"
 
 [node name="OpponentMeter" type="ProgressBar" parent="OpponentCard/Margin/VBox/MeterRow"]
 custom_minimum_size = Vector2(0, 16)
@@ -181,9 +181,10 @@ layout_mode = 2
 size_flags_vertical = 3
 bbcode_enabled = true
 scroll_active = false
+scroll_following = true
 fit_content = false
-theme_override_font_sizes/normal_font_size = 21
-theme_override_font_sizes/bold_font_size = 21
+theme_override_font_sizes/normal_font_size = 16
+theme_override_font_sizes/bold_font_size = 16
 text = ""
 
 [node name="ResultLabel" type="RichTextLabel" parent="NegotiationPanel/Margin/Layout/VBox"]
@@ -198,7 +199,7 @@ text = ""
 [node name="Footer" type="Label" parent="NegotiationPanel/Margin/Layout/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
-text = "ARROWS + ENTER TO CHOOSE  •  ESC RETURNS TO THE DISTRICT"
+text = "TYPE A NUMBER, THEN COUNTER OFFER  •  ARROWS + ENTER TO CHOOSE  •  ESC TO LEAVE"
 
 [node name="CommandPanel" type="PanelContainer" parent="NegotiationPanel/Margin/Layout"]
 custom_minimum_size = Vector2(440, 0)
@@ -213,38 +214,49 @@ theme_override_constants/margin_bottom = 10
 
 [node name="VBox" type="VBoxContainer" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin"]
 layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="AmountRow" type="HBoxContainer" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox"]
+layout_mode = 2
 theme_override_constants/separation = 8
+
+[node name="AmountLabel" type="Label" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/AmountRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "YOUR NUMBER  $"
+
+[node name="AmountInput" type="LineEdit" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/AmountRow"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+placeholder_text = "type an amount"
+max_length = 12
+select_all_on_focus = true
 
 [node name="OfferBox" type="GridContainer" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 6
-columns = 2
+theme_override_constants/v_separation = 2
+columns = 1
 
 [node name="MakeOfferButton" type="Button" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox"]
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "OFFER"
+text = "NEGOTIATE"
 alignment = 0
 
 [node name="CounterOfferButton" type="Button" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox"]
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "COUNTER"
-alignment = 0
-
-[node name="SizeUpButton" type="Button" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox"]
-custom_minimum_size = Vector2(0, 52)
-layout_mode = 2
-size_flags_horizontal = 3
-text = "SIZE UP"
+text = "COUNTER OFFER"
 alignment = 0
 
 [node name="WalkAwayButton" type="Button" parent="NegotiationPanel/Margin/Layout/CommandPanel/Margin/VBox/OfferBox"]
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "WALK AWAY"
