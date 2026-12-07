@@ -27,7 +27,7 @@ const COMPANY_REPS: Array = [
     {"name":"Seraphina Capitalis", "title":"Capital Strategy Lead", "scanner":"left"},
     {"name":"Nero Wattius", "title":"Energy Markets Lead", "scanner":"right"},
     {"name":"Agrippina Fleetwell", "title":"Fleet Operations Lead", "scanner":"left"},
-    {"name":"Cassius Capacitus", "title":"Capacity Planning Lead", "scanner":"right"},
+    {"name":"Cassius Quantificus", "title":"Capacity Planning Lead", "scanner":"right"},
     {"name":"Valeria Efficia", "title":"Efficiency Engineering Lead", "scanner":"left"},
     {"name":"Tiberius Ledgerus", "title":"Land and Treasury Lead", "scanner":"right"}
 ]
