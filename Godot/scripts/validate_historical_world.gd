@@ -119,7 +119,7 @@ func _run() -> void:
     if String(scene.call("debug_player_company")) != "ArcShift Mining":
         _fail("campaign company selection did not reach the overworld")
         return
-    if String(scene.call("debug_player_rep_name")) != "Imani Vale":
+    if String(scene.call("debug_player_rep_name")) != "Aurelia Voltana":
         _fail("selected company representative identity did not load")
         return
     if not bool(scene.call("debug_company_personality_ready")):

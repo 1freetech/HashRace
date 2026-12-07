@@ -1719,6 +1719,13 @@ func _v191_money(value: float) -> String:
 ## the counterparty as the same cast member the world draws for them.
 func negotiation_character_looks(context: Dictionary) -> Dictionary:
     var looks := {"player_look": CharacterCustomization.look_for(player)}
+    var pos_info := _v193_context_position(context)
+    looks["position_score"] = float(pos_info["score"])
+    looks["position_band"] = String(pos_info["band"])
+    looks["position_reason"] = String(pos_info["reason"])
+    var rival_for_sale := int(context.get("rival_idx", -1))
+    if rival_for_sale >= 0 and rival_for_sale < rivals.size() and not merger_used and String(pos_info["band"]) == "DISTRESSED":
+        looks["fire_sale_price"] = _v193_rival_sale_price(rivals[rival_for_sale])
     var name_key := String(context.get("opponent_name", ""))
     var person := -1
     var partner_idx := int(context.get("partner_idx", -1))
@@ -2000,6 +2007,7 @@ func _open_rival_rep(entity: Dictionary) -> void:
     ]
     if not merger_used:
         actions.append({"label":"PROPOSE MERGER", "call":Callable(self, "_merge_rival").bind(rival_idx)})
+    _v193_decorate_rival_rep(rival_idx, actions)
     _set_actions(actions)
 
 func _v165_rival_contract_count(rival_idx: int) -> int:
@@ -2043,7 +2051,7 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
         "deal_type":"rival_" + deal_type,
         "source_kind":"rival_rep",
         "rival_idx":rival_idx,
-        "opponent_name":String(rival.get("name", "Rival Miner")),
+        "opponent_name":_v193_rival_rep_name(rival),
         "opponent_company":String(rival.get("name", "Rival Mining Co.")),
         "player_company":String(player.get("name", "Player Mining Co.")),
         "opponent_power":clampi(int(personality.get("operations", 50)), 0, 100),
@@ -2086,6 +2094,7 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
     return negotiation_manager.call("launch", self, context) as Node
 
 func _on_negotiation_resolved(result: Dictionary) -> void:
+    _v193_post_player_deal(result)
     var deal_type := String(result.get("deal_type", ""))
     if deal_type == "partner_contract":
         _v165_resolve_partner_contract(result)
@@ -2131,7 +2140,8 @@ func _merger_acceptance_chance(rival: Dictionary, offer_price: float) -> float:
     if rival_idx < 0:
         return base
     var relationship := _v165_rival_relationship(rival_idx)
-    return clampf(base + (float(relationship) - 50.0) * 0.20, 1.0, 99.0)
+    var distress := maxf(0.0, -float(_v193_rival_position(rival)["score"]))
+    return clampf(base + (float(relationship) - 50.0) * 0.20 + distress * 40.0, 1.0, 99.0)
 
 func debug_v165_rival_relationship_ready() -> bool:
     return V165_RIVAL_RELATIONSHIP_REVISION == 1 \
@@ -2220,6 +2230,7 @@ func _process(delta: float) -> void:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
     _v192_update_hails(delta)
+    _v193_update_ticker(delta)
     v191_label_scan -= delta
     if v191_label_scan <= 0.0:
         v191_label_scan = 0.2
@@ -2655,7 +2666,7 @@ func _v192_pitch_for(entity: Dictionary) -> String:
     var key := String(entity.get("name", ""))
     if v192_hails.has(key):
         return String(Dictionary(v192_hails[key])["text"])
-    var bank: Array = V192_RIVAL_LINES if String(entity.get("kind", "")) == "rival_rep" else V192_HAIL_LINES
+    var bank: Array = _v193_hail_bank(entity)
     var line := String(bank[absi((key + str(turn)).hash()) % bank.size()])
     return _v192_fill(line, entity)
 
@@ -2687,7 +2698,7 @@ func _v192_update_hails(delta: float) -> void:
     if nearby.is_empty():
         return
     var pick: Dictionary = nearby[v192_rng.randi_range(0, nearby.size() - 1)]
-    var bank: Array = V192_RIVAL_LINES if String(pick.get("kind", "")) == "rival_rep" else V192_HAIL_LINES
+    var bank: Array = _v193_hail_bank(pick)
     var text := _v192_fill(String(bank[v192_rng.randi_range(0, bank.size() - 1)]), pick)
     v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS}
 
@@ -2718,3 +2729,410 @@ func debug_v192_force_hail() -> String:
     v192_hails.clear()
     _v192_update_hails(0.0)
     return "" if v192_hails.is_empty() else String(v192_hails.keys()[0])
+
+# ---------------------------------------------------------------------------
+# v0.192 living market: every company has a position that moves with its real
+# books, companies trade with each other every month, and the HASHWIRE news
+# reel reports each deal as it happens. A company's position changes how it
+# negotiates with you; a distressed rival will sell itself cheap.
+# ---------------------------------------------------------------------------
+
+const V193_NEWS_LIMIT := 40
+const V193_TICKER_SPEED := 78.0
+const V193_HAIL_DISTRESSED := [
+    "Between us, we're open to creative structures. Let's talk.",
+    "Cash is tight this quarter. We could make you a very good deal.",
+    "Our board wants liquidity. Come find me before someone else does.",
+    "We're exploring strategic alternatives. All options are on the table.",
+]
+const V193_HAIL_STRONG := [
+    "We're expanding. Partner with us or get out of the way.",
+    "Our order book is full, but I'll make time for the right deal.",
+    "We have three bidders already. Bring a real number.",
+    "{you}, right? We're buying. Are you selling?",
+]
+
+var v193_news: Array = []
+var v193_market: Dictionary = {}
+var v193_days: float = 0.0
+var v193_merge_target: int = -1
+var v193_ticker_layer: CanvasLayer
+var v193_ticker_clip: Control
+var v193_ticker_label: Label
+var v193_ticker_tag: Label
+var v193_ticker_x: float = 0.0
+var v193_ticker_flash: float = 0.0
+var v193_ticker_dirty: bool = true
+var v193_rng := RandomNumberGenerator.new()
+
+# -- names -------------------------------------------------------------------
+
+func _v193_rival_rep_name(rival: Dictionary) -> String:
+    var idx := int(rival.get("profile_idx", -1))
+    if idx >= 0 and idx < COMPANY_REPS.size():
+        return String(COMPANY_REPS[idx]["name"])
+    return String(rival.get("name", "Rival Miner"))
+
+func _v193_short(value: float) -> String:
+    var v := absf(value)
+    var neg := "-" if value < 0.0 else ""
+    if v >= 1000000000.0:
+        return "%s$%.1fB" % [neg, v / 1000000000.0]
+    if v >= 1000000.0:
+        return "%s$%.1fM" % [neg, v / 1000000.0]
+    if v >= 10000.0:
+        return "%s$%dK" % [neg, int(roundf(v / 1000.0))]
+    return neg + _v191_money(v)
+
+# -- positions -----------------------------------------------------------------
+
+## score runs from -1 (distressed) to +1 (dominant), from the rival's real books:
+## cash against where it started, last month's trend, and size against you.
+func _v193_rival_position(rival: Dictionary) -> Dictionary:
+    var cash := float(rival.get("cash", 0.0))
+    if not rival.has("v193_start_cash"):
+        rival["v193_start_cash"] = maxf(cash, 50000.0)
+    var start := float(rival["v193_start_cash"])
+    var cash_term := clampf(log(maxf(cash, 1000.0) / start) / log(2.0), -1.5, 1.0)
+    var personality: Dictionary = rival.get("personality", {}) if rival.get("personality", {}) is Dictionary else {}
+    var last := float(personality.get("last_cash", cash))
+    var trend := clampf((cash - last) / maxf(last, 1000.0) * 4.0, -1.0, 1.0)
+    var rival_assets := cash + float(rival.get("machines", 0)) * 700.0 + float(rival.get("mw", 0.0)) * 90000.0
+    var size_term := clampf(log(maxf(rival_assets, 1000.0) / maxf(_asset_value(), 1000.0)) / log(2.0), -1.0, 1.0)
+    var score := clampf(0.5 * cash_term + 0.2 * trend + 0.3 * size_term, -1.0, 1.0)
+    var reasons: Array[String] = []
+    var change := cash / start - 1.0
+    if absf(change) >= 0.15:
+        reasons.append("cash %s %d%% since launch" % ["down" if change < 0.0 else "up", int(absf(change) * 100.0)])
+    if trend <= -0.3:
+        reasons.append("losing money this month")
+    elif trend >= 0.3:
+        reasons.append("strong month")
+    if size_term >= 0.4:
+        reasons.append("bigger than you")
+    elif size_term <= -0.4:
+        reasons.append("smaller than you")
+    return {"score": score, "band": _v193_band(score), "reason": ", ".join(reasons) if not reasons.is_empty() else "steady books"}
+
+func _v193_band(score: float) -> String:
+    if score <= -0.45:
+        return "DISTRESSED"
+    if score < -0.15:
+        return "STRETCHED"
+    if score < 0.2:
+        return "STABLE"
+    if score < 0.5:
+        return "STRONG"
+    return "DOMINANT"
+
+func _v193_market_entry(key: String, co: String) -> Dictionary:
+    if not v193_market.has(key):
+        v193_market[key] = {"name": co, "score": v193_rng.randf_range(-0.3, 0.4), "band": ""}
+    return v193_market[key]
+
+func _v193_market_position(key: String, co: String) -> Dictionary:
+    var entry := _v193_market_entry(key, co)
+    var score := float(entry["score"])
+    var reason := "order book sold out" if score >= 0.5 else ("missed quarterly targets" if score <= -0.45 else ("soft quarter" if score < -0.15 else ("busy quarter" if score >= 0.2 else "steady quarter")))
+    return {"score": score, "band": _v193_band(score), "reason": reason}
+
+## Position of whoever sits across the table in a negotiation context.
+func _v193_context_position(context: Dictionary) -> Dictionary:
+    var rival_idx := int(context.get("rival_idx", -1))
+    if rival_idx >= 0 and rival_idx < rivals.size():
+        return _v193_rival_position(rivals[rival_idx])
+    var supplier := String(context.get("computer_company_id", ""))
+    if supplier != "":
+        return _v193_market_position("supplier:" + supplier, String(context.get("opponent_company", supplier)))
+    var partner_idx := int(context.get("partner_idx", -1))
+    if partner_idx >= 0 and partner_idx < PARTNERS.size():
+        return _v193_market_position("partner:" + String(PARTNERS[partner_idx]["id"]), String(PARTNERS[partner_idx]["name"]))
+    return {"score": 0.0, "band": "STABLE", "reason": "steady books"}
+
+func _v193_fire_sale_factor(rival: Dictionary) -> float:
+    var score := float(_v193_rival_position(rival)["score"])
+    if score > -0.45:
+        return 1.0
+    return clampf(0.75 + (score + 0.45) * 0.45, 0.5, 0.75)
+
+func _v193_rival_sale_price(rival: Dictionary) -> float:
+    var rival_assets: float = float(rival["cash"]) + float(rival["sats"]) / SATS_PER_BTC * btc_price + float(rival["mw"]) * 90000.0 + float(rival["acres"]) * land_price_per_acre + float(rival["machines"]) * 700.0
+    return maxf(100000.0, rival_assets * 0.70) * super._merger_cost_multiplier() * _v193_fire_sale_factor(rival)
+
+func _merger_cost_multiplier() -> float:
+    var multiplier := super._merger_cost_multiplier()
+    if v193_merge_target >= 0 and v193_merge_target < rivals.size():
+        multiplier *= _v193_fire_sale_factor(rivals[v193_merge_target])
+    return multiplier
+
+func _merge_rival(rival_idx: int) -> void:
+    var was_merged := rival_idx >= 0 and rival_idx < rivals.size() and bool(rivals[rival_idx].get("merged", false))
+    var factor := _v193_fire_sale_factor(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else 1.0
+    var cash_before := float(player.get("cash", 0.0))
+    v193_merge_target = rival_idx
+    super._merge_rival(rival_idx)
+    v193_merge_target = -1
+    if not was_merged and rival_idx >= 0 and rival_idx < rivals.size() and bool(rivals[rival_idx].get("merged", false)):
+        var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
+        var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
+        _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+
+func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    var pos := _v193_rival_position(rival)
+    dialog_text.text += "\nPOSITION %s • %s" % [String(pos["band"]), String(pos["reason"])]
+    if merger_used or String(pos["band"]) != "DISTRESSED":
+        return
+    var price := _v193_rival_sale_price(rival)
+    dialog_text.text += "\nFIRE SALE: their board will sell the whole company for about %s." % _v191_money(price)
+    for i in range(actions.size()):
+        var action: Dictionary = actions[i]
+        if String(action.get("label", "")) == "PROPOSE MERGER":
+            action["label"] = "BUY COMPANY ~%s" % _v193_short(price)
+            actions[i] = action
+
+func _v193_hail_bank(entity: Dictionary) -> Array:
+    if String(entity.get("kind", "")) != "rival_rep":
+        return V192_HAIL_LINES
+    var idx := int(entity.get("rival_idx", -1))
+    if idx < 0 or idx >= rivals.size():
+        return V192_RIVAL_LINES
+    var band := String(_v193_rival_position(rivals[idx])["band"])
+    if band == "DISTRESSED" or band == "STRETCHED":
+        return V193_HAIL_DISTRESSED
+    if band == "STRONG" or band == "DOMINANT":
+        return V193_HAIL_STRONG
+    return V192_RIVAL_LINES
+
+# -- the market moves ----------------------------------------------------------
+
+func _simulate_rivals_scaled(days: float) -> void:
+    super._simulate_rivals_scaled(days)
+    v193_days += days
+    while v193_days >= 30.0:
+        v193_days -= 30.0
+        _v193_market_month()
+
+func _run_rival_month(rival: Dictionary) -> void:
+    var before := {
+        "cash": float(rival.get("cash", 0.0)), "machines": int(rival.get("machines", 0)),
+        "mw": float(rival.get("mw", 0.0)), "acres": float(rival.get("acres", 0.0)),
+        "tech": int(rival.get("tech_level", 0)), "partner": String(rival.get("partner", "None")),
+        "news": company_news,
+    }
+    super._run_rival_month(rival)
+    if bool(rival.get("merged", false)):
+        return
+    _v193_report_rival_month(rival, before)
+    _v193_ai_deal(rival)
+    var band := String(_v193_rival_position(rival)["band"])
+    if band == "DISTRESSED" and String(rival.get("v193_band", "")) != "DISTRESSED":
+        _v193_post("%s explores strategic alternatives amid cash crunch" % String(rival["name"]))
+    elif band == "DOMINANT" and String(rival.get("v193_band", "")) != "DOMINANT":
+        _v193_post("%s now the one to beat; analysts call it the hashrate leader" % String(rival["name"]))
+    rival["v193_band"] = band
+
+func _v193_report_rival_month(rival: Dictionary, before: Dictionary) -> void:
+    var co := String(rival["name"])
+    var spent := float(before["cash"]) - float(rival.get("cash", 0.0))
+    var partner := String(rival.get("partner", "None"))
+    if partner != String(before["partner"]) and partner != "None":
+        _v193_post("%s inks %s partnership with %s" % [co, partner.to_lower(), _v193_partner_for_sector(partner)])
+    var bought := int(rival.get("machines", 0)) - int(before["machines"])
+    if bought > 0:
+        var supplier: Dictionary = COMPUTER_DEAL_COMPANIES[v193_rng.randi_range(0, COMPUTER_DEAL_COMPANIES.size() - 1)]
+        var entry := _v193_market_entry("supplier:" + String(supplier["id"]), String(supplier["name"]))
+        entry["score"] = clampf(float(entry["score"]) + 0.06, -1.0, 1.0)
+        _v193_post("%s orders %d ASIC miners from %s in %s deal" % [co, bought, String(supplier["name"]), _v193_short(maxf(spent, float(bought) * 900.0))])
+    elif int(rival.get("tech_level", 0)) > int(before["tech"]) and partner == String(before["partner"]) and v193_rng.randf() < 0.5:
+        _v193_post("%s pours %s into next-gen ASIC efficiency R&D" % [co, _v193_short(maxf(spent, 1000.0))])
+    elif float(rival.get("mw", 0.0)) > float(before["mw"]) + 0.01 and partner == String(before["partner"]):
+        _v193_post("%s energizes +%.2f MW of new capacity for %s" % [co, float(rival["mw"]) - float(before["mw"]), _v193_short(maxf(spent, 1000.0))])
+    elif float(rival.get("acres", 0.0)) > float(before["acres"]) + 0.1 and partner == String(before["partner"]):
+        _v193_post("%s buys %.0f acres for a new mining campus" % [co, float(rival["acres"]) - float(before["acres"])])
+    if company_news != String(before["news"]) and company_news.contains(co):
+        _v193_post(company_news.replace(" controversy:", " under fire:"))
+
+func _v193_partner_for_sector(sector: String) -> String:
+    var wanted := sector.to_upper()
+    for raw in PARTNERS:
+        var partner: Dictionary = raw
+        if String(partner["sector"]).contains(wanted) or wanted.contains(String(partner["sector"])):
+            return String(partner["name"])
+    return String(PARTNERS[v193_rng.randi_range(0, PARTNERS.size() - 1)]["name"])
+
+## Companies deal with each other too: fire sales, spare-capacity sales and
+## service contracts, all moving real cash, miners and megawatts.
+func _v193_ai_deal(rival: Dictionary) -> void:
+    if v193_rng.randf() > 0.24:
+        return
+    var others: Array = []
+    for raw in rivals:
+        var other: Dictionary = raw
+        if other != rival and not bool(other.get("merged", false)):
+            others.append(other)
+    if others.is_empty():
+        return
+    var buyer: Dictionary = others[v193_rng.randi_range(0, others.size() - 1)]
+    var score := float(_v193_rival_position(rival)["score"])
+    var machines := int(rival.get("machines", 0))
+    if score <= -0.3 and machines > 30:
+        var lot := clampi(int(machines * 0.12), 4, 40)
+        var price := roundf(float(lot) * 700.0 * v193_rng.randf_range(0.5, 0.65) / 100.0) * 100.0
+        if float(buyer.get("cash", 0.0)) > price * 2.0:
+            rival["machines"] = machines - lot
+            rival["cash"] = float(rival["cash"]) + price
+            buyer["machines"] = int(buyer.get("machines", 0)) + lot
+            buyer["cash"] = float(buyer["cash"]) - price
+            _v193_post("%s scoops up %d miners from cash-strapped %s for %s" % [String(buyer["name"]), lot, String(rival["name"]), _v193_short(price)])
+            return
+    var spare := float(rival.get("mw", 0.0)) - float(machines) * 0.006
+    if spare >= 0.3:
+        var lease_price := roundf(0.25 * v193_rng.randf_range(52000.0, 70000.0) / 100.0) * 100.0
+        if float(buyer.get("cash", 0.0)) > lease_price * 2.0:
+            rival["mw"] = float(rival["mw"]) - 0.25
+            rival["cash"] = float(rival["cash"]) + lease_price
+            buyer["mw"] = float(buyer.get("mw", 0.0)) + 0.25
+            buyer["cash"] = float(buyer["cash"]) - lease_price
+            _v193_post("%s sells 0.25 MW of spare power to %s for %s" % [String(rival["name"]), String(buyer["name"]), _v193_short(lease_price)])
+            return
+    if float(rival.get("cash", 0.0)) > 40000.0:
+        var partner: Dictionary = PARTNERS[v193_rng.randi_range(0, PARTNERS.size() - 1)]
+        var fee := roundf(v193_rng.randf_range(4000.0, 18000.0) / 100.0) * 100.0
+        rival["cash"] = float(rival["cash"]) - fee
+        var personality: Dictionary = rival.get("personality", {})
+        if not personality.is_empty():
+            personality["operations"] = _clamp_rating(int(personality["operations"]) + 1)
+        var entry := _v193_market_entry("partner:" + String(partner["id"]), String(partner["name"]))
+        entry["score"] = clampf(float(entry["score"]) + 0.05, -1.0, 1.0)
+        _v193_post("%s signs %s %s services contract with %s" % [String(partner["name"]), _v193_short(fee), String(partner["sector"]).to_lower(), String(rival["name"])])
+
+## Suppliers and partners have good and bad quarters too; it changes how they
+## treat you at the table.
+func _v193_market_month() -> void:
+    for raw in COMPUTER_DEAL_COMPANIES:
+        var supplier: Dictionary = raw
+        _v193_market_entry("supplier:" + String(supplier["id"]), String(supplier["name"]))
+    for raw in PARTNERS:
+        var partner: Dictionary = raw
+        _v193_market_entry("partner:" + String(partner["id"]), String(partner["name"]))
+    for key in v193_market.keys():
+        var entry: Dictionary = v193_market[key]
+        var score := float(entry["score"])
+        score = clampf(score * 0.85 + v193_rng.randf_range(-0.28, 0.28), -1.0, 1.0)
+        entry["score"] = score
+        var band := _v193_band(score)
+        var co := String(entry["name"])
+        var supplier_side := String(key).begins_with("supplier:")
+        if band != String(entry["band"]) and String(entry["band"]) != "":
+            if band == "DISTRESSED":
+                _v193_post(("%s misses quarterly targets; sales teams told to move inventory" if supplier_side else "%s misses targets and goes hunting for new clients") % co)
+            elif band == "DOMINANT":
+                _v193_post(("%s order book sold out through next quarter" if supplier_side else "%s turns clients away as demand surges") % co)
+            elif band == "STRETCHED" and String(entry["band"]) != "DISTRESSED":
+                _v193_post("%s guides lower on soft demand" % co)
+            elif band == "STRONG" and String(entry["band"]) != "DOMINANT":
+                _v193_post("%s beats estimates; raises prices" % co)
+        entry["band"] = band
+
+func _v193_post_player_deal(result: Dictionary) -> void:
+    var you := String(player.get("name", "You"))
+    var them := String(result.get("opponent_company", "a counterparty"))
+    var outcome := String(result.get("outcome", ""))
+    if bool(result.get("success", false)):
+        _v193_post("%s closes %s with %s for %s" % [you, String(result.get("target_asset_label", "a deal")).to_lower(), them, _v193_short(float(result.get("final_cost_usd", 0.0)))])
+    elif outcome == "they_walked":
+        _v193_post("Talks between %s and %s collapse; %s walks out" % [you, them, String(result.get("opponent_name", them))])
+    elif outcome == "walked_away":
+        _v193_post("%s walks away from %s talks" % [you, them])
+
+func _v193_post(text: String) -> void:
+    v193_news.push_front({"text": text, "turn": turn})
+    while v193_news.size() > V193_NEWS_LIMIT:
+        v193_news.pop_back()
+    v193_ticker_dirty = true
+    v193_ticker_flash = 1.0
+
+# -- HASHWIRE ticker -------------------------------------------------------------
+
+func _v193_build_ticker() -> void:
+    v193_ticker_layer = CanvasLayer.new()
+    v193_ticker_layer.layer = 30
+    v193_ticker_layer.name = "HashwireTicker"
+    add_child(v193_ticker_layer)
+    var bar := Panel.new()
+    bar.position = Vector2(150.0, 12.0)
+    bar.size = Vector2(1276.0, 32.0)
+    bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color(0.05, 0.08, 0.1, 0.86)
+    style.border_color = Color("2f8a52")
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(6)
+    bar.add_theme_stylebox_override("panel", style)
+    v193_ticker_layer.add_child(bar)
+    v193_ticker_tag = Label.new()
+    v193_ticker_tag.text = " HASHWIRE "
+    v193_ticker_tag.position = Vector2(4.0, 4.0)
+    v193_ticker_tag.size = Vector2(110.0, 24.0)
+    v193_ticker_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    v193_ticker_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    v193_ticker_tag.add_theme_font_size_override("font_size", 14)
+    v193_ticker_tag.add_theme_color_override("font_color", Color("0b1016"))
+    var tag_style := StyleBoxFlat.new()
+    tag_style.bg_color = Color("6ff0a8")
+    tag_style.set_corner_radius_all(4)
+    v193_ticker_tag.add_theme_stylebox_override("normal", tag_style)
+    bar.add_child(v193_ticker_tag)
+    v193_ticker_clip = Control.new()
+    v193_ticker_clip.position = Vector2(122.0, 0.0)
+    v193_ticker_clip.size = Vector2(1148.0, 32.0)
+    v193_ticker_clip.clip_contents = true
+    v193_ticker_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    bar.add_child(v193_ticker_clip)
+    v193_ticker_label = Label.new()
+    v193_ticker_label.position = Vector2(1148.0, 5.0)
+    v193_ticker_label.add_theme_font_size_override("font_size", 16)
+    v193_ticker_label.add_theme_color_override("font_color", Color("e8f2ea"))
+    v193_ticker_clip.add_child(v193_ticker_label)
+    v193_ticker_x = 1148.0
+    if v193_news.is_empty():
+        _v193_post("Markets open: every company on the map is now dealing live")
+
+func _v193_ticker_text() -> String:
+    var parts: Array[String] = []
+    for i in range(mini(8, v193_news.size())):
+        parts.append(String(Dictionary(v193_news[i])["text"]))
+    return "     ◆     ".join(parts)
+
+func _v193_update_ticker(delta: float) -> void:
+    if v193_ticker_layer == null:
+        _v193_build_ticker()
+    if bool(get_meta("hashrace_whole_map_capture_camera", false)):
+        v193_ticker_layer.visible = false
+        return
+    v193_ticker_layer.visible = true
+    v193_ticker_x -= V193_TICKER_SPEED * delta
+    var width := v193_ticker_label.get_minimum_size().x
+    if v193_ticker_x < -width:
+        v193_ticker_x = v193_ticker_clip.size.x
+        if v193_ticker_dirty:
+            v193_ticker_label.text = _v193_ticker_text()
+            v193_ticker_dirty = false
+    if v193_ticker_label.text == "":
+        v193_ticker_label.text = _v193_ticker_text()
+        v193_ticker_dirty = false
+    v193_ticker_label.position.x = roundf(v193_ticker_x)
+    v193_ticker_flash = maxf(0.0, v193_ticker_flash - delta * 1.5)
+    v193_ticker_tag.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.6, 1.6, 1.2), v193_ticker_flash)
+
+func debug_v193_news() -> Array:
+    return v193_news.duplicate(true)
+
+func debug_v193_run_market_months(months: int) -> void:
+    for _m in range(months):
+        for i in range(rivals.size()):
+            var rival: Dictionary = rivals[i]
+            if not bool(rival.get("merged", false)) and rival.has("personality"):
+                _run_rival_month(rival)
+        _v193_market_month()

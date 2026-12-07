@@ -15,7 +15,7 @@ const COMPUTER_DEAL_COMPANIES: Array = [
     {
         "id":"cedarline",
         "name":"Cedarline Computer Systems",
-        "rep":"Mara Vale",
+        "rep":"Marcella Mainframia",
         "sector":"COMPUTER HARDWARE",
         "base_cost":48000.0,
         "machines":8,
@@ -26,7 +26,7 @@ const COMPUTER_DEAL_COMPANIES: Array = [
     {
         "id":"voltamesh",
         "name":"VoltaMesh Computing",
-        "rep":"Dorian Pike",
+        "rep":"Brutus Bandwidthus",
         "sector":"COMPUTE SYSTEMS",
         "base_cost":72000.0,
         "machines":12,
@@ -37,7 +37,7 @@ const COMPUTER_DEAL_COMPANIES: Array = [
     {
         "id":"northbridge",
         "name":"Northbridge Server Works",
-        "rep":"Sera Quinn",
+        "rep":"Silvia Serverus",
         "sector":"SERVER SYSTEMS",
         "base_cost":98000.0,
         "machines":16,

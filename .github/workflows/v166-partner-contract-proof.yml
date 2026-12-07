@@ -54,6 +54,11 @@ jobs:
           grep -q "V192 ENCOUNTER PROOF PASS" /tmp/v192-encounter-proof.log
           test -s visual-proof/v192-street-hail.png
           test -s visual-proof/v192-encounter-negotiation.png
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v193_market.gd 2>&1 | tee /tmp/v193-market-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|ERROR:|V193 MARKET PROOF FAIL" /tmp/v193-market-proof.log; then exit 1; fi
+          grep -q "V193 MARKET PROOF PASS" /tmp/v193-market-proof.log
+          test -s visual-proof/v193-hashwire-ticker.png
+          test -s visual-proof/v193-distressed-negotiation.png
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,4 +66,5 @@ jobs:
           path: |
             visual-proof/v166-partner-*.png
             visual-proof/v192-*.png
+            visual-proof/v193-*.png
           if-no-files-found: error

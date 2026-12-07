@@ -20,28 +20,28 @@ const TOWN_NAMES: Array = [
 ]
 
 const COMPANY_REPS: Array = [
-    {"name":"Mara Voss", "title":"Grid Strategy Lead", "scanner":"left"},
-    {"name":"Juno Kade", "title":"Silicon Operations Lead", "scanner":"right"},
-    {"name":"Imani Vale", "title":"Power Systems Lead", "scanner":"left"},
-    {"name":"Rook Calder", "title":"Site Infrastructure Lead", "scanner":"right"},
-    {"name":"Sera Quinn", "title":"Capital Strategy Lead", "scanner":"left"},
-    {"name":"Niko Arlen", "title":"Energy Markets Lead", "scanner":"right"},
-    {"name":"Aya Mercer", "title":"Fleet Operations Lead", "scanner":"left"},
-    {"name":"Dax Rowan", "title":"Capacity Planning Lead", "scanner":"right"},
-    {"name":"Talia Forge", "title":"Efficiency Engineering Lead", "scanner":"left"},
-    {"name":"Kenzo Hart", "title":"Land and Treasury Lead", "scanner":"right"}
+    {"name":"Octavia Gridius", "title":"Grid Strategy Lead", "scanner":"left"},
+    {"name":"Juno Siliconia", "title":"Silicon Operations Lead", "scanner":"right"},
+    {"name":"Aurelia Voltana", "title":"Power Systems Lead", "scanner":"left"},
+    {"name":"Rufus Concretus", "title":"Site Infrastructure Lead", "scanner":"right"},
+    {"name":"Seraphina Capitalis", "title":"Capital Strategy Lead", "scanner":"left"},
+    {"name":"Nero Wattius", "title":"Energy Markets Lead", "scanner":"right"},
+    {"name":"Agrippina Fleetwell", "title":"Fleet Operations Lead", "scanner":"left"},
+    {"name":"Cassius Capacitus", "title":"Capacity Planning Lead", "scanner":"right"},
+    {"name":"Valeria Efficia", "title":"Efficiency Engineering Lead", "scanner":"left"},
+    {"name":"Tiberius Ledgerus", "title":"Land and Treasury Lead", "scanner":"right"}
 ]
 
 const PARTNER_REPS: Array = [
-    {"name":"Reese Tan", "scanner":"right"},
-    {"name":"Amina Cross", "scanner":"left"},
-    {"name":"Cole Vey", "scanner":"right"},
-    {"name":"Mika Sol", "scanner":"left"},
-    {"name":"Nia Crest", "scanner":"right"},
-    {"name":"Jax Perrin", "scanner":"left"},
-    {"name":"Vale Ortiz", "scanner":"right"},
-    {"name":"Eden Rhee", "scanner":"left"},
-    {"name":"Zuri Knox", "scanner":"right"}
+    {"name":"Cornelia Cachius", "scanner":"right"},
+    {"name":"Antonia Bytella", "scanner":"left"},
+    {"name":"Lucius Kernelius", "scanner":"right"},
+    {"name":"Marcus Solarius", "scanner":"left"},
+    {"name":"Flavia Fibrella", "scanner":"right"},
+    {"name":"Gaius Hashimus", "scanner":"left"},
+    {"name":"Quintus Routerius", "scanner":"right"},
+    {"name":"Claudia Nimbus", "scanner":"left"},
+    {"name":"Decimus Firewallus", "scanner":"right"}
 ]
 
 const COMPANY_ACCENTS: Array = [

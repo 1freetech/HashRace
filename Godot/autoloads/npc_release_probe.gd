@@ -127,13 +127,13 @@ func _run() -> void:
         return
     if not await _check_utility_operator(world, before):
         return
-    if not await _check_rival_sprite(world, before, Juno, "Juno Kade", "juno", "juno-kade-approach"):
+    if not await _check_rival_sprite(world, before, Juno, "Juno Siliconia", "juno", "juno-kade-approach"):
         return
-    if not await _check_rival_sprite(world, before, Imani, "Imani Vale", "imani", "imani-vale-approach"):
+    if not await _check_rival_sprite(world, before, Imani, "Aurelia Voltana", "imani", "imani-vale-approach"):
         return
-    if not await _check_rival_sprite(world, before, Rook, "Rook Calder", "rook", "rook-calder-approach"):
+    if not await _check_rival_sprite(world, before, Rook, "Rufus Concretus", "rook", "rook-calder-approach"):
         return
-    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator plus Juno Kade, Imani Vale and Rook Calder, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
+    print("NPC RELEASE PROOF PASS: default campaign, movement, eight distinct portraits, authored utility operator plus Juno Siliconia, Aurelia Voltana and Rufus Concretus, and reachable relocated NPC dialogue; display=", DisplayServer.get_name(), "; relocated=", (world.get("relocated_npc_anchors") as Dictionary).size())
     tree.quit(0)
 
 func _check_npc_access(world: Node2D, from: Vector2) -> bool:

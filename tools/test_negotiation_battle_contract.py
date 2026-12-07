@@ -25,6 +25,11 @@ checks = {
     "battle sprites stand still": "CharacterVariants.compact_region(facing, STANDING_POSE)" in stage and "const STANDING_POSE := 0" in stage,
     "dialog portraits": "func _v191_set_portrait(person: int) -> void:" in world,
     "grouped amounts": "func _v191_group_money_labels(node: Node) -> void:" in world,
+    "position-aware talks": "position_score" in script and "func _you_need_it_more() -> bool:" in script and "DISTRESSED_OPENERS" in script,
+    "fire sale": "func _v193_rival_sale_price(rival: Dictionary) -> float:" in world and "fire_sale_price" in script,
+    "living market": "func _v193_ai_deal(rival: Dictionary) -> void:" in world and "func _v193_market_month() -> void:" in world,
+    "hashwire reel": "func _v193_update_ticker(delta: float) -> void:" in world and "HASHWIRE" in world,
+    "roman reps": '"Cornelia Cachius"' in (ROOT / "scripts/world_towns.gd").read_text() and '"Marcella Mainframia"' in (ROOT / "scripts/world_v086.gd").read_text(),
     "world looks": "func negotiation_character_looks(context: Dictionary) -> Dictionary:" in world,
 }
 failed = [k for k, ok in checks.items() if not ok]

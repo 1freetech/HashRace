@@ -43,6 +43,10 @@ var patience_max: int = 5
 var talk_count: int = 0
 var counter_count: int = 0
 var final_offer_made: bool = false
+var position_score: float = 0.0
+var position_band: String = "STABLE"
+var position_reason: String = ""
+var fire_sale_price: float = 0.0
 
 # Lines are game-flavoured corporate speak. {name} {company} {target} {you}
 # {ask} {amount} are filled in when spoken.
@@ -114,6 +118,28 @@ const ACCEPT_LINES := [
     "That works. Looking forward to a long, mutually beneficial partnership.",
     "Deal. I'll have legal send paper over within the hour.",
 ]
+# Position-specific lines. A struggling company needs the deal; a dominant
+# one doesn't, and talks like it.
+const DISTRESSED_OPENERS := [
+    "Thanks for coming. I'll be candid: it's been a tough quarter at {company}. We're motivated to get {target} done.",
+    "Let's skip the slide deck. {company} needs to close something this month, and you might be the right partner.",
+    "We're rightsizing at {company}. That means there's value on the table for a buyer who can move fast.",
+]
+const STRONG_OPENERS := [
+    "{company} is having a record quarter, so I'll be brief. We have options. Convince me you're one of them.",
+    "Demand for {target} is through the roof. We're taking meetings, not begging for them.",
+    "We're the market leader here. If you want {target}, you'll pay leader pricing.",
+]
+const DISTRESSED_TALK_WIN := [
+    "Fine. We need to close this quarter. {ask}.",
+    "You drive a hard bargain, and we can't afford to lose this one. {ask}.",
+    "Okay. Our CFO will hate it, but {ask}.",
+]
+const STRONG_TALK_LOSE := [
+    "We don't need this deal. {ask}, or we move on.",
+    "There's a line of buyers behind you. {ask} stands.",
+    "Cute pitch. The price is {ask}.",
+]
 const PLAYER_WALK_LINES := [
     "You thank them for their time and walk away with your cash and optionality intact.",
     "You close your notebook. Not this time.",
@@ -168,6 +194,10 @@ func configure(context_data: Dictionary) -> void:
     deal_label = String(context_data.get("deal_label", deal_label))
     target_asset_label = String(context_data.get("target_asset_label", target_asset_label))
     rival_idx = int(context_data.get("rival_idx", rival_idx))
+    position_score = clampf(float(context_data.get("position_score", 0.0)), -1.0, 1.0)
+    position_band = String(context_data.get("position_band", "STABLE"))
+    position_reason = String(context_data.get("position_reason", ""))
+    fire_sale_price = float(context_data.get("fire_sale_price", 0.0))
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -431,20 +461,44 @@ func _lunge(side: String) -> void:
 # at one left they give a final offer, at zero they walk out.
 # ---------------------------------------------------------------------------
 
+## A strong company opens higher, and higher still if you look like you need
+## the deal more than they do. A distressed one opens lower.
 func _opening_ask() -> float:
-    return _round_money(deal_value_usd * (0.92 + float(opponent_greed) * 0.003))
+    var multiplier := (0.92 + float(opponent_greed) * 0.003) * (1.0 + 0.12 * position_score)
+    if _you_need_it_more():
+        multiplier += 0.05
+    return _round_money(deal_value_usd * multiplier)
 
 func _floor_price() -> float:
-    return _round_money(deal_value_usd * (0.78 + float(opponent_greed) * 0.0025 + float(opponent_power) * 0.001))
+    return _round_money(deal_value_usd * (0.78 + float(opponent_greed) * 0.0025 + float(opponent_power) * 0.001) * (1.0 + 0.15 * position_score))
+
+func _you_need_it_more() -> bool:
+    return position_score >= 0.2 and player_cash_usd < deal_value_usd * 1.5
+
+func _you_can_rescue_them() -> bool:
+    return position_score <= -0.15 and player_cash_usd >= deal_value_usd * 4.0
+
+func _is_distressed() -> bool:
+    return position_band == "DISTRESSED" or position_band == "STRETCHED"
+
+func _is_strong() -> bool:
+    return position_band == "STRONG" or position_band == "DOMINANT"
 
 func _start_talks() -> void:
     if opponent_offer > 0.0:
         return
-    patience_max = clampi(3 + int((100 - opponent_greed) / 25) + int(player_reputation / 50), 3, 8)
+    # Companies that need the deal sit through more rounds.
+    patience_max = clampi(3 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0), 2, 9)
     patience = patience_max
     opponent_offer = _opening_ask()
     _log(opponent_name, _line(_opening_lines()))
     _log(opponent_name, _line(ASK_LINES).format({"ask": _money(opponent_offer)}))
+    if fire_sale_price > 0.0:
+        _log(opponent_name, "Off the record: our board would sell the whole company, somewhere around %s. Ask me about a merger." % _money(fire_sale_price))
+    elif _you_need_it_more():
+        _log(opponent_name, "No offense, but with %s in the bank you need this more than we do." % _money(player_cash_usd))
+    elif _you_can_rescue_them():
+        _log(opponent_name, "A buyer with your balance sheet who can close fast? We'll be flexible.")
     _refresh_amount_suggestion()
 
 func _is_unsolicited() -> bool:
@@ -453,6 +507,10 @@ func _is_unsolicited() -> bool:
 func _opening_lines() -> Array:
     var vars := {"name": opponent_name, "company": opponent_company, "target": target_asset_label, "you": player_company}
     var bank: Array = UNSOLICITED_OPENERS if _is_unsolicited() else MEETING_OPENERS
+    if _is_distressed():
+        bank = DISTRESSED_OPENERS
+    elif _is_strong():
+        bank = STRONG_OPENERS
     var out: Array = []
     for line in bank:
         out.append(String(line).format(vars))
@@ -474,15 +532,16 @@ func _negotiate() -> void:
     var chance := 40.0 + float(player_leverage) * 0.35 + float(player_reputation) * 0.20
     chance -= float(opponent_greed) * 0.30 + float(opponent_power) * 0.10
     chance -= float(talk_count - 1) * 12.0
+    chance -= position_score * 18.0
     chance += _rng.randf_range(-10.0, 10.0)
     var floor_price := _floor_price()
     if chance >= 50.0 and opponent_offer > floor_price:
         var before := opponent_offer
         opponent_offer = maxf(floor_price, _round_money(opponent_offer - deal_value_usd * _rng.randf_range(0.03, 0.07)))
-        _opponent_says(_line(TALK_WIN_LINES).format({"ask": _money(opponent_offer)}), "-%s" % _money(before - opponent_offer), Color("8dffad"))
+        _opponent_says(_line(DISTRESSED_TALK_WIN if _is_distressed() else TALK_WIN_LINES).format({"ask": _money(opponent_offer)}), "-%s" % _money(before - opponent_offer), Color("8dffad"))
     else:
         patience -= 1
-        var bank: Array = FLOOR_LINES if opponent_offer <= floor_price else TALK_LOSE_LINES
+        var bank: Array = FLOOR_LINES if opponent_offer <= floor_price else (STRONG_TALK_LOSE if _is_strong() else TALK_LOSE_LINES)
         _opponent_says(_line(bank).format({"ask": _money(opponent_offer)}), "PATIENCE -1", Color("ffb36b"))
     _after_round()
 
@@ -520,13 +579,13 @@ func _submit_offer(amount: float) -> void:
     if amount >= opponent_offer * 0.93 or (amount >= floor_price and _calculate_success(amount, true) >= 66.0):
         _close(amount, outcome)
         return
-    if amount < opponent_offer * 0.60:
+    if amount < opponent_offer * (0.60 + 0.08 * position_score):
         patience -= 2
         _opponent_says(_line(LOWBALL_LINES).format({"amount": _money(amount)}), "PATIENCE -2", Color("ff7a6b"))
     else:
         patience -= 1
         var gap := opponent_offer - amount
-        var step := maxf(deal_value_usd * 0.04, gap * (0.20 + float(100 - opponent_greed) * 0.003))
+        var step := maxf(deal_value_usd * 0.04, gap * (0.20 + float(100 - opponent_greed) * 0.003)) * (1.0 - 0.45 * position_score)
         opponent_offer = maxf(maxf(floor_price, amount), _round_money(opponent_offer - step))
         _opponent_says(_line(COUNTER_LINES).format({"ask": _money(opponent_offer)}), _money(opponent_offer), Color("ffb36b"))
     _after_round()
@@ -713,7 +772,7 @@ func _refresh_offer_state() -> void:
     var meter_tween := create_tween()
     meter_tween.tween_property(opponent_meter, "value", patience_value, 0.35)
     meter_tween.tween_callback(func() -> void: _paint_meter(opponent_meter))
-    opponent_flavor_label.text = "POSTURE %s  //  PATIENCE %d/%d%s" % [_pressure_band(), maxi(patience, 0), patience_max, "  //  FINAL OFFER" if final_offer_made and not resolved else ""]
+    opponent_flavor_label.text = "%s%s  //  PATIENCE %d/%d%s" % [position_band, (" (%s)" % position_reason) if position_reason != "" else "", maxi(patience, 0), patience_max, "  //  FINAL OFFER" if final_offer_made and not resolved else ""]
     pressure_label.text = "LEVERAGE %d/100  •  REP %d/100  •  CASH %s  •  TARGET %s" % [player_leverage, player_reputation, _money(player_cash_usd), target_asset_label]
 
 func _round_money(value: float) -> float:
@@ -780,5 +839,6 @@ func debug_snapshot() -> Dictionary:
         "characters": stage.player_texture != null and stage.opponent_texture != null,
         "patience": patience,
         "talks": talk_count,
+        "position": position_band,
         "result": last_result.duplicate(true)
     }
