@@ -46,12 +46,10 @@ func _capture() -> void:
         _fail("camera/navigation/inventory did not initialize")
         return
 
-    var archive_props := scene.get_node_or_null("ArchiveSpriteProps")
-    if archive_props == null or not archive_props.has_method("debug_ready") or not bool(archive_props.call("debug_ready")):
-        _fail("compact promoted sprite props are not loaded at their live-map scale")
-        return
-    if int(archive_props.call("live_sprite_count")) != 33:
-        _fail("expected 33 compact promoted sprite cells")
+    # The archive utility props (hydrant, truck scale, cable reel, etc.) were
+    # removed from the campus; make sure they do not come back.
+    if scene.get_node_or_null("ArchiveSpriteProps") != null:
+        _fail("removed archive utility props are back in the live world")
         return
 
     # Actual movement/cadence is validated by validate_player_walk_motion.gd in
@@ -104,5 +102,5 @@ func _capture() -> void:
         _fail("screenshot is dominated by one color: %.1f%%" % (dominant_ratio * 100.0))
         return
 
-    print("HASH RACE SCREENSHOT CAPTURE PASS: full v0.165 gameplay; 33 compact sprite cells; authored live-world walk pose; %dx%d PNG; %d sampled colors; dominant %.1f%%. Saved %s" % [image.get_width(), image.get_height(), histogram.size(), dominant_ratio * 100.0, output_file])
+    print("HASH RACE SCREENSHOT CAPTURE PASS: full v0.165 gameplay; archive utility props removed; authored live-world walk pose; %dx%d PNG; %d sampled colors; dominant %.1f%%. Saved %s" % [image.get_width(), image.get_height(), histogram.size(), dominant_ratio * 100.0, output_file])
     quit(0)
