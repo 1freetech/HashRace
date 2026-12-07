@@ -27,7 +27,7 @@ const COMPANY_REPS: Array = [
     {"name":"Seraphina Capitalis", "title":"Capital Strategy Lead", "scanner":"left"},
     {"name":"Nero Wattius", "title":"Energy Markets Lead", "scanner":"right"},
     {"name":"Agrippina Fleetwell", "title":"Fleet Operations Lead", "scanner":"left"},
-    {"name":"Cassius Quantificus", "title":"Capacity Planning Lead", "scanner":"right"},
+    {"name":"Cassius Capacitus", "title":"Capacity Planning Lead", "scanner":"right"},
     {"name":"Valeria Efficia", "title":"Efficiency Engineering Lead", "scanner":"left"},
     {"name":"Tiberius Ledgerus", "title":"Land and Treasury Lead", "scanner":"right"}
 ]
@@ -41,7 +41,7 @@ const PARTNER_REPS: Array = [
     {"name":"Gaius Hashimus", "scanner":"left"},
     {"name":"Quintus Routerius", "scanner":"right"},
     {"name":"Claudia Nimbus", "scanner":"left"},
-    {"name":"Decimus Firewallus", "scanner":"right"}
+    {"name":"Decimus Quantificus", "scanner":"right"}
 ]
 
 const COMPANY_ACCENTS: Array = [
