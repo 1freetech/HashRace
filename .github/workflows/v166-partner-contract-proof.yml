@@ -63,6 +63,11 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V194 DEPTH PROOF FAIL" /tmp/v194-depth-proof.log; then exit 1; fi
           grep -q "V194 DEPTH PROOF PASS" /tmp/v194-depth-proof.log
           test -s visual-proof/v194-wardrobe-gear.png
+          timeout 150s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v195_storylines.gd 2>&1 | tee /tmp/v195-storyline-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V195 STORYLINE PROOF FAIL" /tmp/v195-storyline-proof.log; then exit 1; fi
+          grep -q "V195 STORYLINE PROOF PASS" /tmp/v195-storyline-proof.log
+          test -s visual-proof/v195-league-standings.png
+          test -s visual-proof/v195-storylines-journal.png
 
       - uses: actions/upload-artifact@v4
         with:
@@ -72,4 +77,5 @@ jobs:
             visual-proof/v192-*.png
             visual-proof/v193-*.png
             visual-proof/v194-*.png
+            visual-proof/v195-*.png
           if-no-files-found: error

@@ -226,6 +226,21 @@ func build_menu() -> void:
     start.pressed.connect(start_campaign)
     panel.add_child(start)
 
+    # Continue the newest saved campaign, if there is one.
+    var continue_slot := _newest_save_slot()
+    if continue_slot != "":
+        start.position = Vector2(70, 786)
+        var resume := Button.new()
+        resume.name = "ContinueButton"
+        resume.position = Vector2(430, 786)
+        resume.size = Vector2(340, 46)
+        resume.text = "CONTINUE CAMPAIGN"
+        resume.add_theme_font_size_override("font_size", 18)
+        resume.pressed.connect(func() -> void:
+            get_tree().set_meta("hashrace_load_slot", continue_slot)
+            get_tree().change_scene_to_file("res://scenes/world.tscn"))
+        panel.add_child(resume)
+
     _on_company_changed(0)
     _apply_preset(CharacterCustomization.DEFAULT_PRESET)
     _on_clock_changed(years_option.selected)
@@ -330,7 +345,21 @@ func _on_clock_changed(index: int) -> void:
         years, "" if years == 1 else "s", monthly_turns, halving_count
     ]
 
+func _newest_save_slot() -> String:
+    var best := ""
+    var best_time := 0
+    for slot in ["auto", "1", "2", "3"]:
+        var path := "user://saves/%s.save" % slot
+        if FileAccess.file_exists(path):
+            var t := FileAccess.get_modified_time(path)
+            if t > best_time:
+                best_time = t
+                best = slot
+    return best
+
 func start_campaign() -> void:
+    if get_tree().has_meta("hashrace_load_slot"):
+        get_tree().remove_meta("hashrace_load_slot")
     var years := years_option.get_item_id(years_option.selected)
     get_tree().set_meta("hashrace_company_idx", company_option.get_item_id(company_option.selected))
     get_tree().set_meta("hashrace_campaign_years", years)
