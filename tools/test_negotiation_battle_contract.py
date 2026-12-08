@@ -30,6 +30,10 @@ checks = {
     "living market": "func _v193_ai_deal(rival: Dictionary) -> void:" in world and "func _v193_market_month() -> void:" in world,
     "hashwire reel": "func _v193_update_ticker(delta: float) -> void:" in world and "HASHWIRE" in world,
     "roman reps": '"Cornelia Cachius"' in (ROOT / "scripts/world_towns.gd").read_text() and '"Marcella Mainframia"' in (ROOT / "scripts/world_v086.gd").read_text(),
+    "rep memory": "func _v194_memory_context(key: String) -> Dictionary:" in world and "func _v194_note_ignored(key: String) -> void:" in world and "memory_line" in script,
+    "gear upgrades": "func v194_upgrade_gear(slot: String) -> bool:" in world and "gear_leverage" in script,
+    "live news toggle": "bitcoinversus.tech/wp-json/wp/v2/posts" in world and "func v194_toggle_news() -> String:" in world,
+    "custody partner": '"Coldstack Custody"' in (ROOT / "scripts/world_overworld.gd").read_text(),
     "world looks": "func negotiation_character_looks(context: Dictionary) -> Dictionary:" in world,
 }
 failed = [k for k, ok in checks.items() if not ok]

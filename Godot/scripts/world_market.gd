@@ -58,7 +58,7 @@ func enrich_partner_descriptions() -> void:
                 partner["note"] = "Adds larger recurring sponsorship and venue income every quarter."
             "Blue River Energy":
                 partner["note"] = "Unlocks Hydro and improves clean-energy credits for off-grid generation."
-            "Satoshi Vault":
+            "Coldstack Custody":
                 partner["note"] = "Adds a large sats reserve, strengthening treasury value and asset-backed borrowing."
 
 func install_market_controls() -> void:

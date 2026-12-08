@@ -1723,6 +1723,9 @@ func negotiation_character_looks(context: Dictionary) -> Dictionary:
     looks["position_score"] = float(pos_info["score"])
     looks["position_band"] = String(pos_info["band"])
     looks["position_reason"] = String(pos_info["reason"])
+    v194_active_key = _v194_key_for_context(context)
+    looks.merge(_v194_memory_context(v194_active_key), true)
+    looks.merge(_v194_gear_context(), true)
     var rival_for_sale := int(context.get("rival_idx", -1))
     if rival_for_sale >= 0 and rival_for_sale < rivals.size() and not merger_used and String(pos_info["band"]) == "DISTRESSED":
         looks["fire_sale_price"] = _v193_rival_sale_price(rivals[rival_for_sale])
@@ -2526,6 +2529,9 @@ func _open_entity(idx: int) -> void:
     if person >= 0 and is_instance_valid(dialog_text):
         var e2: Dictionary = entities[idx]
         var pitch := _v192_pitch_for(e2)
+        var remembered := String(_v194_memory_context(_v194_key_for_entity(e2)).get("memory_line", ""))
+        if remembered != "":
+            pitch = remembered
         v192_hails.erase(String(e2.get("name", "")))
         dialog_text.text = "\u201c%s\u201d\n\n%s" % [pitch, dialog_text.text]
 
@@ -2679,6 +2685,7 @@ func _v192_update_hails(delta: float) -> void:
         var h: Dictionary = v192_hails[key]
         h["left"] = float(h["left"]) - delta
         if float(h["left"]) <= 0.0:
+            _v194_note_ignored(String(h.get("mkey", "")))
             v192_hails.erase(key)
     v192_hail_cooldown -= delta
     if v192_hail_cooldown > 0.0:
@@ -2700,7 +2707,7 @@ func _v192_update_hails(delta: float) -> void:
     var pick: Dictionary = nearby[v192_rng.randi_range(0, nearby.size() - 1)]
     var bank: Array = _v193_hail_bank(pick)
     var text := _v192_fill(String(bank[v192_rng.randi_range(0, bank.size() - 1)]), pick)
-    v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS}
+    v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS, "mkey": _v194_key_for_entity(pick)}
 
 func _v192_draw_hail(entity: Dictionary, foot: Vector2) -> void:
     var key := String(entity.get("name", ""))
@@ -2876,6 +2883,9 @@ func _merge_rival(rival_idx: int) -> void:
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
         var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
         _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+        for i in range(rivals.size()):
+            if i != rival_idx:
+                _v194_remember("rival:%d" % i, "you_merged", {"target": String(rivals[rival_idx]["name"])})
 
 func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
     var rival: Dictionary = rivals[rival_idx]
@@ -3036,6 +3046,7 @@ func _v193_market_month() -> void:
         entry["band"] = band
 
 func _v193_post_player_deal(result: Dictionary) -> void:
+    _v194_remember_deal(result)
     var you := String(player.get("name", "You"))
     var them := String(result.get("opponent_company", "a counterparty"))
     var outcome := String(result.get("outcome", ""))
@@ -3047,6 +3058,10 @@ func _v193_post_player_deal(result: Dictionary) -> void:
         _v193_post("%s walks away from %s talks" % [you, them])
 
 func _v193_post(text: String) -> void:
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not bool(rival.get("merged", false)) and text.contains(String(rival["name"])) and not text.to_lower().contains(String(player.get("name", "\u0000")).to_lower()):
+            _v194_remember("rival:%d" % i, "news", {"headline": text})
     v193_news.push_front({"text": text, "turn": turn})
     while v193_news.size() > V193_NEWS_LIMIT:
         v193_news.pop_back()
@@ -3083,7 +3098,13 @@ func _v193_build_ticker() -> void:
     tag_style.bg_color = Color("6ff0a8")
     tag_style.set_corner_radius_all(4)
     v193_ticker_tag.add_theme_stylebox_override("normal", tag_style)
+    v193_ticker_tag.mouse_filter = Control.MOUSE_FILTER_STOP
+    v193_ticker_tag.tooltip_text = "Click or press N: in-game HASHWIRE or live news"
+    v193_ticker_tag.gui_input.connect(func(event: InputEvent) -> void:
+        if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+            v194_toggle_news())
     bar.add_child(v193_ticker_tag)
+    _v194_load_news_mode()
     v193_ticker_clip = Control.new()
     v193_ticker_clip.position = Vector2(122.0, 0.0)
     v193_ticker_clip.size = Vector2(1148.0, 32.0)
@@ -3100,6 +3121,14 @@ func _v193_build_ticker() -> void:
         _v193_post("Markets open: every company on the map is now dealing live")
 
 func _v193_ticker_text() -> String:
+    if v194_news_mode == "live":
+        if not v194_live_items.is_empty():
+            return "     \u25c6     ".join(v194_live_items)
+        var note := "LIVE NEWS LOADING FROM BITCOINVERSUS.TECH" if v194_live_status == "loading" else "LIVE NEWS OFFLINE, SHOWING HASHWIRE"
+        return note + "     \u25c6     " + _v194_hashwire_text()
+    return _v194_hashwire_text()
+
+func _v194_hashwire_text() -> String:
     var parts: Array[String] = []
     for i in range(mini(8, v193_news.size())):
         parts.append(String(Dictionary(v193_news[i])["text"]))
@@ -3124,6 +3153,7 @@ func _v193_update_ticker(delta: float) -> void:
         v193_ticker_dirty = false
     v193_ticker_label.position.x = roundf(v193_ticker_x)
     v193_ticker_flash = maxf(0.0, v193_ticker_flash - delta * 1.5)
+    _v194_live_tick(delta)
     v193_ticker_tag.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.6, 1.6, 1.2), v193_ticker_flash)
 
 func debug_v193_news() -> Array:
@@ -3136,3 +3166,423 @@ func debug_v193_run_market_months(months: int) -> void:
             if not bool(rival.get("merged", false)) and rival.has("personality"):
                 _run_rival_month(rival)
         _v193_market_month()
+
+# ---------------------------------------------------------------------------
+# v0.193 reps remember you. Deals (fair or squeezed), lowballs, walkouts on
+# either side, pitches you walked past, headlines about their company and
+# your acquisitions all become memories that change what they say, how
+# patient they are and where they open.
+# ---------------------------------------------------------------------------
+
+const V194_MEMORY_LIMIT := 8
+
+var v194_memory: Dictionary = {}
+var v194_active_key: String = ""
+
+func _v194_key_for_context(context: Dictionary) -> String:
+    var rival_idx := int(context.get("rival_idx", -1))
+    if rival_idx >= 0:
+        return "rival:%d" % rival_idx
+    var supplier := String(context.get("computer_company_id", ""))
+    if supplier != "":
+        return "supplier:" + supplier
+    var partner_idx := int(context.get("partner_idx", -1))
+    if partner_idx >= 0 and partner_idx < PARTNERS.size():
+        return "partner:" + String(PARTNERS[partner_idx]["id"])
+    return ""
+
+func _v194_key_for_entity(entity: Dictionary) -> String:
+    var kind := String(entity.get("kind", ""))
+    if kind == "rival_rep":
+        return "rival:%d" % int(entity.get("rival_idx", -1))
+    if kind == "partner_rep":
+        var idx := int(entity.get("partner_idx", -1))
+        if idx >= 0 and idx < PARTNERS.size():
+            return "partner:" + String(PARTNERS[idx]["id"])
+    return ""
+
+func _v194_remember(key: String, type: String, extra: Dictionary = {}) -> void:
+    if key == "":
+        return
+    var events: Array = v194_memory.get(key, [])
+    var event := extra.duplicate()
+    event["type"] = type
+    event["turn"] = turn
+    events.push_front(event)
+    while events.size() > V194_MEMORY_LIMIT:
+        events.pop_back()
+    v194_memory[key] = events
+
+func _v194_shift_relationship(key: String, delta: int) -> void:
+    if key.begins_with("rival:"):
+        var idx := int(key.get_slice(":", 1))
+        _v165_set_rival_relationship(idx, _v165_rival_relationship(idx) + delta)
+    elif key.begins_with("partner:"):
+        var id := key.get_slice(":", 1)
+        _v165_set_partner_relationship(id, _v165_partner_relationship(id) + delta)
+
+func _v194_relationship(key: String) -> int:
+    if key.begins_with("rival:"):
+        return _v165_rival_relationship(int(key.get_slice(":", 1)))
+    if key.begins_with("partner:"):
+        return _v165_partner_relationship(key.get_slice(":", 1))
+    return 50
+
+func _v194_remember_deal(result: Dictionary) -> void:
+    var key := v194_active_key
+    if key == "":
+        return
+    var outcome := String(result.get("outcome", ""))
+    var price := float(result.get("final_cost_usd", 0.0))
+    var ask := float(result.get("opening_ask", 0.0))
+    if int(result.get("lowballs", 0)) > 0:
+        _v194_remember(key, "lowballed")
+        _v194_shift_relationship(key, -2)
+    if bool(result.get("success", false)):
+        if ask > 0.0 and price < ask * 0.88:
+            # A closed deal still builds the relationship; being squeezed only
+            # makes them warier next time (higher ask, less patience).
+            _v194_remember(key, "squeezed", {"price": price})
+        else:
+            # Deal outcomes already move the relationship; memory only adds
+            # what nothing else tracks (lowballs, pitches you walked past).
+            _v194_remember(key, "fair", {"price": price})
+    elif outcome == "they_walked":
+        _v194_remember(key, "they_walked")
+    elif outcome == "walked_away":
+        _v194_remember(key, "you_walked")
+
+func _v194_note_ignored(key: String) -> void:
+    if key == "":
+        return
+    var events: Array = v194_memory.get(key, [])
+    for raw in events:
+        var e: Dictionary = raw
+        if String(e["type"]) == "ignored" and int(e["turn"]) == turn:
+            return
+    _v194_remember(key, "ignored")
+    _v194_shift_relationship(key, -1)
+
+## The newest memory decides the line; grudges cost patience and push their
+## opening ask up, goodwill does the opposite.
+func _v194_memory_context(key: String) -> Dictionary:
+    var out := {"memory_line": "", "memory_patience": 0, "memory_ask": 0.0}
+    if key == "":
+        return out
+    var events: Array = v194_memory.get(key, [])
+    var rel := _v194_relationship(key)
+    if events.is_empty():
+        if rel >= 75:
+            out["memory_line"] = "Always good to see you. Our team still talks about working with you."
+            out["memory_patience"] = 1
+        elif rel <= 30:
+            out["memory_line"] = "Let's keep this strictly professional."
+            out["memory_patience"] = -1
+        return out
+    var e: Dictionary = events[0]
+    var you := String(player.get("name", "you"))
+    match String(e["type"]):
+        "fair":
+            out["memory_line"] = "Last deal went smooth. Let's keep the streak going."
+            out["memory_patience"] = 1
+            out["memory_ask"] = -0.02
+        "squeezed":
+            out["memory_line"] = "You squeezed us hard on the last deal (%s). I haven't forgotten." % _v191_money(float(e.get("price", 0.0)))
+            out["memory_patience"] = -1
+            out["memory_ask"] = 0.04
+        "lowballed":
+            out["memory_line"] = "No insulting numbers this time, okay? My board still brings it up."
+            out["memory_patience"] = -1
+            out["memory_ask"] = 0.02
+        "they_walked":
+            out["memory_line"] = "Last time I walked out. I hope %s brought a better number." % you
+            out["memory_ask"] = 0.02
+        "you_walked":
+            out["memory_line"] = "You walked away from the table last time. What's changed?"
+        "ignored":
+            out["memory_line"] = "You walked right past me last time. Busy day, or busy ignoring us?"
+            out["memory_patience"] = -1
+        "news":
+            var headline := String(e.get("headline", ""))
+            if headline.contains("cash crunch") or headline.contains("cash-strapped") or headline.contains("misses"):
+                out["memory_line"] = "Yes, I saw HASHWIRE too: \u201c%s.\u201d We could use a win, honestly." % headline
+                out["memory_patience"] = 1
+            else:
+                out["memory_line"] = "You saw the headline: \u201c%s.\u201d It doesn't change our price." % headline
+                out["memory_ask"] = 0.02
+        "you_merged":
+            out["memory_line"] = "Everyone's talking about your %s acquisition. Impressive, and a little scary." % String(e.get("target", "rival"))
+            out["memory_patience"] = 1
+            out["memory_ask"] = -0.02
+    return out
+
+func debug_v194_memory(key: String) -> Array:
+    return Array(v194_memory.get(key, [])).duplicate(true)
+
+# ---------------------------------------------------------------------------
+# v0.193 gear. Buy and upgrade in the wardrobe; it changes how you negotiate.
+# ---------------------------------------------------------------------------
+
+const V194_GEAR := {
+    "scouter": [
+        {"name": "Stock Scouter", "cost": 0.0, "note": "No bonus"},
+        {"name": "Pro Scouter", "cost": 8000.0, "leverage": 5, "note": "+5 leverage in deals"},
+        {"name": "Elite Scouter", "cost": 20000.0, "leverage": 10, "note": "+10 leverage in deals"},
+        {"name": "Quantum Scouter", "cost": 45000.0, "leverage": 15, "reads_floor": true, "note": "+15 leverage, reads their real floor price"},
+    ],
+    "tablet": [
+        {"name": "No Deal Tablet", "cost": 0.0, "note": "No bonus"},
+        {"name": "Ledger Tablet", "cost": 6000.0, "reputation": 5, "note": "+5 reputation in deals"},
+        {"name": "Executive Tablet", "cost": 15000.0, "reputation": 10, "note": "+10 reputation in deals"},
+        {"name": "Oracle Tablet", "cost": 35000.0, "reputation": 15, "patience": 1, "note": "+15 reputation, +1 counterparty patience"},
+    ],
+}
+const V194_GEAR_SLOTS := ["scouter", "tablet"]
+
+var v194_gear_panel: Panel
+var v194_gear_buttons: Dictionary = {}
+var v194_gear_labels: Dictionary = {}
+var v194_gear_feedback: Label
+
+func _v194_gear_tier(slot: String) -> int:
+    var gear: Dictionary = player.get("gear", {})
+    return clampi(int(gear.get(slot, 0)), 0, Array(V194_GEAR[slot]).size() - 1)
+
+func _v194_gear_item(slot: String) -> Dictionary:
+    return Array(V194_GEAR[slot])[_v194_gear_tier(slot)]
+
+func v194_upgrade_gear(slot: String) -> bool:
+    var tier := _v194_gear_tier(slot)
+    var tiers: Array = V194_GEAR[slot]
+    if tier >= tiers.size() - 1:
+        _v194_gear_say("%s is fully upgraded." % String(tiers[tier]["name"]))
+        return false
+    var next: Dictionary = tiers[tier + 1]
+    var cost := float(next["cost"])
+    if float(player.get("cash", 0.0)) < cost:
+        _v194_gear_say("Need %s game cash for the %s." % [_v191_money(cost), String(next["name"])])
+        return false
+    player["cash"] = float(player["cash"]) - cost
+    var gear: Dictionary = player.get("gear", {}).duplicate()
+    gear[slot] = tier + 1
+    player["gear"] = gear
+    _v194_gear_say("Upgraded to the %s for %s. %s." % [String(next["name"]), _v191_money(cost), String(next["note"])])
+    if has_method("_refresh_ui"):
+        call("_refresh_ui")
+    _v194_refresh_gear()
+    return true
+
+func _v194_gear_context() -> Dictionary:
+    var scouter := _v194_gear_item("scouter")
+    var tablet := _v194_gear_item("tablet")
+    var outfit_cost := CharacterCustomization.outfit_cost(int(player.get("outfit_idx", CharacterCustomization.DEFAULT_OUTFIT)))
+    var presence := 1 if outfit_cost >= 35000.0 else 0
+    var parts: Array[String] = []
+    for item in [scouter, tablet]:
+        if float(Dictionary(item)["cost"]) > 0.0:
+            parts.append(String(Dictionary(item)["name"]).to_upper())
+    if presence > 0:
+        parts.append("PRESENCE +1")
+    return {
+        "gear_leverage": int(scouter.get("leverage", 0)),
+        "gear_reputation": int(tablet.get("reputation", 0)),
+        "gear_patience": int(tablet.get("patience", 0)) + presence,
+        "gear_reads_floor": bool(scouter.get("reads_floor", false)),
+        "gear_label": " + ".join(parts),
+    }
+
+func _show_wardrobe() -> void:
+    super._show_wardrobe()
+    _v194_build_gear_panel()
+    _v194_refresh_gear()
+
+func _v194_build_gear_panel() -> void:
+    if v194_gear_panel != null or not is_instance_valid(wardrobe_layer):
+        return
+    v194_gear_panel = Panel.new()
+    v194_gear_panel.name = "GearPanel"
+    v194_gear_panel.position = Vector2(420.0, 110.0)
+    v194_gear_panel.size = Vector2(466.0, 330.0)
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("06141df5")
+    style.border_color = Color("6ff0a8")
+    style.set_border_width_all(3)
+    style.set_corner_radius_all(8)
+    v194_gear_panel.add_theme_stylebox_override("panel", style)
+    wardrobe_layer.add_child(v194_gear_panel)
+    var title := Label.new()
+    title.text = "GEAR // UPGRADES THAT CHANGE DEALS"
+    title.position = Vector2(16.0, 12.0)
+    title.size = Vector2(434.0, 28.0)
+    title.add_theme_font_size_override("font_size", 18)
+    title.add_theme_color_override("font_color", Color("6ff0a8"))
+    v194_gear_panel.add_child(title)
+    var y := 50.0
+    for slot in V194_GEAR_SLOTS:
+        var label := Label.new()
+        label.position = Vector2(16.0, y)
+        label.size = Vector2(434.0, 44.0)
+        label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        label.add_theme_font_size_override("font_size", 13)
+        label.add_theme_color_override("font_color", Color("d8e8e0"))
+        v194_gear_panel.add_child(label)
+        v194_gear_labels[slot] = label
+        var button := Button.new()
+        button.position = Vector2(16.0, y + 48.0)
+        button.size = Vector2(434.0, 40.0)
+        button.add_theme_font_size_override("font_size", 14)
+        button.pressed.connect(func() -> void: v194_upgrade_gear(slot))
+        v194_gear_panel.add_child(button)
+        v194_gear_buttons[slot] = button
+        y += 106.0
+    v194_gear_feedback = Label.new()
+    v194_gear_feedback.position = Vector2(16.0, y + 2.0)
+    v194_gear_feedback.size = Vector2(434.0, 60.0)
+    v194_gear_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    v194_gear_feedback.add_theme_font_size_override("font_size", 13)
+    v194_gear_feedback.add_theme_color_override("font_color", Color("ffd36e"))
+    v194_gear_feedback.text = "Outfits worth $35,000 or more add +1 presence: counterparties start one point more patient."
+    v194_gear_panel.add_child(v194_gear_feedback)
+
+func _v194_refresh_gear() -> void:
+    if v194_gear_panel == null:
+        return
+    for slot in V194_GEAR_SLOTS:
+        var tiers: Array = V194_GEAR[slot]
+        var tier := _v194_gear_tier(slot)
+        var item: Dictionary = tiers[tier]
+        (v194_gear_labels[slot] as Label).text = "%s  (tier %d/%d)\n%s" % [String(item["name"]).to_upper(), tier, tiers.size() - 1, String(item["note"])]
+        var button := v194_gear_buttons[slot] as Button
+        if tier >= tiers.size() - 1:
+            button.text = "FULLY UPGRADED"
+            button.disabled = true
+        else:
+            var next: Dictionary = tiers[tier + 1]
+            button.text = "UPGRADE TO %s  //  %s" % [String(next["name"]).to_upper(), _v191_money(float(next["cost"]))]
+            button.disabled = false
+
+func _v194_gear_say(text: String) -> void:
+    if is_instance_valid(v194_gear_feedback):
+        v194_gear_feedback.text = text
+    _feedback(text)
+
+# ---------------------------------------------------------------------------
+# v0.193 news mode: HASHWIRE (this game's own market) or LIVE (real headlines
+# from bitcoinversus.tech). Click the tag or press N; the choice is saved.
+# ---------------------------------------------------------------------------
+
+const V194_LIVE_URL := "https://bitcoinversus.tech/wp-json/wp/v2/posts?per_page=40&_fields=title,date,link"
+const V194_SETTINGS := "user://hashrace_settings.cfg"
+const V194_LIVE_REFRESH := 300.0
+
+var v194_news_mode: String = "hashwire"
+var v194_live_items: Array[String] = []
+var v194_live_status: String = ""
+var v194_live_timer: float = 0.0
+var v194_http: HTTPRequest
+
+func _v194_load_news_mode() -> void:
+    var cfg := ConfigFile.new()
+    if cfg.load(V194_SETTINGS) == OK:
+        v194_news_mode = String(cfg.get_value("news", "mode", "hashwire"))
+    _v194_apply_news_mode()
+
+func v194_toggle_news() -> String:
+    v194_news_mode = "live" if v194_news_mode == "hashwire" else "hashwire"
+    var cfg := ConfigFile.new()
+    cfg.load(V194_SETTINGS)
+    cfg.set_value("news", "mode", v194_news_mode)
+    cfg.save(V194_SETTINGS)
+    _v194_apply_news_mode()
+    return v194_news_mode
+
+func _v194_apply_news_mode() -> void:
+    if is_instance_valid(v193_ticker_tag):
+        var live := v194_news_mode == "live"
+        v193_ticker_tag.text = " LIVE NEWS " if live else " HASHWIRE "
+        var tag_style := StyleBoxFlat.new()
+        tag_style.bg_color = Color("ff5c68") if live else Color("6ff0a8")
+        tag_style.set_corner_radius_all(4)
+        v193_ticker_tag.add_theme_stylebox_override("normal", tag_style)
+    if v194_news_mode == "live" and v194_live_items.is_empty():
+        v194_live_timer = 0.0
+    if is_instance_valid(v193_ticker_label):
+        v193_ticker_label.text = _v193_ticker_text()
+        v193_ticker_x = v193_ticker_clip.size.x if is_instance_valid(v193_ticker_clip) else 0.0
+        v193_ticker_dirty = false
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_N:
+        if not (is_instance_valid(dialog_panel) and dialog_panel.visible):
+            v194_toggle_news()
+            get_viewport().set_input_as_handled()
+            return
+    super._unhandled_input(event)
+
+func _v194_live_tick(delta: float) -> void:
+    if v194_news_mode != "live":
+        return
+    v194_live_timer -= delta
+    if v194_live_timer > 0.0 or v194_live_status == "loading":
+        return
+    v194_live_timer = V194_LIVE_REFRESH
+    if v194_http == null:
+        v194_http = HTTPRequest.new()
+        v194_http.timeout = 12.0
+        add_child(v194_http)
+        v194_http.request_completed.connect(_v194_live_done)
+    v194_live_status = "loading"
+    if v194_http.request(V194_LIVE_URL, ["Accept: application/json", "User-Agent: HashRace"]) != OK:
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+
+func _v194_live_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+        v193_ticker_dirty = true
+        return
+    var items := v194_parse_live(body.get_string_from_utf8())
+    if items.is_empty():
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+        return
+    v194_live_items = items
+    v194_live_status = "ok"
+    v193_ticker_dirty = true
+    v193_ticker_flash = 1.0
+
+## Keeps news headlines and drops the site's "OS..." coding tutorials.
+func v194_parse_live(json_text: String) -> Array[String]:
+    var out: Array[String] = []
+    var parsed: Variant = JSON.parse_string(json_text)
+    if not parsed is Array:
+        return out
+    var tutorial := RegEx.new()
+    tutorial.compile("^OS[^\\s:]*\\.\\d+")
+    for raw in parsed:
+        if not raw is Dictionary:
+            continue
+        var title_v: Variant = Dictionary(raw).get("title", {})
+        var title := String(Dictionary(title_v).get("rendered", "")) if title_v is Dictionary else String(title_v)
+        title = _v194_decode(title).strip_edges()
+        if title == "" or tutorial.search(title) != null:
+            continue
+        out.append("BITCOIN VERSUS: " + title)
+        if out.size() >= 12:
+            break
+    return out
+
+func _v194_decode(text: String) -> String:
+    var tags := RegEx.new()
+    tags.compile("<[^>]*>")
+    text = tags.sub(text, "", true)
+    for pair in [["&amp;", "&"], ["&quot;", "\""], ["&#039;", "'"], ["&nbsp;", " "], ["&lt;", "<"], ["&gt;", ">"]]:
+        text = text.replace(pair[0], pair[1])
+    var numeric := RegEx.new()
+    numeric.compile("&#(\\d+);")
+    var m := numeric.search(text)
+    while m != null:
+        text = text.substr(0, m.get_start()) + char(int(m.get_string(1))) + text.substr(m.get_end())
+        m = numeric.search(text)
+    return text

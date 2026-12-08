@@ -47,6 +47,14 @@ var position_score: float = 0.0
 var position_band: String = "STABLE"
 var position_reason: String = ""
 var fire_sale_price: float = 0.0
+var memory_line: String = ""
+var memory_patience: int = 0
+var memory_ask: float = 0.0
+var gear_patience: int = 0
+var gear_reads_floor: bool = false
+var gear_label: String = ""
+var opening_ask_value: float = 0.0
+var lowball_count: int = 0
 
 # Lines are game-flavoured corporate speak. {name} {company} {target} {you}
 # {ask} {amount} are filled in when spoken.
@@ -198,6 +206,15 @@ func configure(context_data: Dictionary) -> void:
     position_band = String(context_data.get("position_band", "STABLE"))
     position_reason = String(context_data.get("position_reason", ""))
     fire_sale_price = float(context_data.get("fire_sale_price", 0.0))
+    # What they remember about you, and the gear you walked in wearing.
+    memory_line = String(context_data.get("memory_line", ""))
+    memory_patience = int(context_data.get("memory_patience", 0))
+    memory_ask = float(context_data.get("memory_ask", 0.0))
+    player_leverage = clampi(player_leverage + int(context_data.get("gear_leverage", 0)), 0, 100)
+    player_reputation = clampi(player_reputation + int(context_data.get("gear_reputation", 0)), 0, 100)
+    gear_patience = int(context_data.get("gear_patience", 0))
+    gear_reads_floor = bool(context_data.get("gear_reads_floor", false))
+    gear_label = String(context_data.get("gear_label", ""))
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -329,7 +346,7 @@ func _connect_buttons() -> void:
 func _apply_context_to_ui() -> void:
     player_name_label.text = player_company
     player_stat_label.text = "REP %d  //  LEVERAGE %d" % [player_reputation, player_leverage]
-    player_flavor_label.text = "CASH %s" % _money(player_cash_usd)
+    player_flavor_label.text = "CASH %s%s" % [_money(player_cash_usd), ("  //  " + gear_label) if gear_label != "" else ""]
     player_meter.value = float(player_leverage)
     var default_role := "HARDWARE SUPPLIER" if String(_context.get("source_kind", "")) == "computer_company" else "RIVAL MINER"
     var counterparty_role := String(_context.get("counterparty_role", default_role))
@@ -467,6 +484,7 @@ func _opening_ask() -> float:
     var multiplier := (0.92 + float(opponent_greed) * 0.003) * (1.0 + 0.12 * position_score)
     if _you_need_it_more():
         multiplier += 0.05
+    multiplier += memory_ask
     return _round_money(deal_value_usd * multiplier)
 
 func _floor_price() -> float:
@@ -491,9 +509,12 @@ func _start_talks() -> void:
     # Patience is rated out of 10. Greedy, strong companies start low; those
     # that need the deal (or like you) start high.
     patience_max = 10
-    patience = clampi(4 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0), 2, 10)
+    patience = clampi(4 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0) + memory_patience + gear_patience, 2, 10)
     opponent_offer = _opening_ask()
+    opening_ask_value = opponent_offer
     _log(opponent_name, _line(_opening_lines()))
+    if memory_line != "":
+        _log(opponent_name, memory_line)
     _log(opponent_name, _line(ASK_LINES).format({"ask": _money(opponent_offer)}))
     if fire_sale_price > 0.0:
         _log(opponent_name, "Off the record: our board would sell the whole company, somewhere around %s. Ask me about a merger." % _money(fire_sale_price))
@@ -501,6 +522,8 @@ func _start_talks() -> void:
         _log(opponent_name, "No offense, but with %s in the bank you need this more than we do." % _money(player_cash_usd))
     elif _you_can_rescue_them():
         _log(opponent_name, "A buyer with your balance sheet who can close fast? We'll be flexible.")
+    if gear_reads_floor:
+        _log("YOU", "(Your Quantum Scouter reads their real floor: about %s.)" % _money(_floor_price()))
     _refresh_amount_suggestion()
 
 func _is_unsolicited() -> bool:
@@ -583,6 +606,7 @@ func _submit_offer(amount: float) -> void:
         return
     if amount < opponent_offer * (0.60 + 0.08 * position_score):
         patience -= 2
+        lowball_count += 1
         _opponent_says(_line(LOWBALL_LINES).format({"amount": _money(amount)}), "PATIENCE -2", Color("ff7a6b"))
     else:
         patience -= 1
@@ -663,8 +687,12 @@ func _log(speaker: String, text: String) -> void:
     var tag := "[color=#2f8a52][b]YOU[/b][/color]  " if you else "[color=#b2552c][b]%s[/b][/color]  " % speaker.to_upper()
     var body := text if you or text.begins_with("(") else "\u201c%s\u201d" % text
     _history.append(tag + body)
+    # The NEGOTIATION OPEN header stays pinned; the newest lines scroll under it.
     while _history.size() > 4:
-        _history.pop_front()
+        if _history[0].begins_with("[b]NEGOTIATION OPEN"):
+            _history.remove_at(1)
+        else:
+            _history.pop_front()
     var earlier := "\n".join(_history.slice(0, _history.size() - 1))
     dialogue.text = earlier
     var start := dialogue.get_total_character_count()
@@ -725,7 +753,11 @@ func _resolve(success: bool, outcome: String, final_cost_usd: float, reputation_
         "target_asset_label": target_asset_label,
         "rival_idx": rival_idx,
         "opponent_name": opponent_name,
-        "opponent_company": opponent_company
+        "opponent_company": opponent_company,
+        "opening_ask": opening_ask_value,
+        "lowballs": lowball_count,
+        "talks": talk_count,
+        "position_band": position_band
     }
 
     if success_state:
