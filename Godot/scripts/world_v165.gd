@@ -188,6 +188,7 @@ var v165_legacy_energy_asset_id := ""
 
 func _ready() -> void:
     super._ready()
+    _block_hydro_river()
     call_deferred("_settle_blocked_npcs")
     for role in range(CampusNpcArt.ROLE_COUNT):
         campus_role_motion[role] = CampusNpcMotion.new()
@@ -318,6 +319,7 @@ func _build_campus_scenery() -> void:
                 var small_list: Array = textures[small_kind]
                 campus_ground_scenery.append({"kind": small_kind, "base": base, "texture": small_list[h % small_list.size()]})
     _place_campus_street_lights(avoid)
+    _clear_hydro_scenery()
     campus_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Vector2(a["base"]).y < Vector2(b["base"]).y)
     set_meta("hashrace_campus_scenery_trees", campus_trees.size())
     queue_redraw()
@@ -566,6 +568,134 @@ func _draw_campus_plant(asset_id: String, pos: Vector2, width: float, ground_y: 
     set_meta("hashrace_campus_plant_sprites", drawn)
     return dest
 
+# Hydro River: a two-tile river carved from the north-east lake down to the
+# south lake, crossing the east road under a bridge. The lake's south-west
+# corner is widened into the dam's reservoir, and the Hydro Dam stands where
+# the river leaves the lake, so water runs lake -> dam -> river -> lake.
+const HYDRO_RIVER_FIRST_ROW := 16
+const HYDRO_RIVER_LAST_ROW := 36
+const HYDRO_DAM_WIDTH := 220.0
+var hydro_river_col := -1
+var hydro_river_bridge_rows: Array[int] = []
+
+func _build_art_tilemap() -> void:
+    super._build_art_tilemap()
+    _carve_hydro_river()
+
+func _hydro_dam_rect_for_col(col: int) -> Rect2:
+    var ground := Vector2(float(col + 1) * ART_TILE_SIZE, float(_hydro_river_bridge_row_guess(col)) * ART_TILE_SIZE)
+    return Rect2(ground - Vector2(HYDRO_DAM_WIDTH * 0.5, HYDRO_DAM_WIDTH * 0.8), Vector2(HYDRO_DAM_WIDTH, HYDRO_DAM_WIDTH * 0.8))
+
+# The dam's outflow meets the first road below the lake (it becomes the bridge).
+func _hydro_river_bridge_row_guess(col: int) -> int:
+    for row in range(HYDRO_RIVER_FIRST_ROW, HYDRO_RIVER_LAST_ROW + 1):
+        if int(art_cells.get(Vector2i(col, row), TILE_GRASS)) == TILE_ROAD:
+            return row
+    return HYDRO_RIVER_FIRST_ROW + 3
+
+func _carve_hydro_river() -> void:
+    hydro_river_col = -1
+    hydro_river_bridge_rows.clear()
+    if art_columns <= 0:
+        return
+    var buildings: Array[Rect2] = []
+    for raw in entities:
+        var entity: Dictionary = raw
+        if WorldScale.is_building_kind(String(entity.get("kind", ""))):
+            buildings.append(WorldScale.visual_rect(entity["kind"], entity["pos"]).grow(10.0))
+    for col in [54, 53, 55, 52, 56]:
+        if int(art_cells.get(Vector2i(col, HYDRO_RIVER_FIRST_ROW - 1), TILE_GRASS)) != TILE_WATER \
+            and int(art_cells.get(Vector2i(col + 1, HYDRO_RIVER_FIRST_ROW - 1), TILE_GRASS)) != TILE_WATER:
+            continue
+        if int(art_cells.get(Vector2i(col, HYDRO_RIVER_LAST_ROW + 1), TILE_GRASS)) != TILE_WATER:
+            continue
+        var ok := true
+        var roads: Array[int] = []
+        for row in range(HYDRO_RIVER_FIRST_ROW, HYDRO_RIVER_LAST_ROW + 1):
+            for dx in range(2):
+                var tile := int(art_cells.get(Vector2i(col + dx, row), TILE_WATER))
+                if tile == TILE_ROAD:
+                    if row not in roads:
+                        roads.append(row)
+                elif tile != TILE_GRASS and tile != TILE_GRASS_DARK:
+                    ok = false
+        if not ok or roads.size() > 2:
+            continue
+        var river_rect := Rect2(float(col) * ART_TILE_SIZE, float(HYDRO_RIVER_FIRST_ROW) * ART_TILE_SIZE, ART_TILE_SIZE * 2.0, float(HYDRO_RIVER_LAST_ROW - HYDRO_RIVER_FIRST_ROW + 1) * ART_TILE_SIZE)
+        var dam_rect := _hydro_dam_rect_for_col(col)
+        for b in buildings:
+            if b.intersects(river_rect) or b.intersects(dam_rect):
+                ok = false
+                break
+        if not ok:
+            continue
+        hydro_river_col = col
+        hydro_river_bridge_rows = roads
+        break
+    if hydro_river_col < 0:
+        return
+    for row in range(HYDRO_RIVER_FIRST_ROW, HYDRO_RIVER_LAST_ROW + 1):
+        for dx in range(2):
+            var cell := Vector2i(hydro_river_col + dx, row)
+            if int(art_cells.get(cell, TILE_GRASS)) != TILE_ROAD:
+                art_cells[cell] = TILE_WATER
+    # Reservoir: widen the lake's corner under the whole dam crest.
+    for row in range(HYDRO_RIVER_FIRST_ROW - 2, HYDRO_RIVER_FIRST_ROW):
+        for col in range(hydro_river_col - 2, hydro_river_col + 4):
+            var cell := Vector2i(col, row)
+            if int(art_cells.get(cell, TILE_ROAD)) in [TILE_GRASS, TILE_GRASS_DARK]:
+                art_cells[cell] = TILE_WATER
+    set_meta("hashrace_hydro_river_col", hydro_river_col)
+
+# Lamps, benches and trees never stand in the river, on its bridge, or under the dam.
+func _clear_hydro_scenery() -> void:
+    if not campus_scenery_built:
+        return
+    if hydro_river_col >= 0:
+        var top := float(HYDRO_RIVER_FIRST_ROW - 2) * ART_TILE_SIZE
+        _clear_campus_scenery(Rect2(float(hydro_river_col) * ART_TILE_SIZE, top, ART_TILE_SIZE * 2.0, float(HYDRO_RIVER_LAST_ROW + 1) * ART_TILE_SIZE - top).grow(14.0))
+    if _hydro_dam_ground != Vector2.INF:
+        var w := _hydro_dam_width(_v114_capacity_mw_for_site(_player_hq_center()))
+        _clear_campus_scenery(Rect2(_hydro_dam_ground - Vector2(w * 0.5, w * 0.8), Vector2(w, w * 0.8 + 12.0)).grow(16.0))
+
+func _hydro_river_water_cells() -> Array[Vector2i]:
+    var cells: Array[Vector2i] = []
+    if hydro_river_col < 0:
+        return cells
+    for row in range(HYDRO_RIVER_FIRST_ROW - 2, HYDRO_RIVER_LAST_ROW + 1):
+        for col in range(hydro_river_col - 2, hydro_river_col + 4):
+            var cell := Vector2i(col, row)
+            if int(art_cells.get(cell, TILE_GRASS)) == TILE_WATER:
+                cells.append(cell)
+    return cells
+
+func _rebuild_navigation_grid() -> void:
+    super._rebuild_navigation_grid()
+    _block_hydro_river()
+
+func _block_hydro_river() -> void:
+    if grid_nav == null:
+        return
+    for cell in _hydro_river_water_cells():
+        grid_nav.set_blocked(cell, true)
+
+# Concrete parapets carry the road over the river.
+func _draw_hydro_river_bridges() -> void:
+    if hydro_river_col < 0:
+        return
+    var x0 := float(hydro_river_col) * ART_TILE_SIZE - 6.0
+    var w := ART_TILE_SIZE * 2.0 + 12.0
+    for row in hydro_river_bridge_rows:
+        var top := float(row) * ART_TILE_SIZE
+        for y in [top - 3.0, top + ART_TILE_SIZE - 3.0]:
+            draw_rect(Rect2(x0, y - 1.0, w, 7.0), Color("141a20"), true)
+            draw_rect(Rect2(x0 + 1.0, y, w - 2.0, 5.0), Color("b8bbb2"), true)
+            draw_rect(Rect2(x0 + 1.0, y, w - 2.0, 1.0), Color("dcded6"), true)
+            var post := x0 + 2.0
+            while post < x0 + w - 4.0:
+                draw_rect(Rect2(post, y + 1.0, 2.0, 4.0), Color("8a8d84"), true)
+                post += 12.0
+
 # The Hydro Dam belongs on the water. Find the stretch of shoreline anywhere on
 # the map, nearest the power site, where a five-tile run of lawn meets open water, clear of roads and
 # buildings, and stand the dam there with its outflow channel in the lake.
@@ -655,7 +785,10 @@ func _sync_shore_hydro_dam() -> void:
     var capacity_mw := _v114_capacity_mw_for_site(hq)
     if grid_nav != null and _campus_plant_texture("hydro_turbine") != null \
         and _v114_primary_energy_id(hq) == "hydro_turbine":
-        wanted = _hydro_shore_point(_energy_campus_origin() + Vector2(205.0, -165.0), _hydro_plant_width(capacity_mw))
+        if hydro_river_col >= 0:
+            wanted = _hydro_dam_rect_for_col(hydro_river_col).end - Vector2(HYDRO_DAM_WIDTH * 0.5, 0.0)
+        else:
+            wanted = _hydro_shore_point(_energy_campus_origin() + Vector2(205.0, -165.0), _hydro_plant_width(capacity_mw))
     if wanted == _hydro_dam_ground:
         return
     for cell in hydro_dam_owned_cells:
@@ -665,17 +798,21 @@ func _sync_shore_hydro_dam() -> void:
     v165_hydro_dest = Rect2()
     if wanted == Vector2.INF:
         return
-    var w := _hydro_plant_width(capacity_mw)
+    _clear_hydro_scenery()
+    var w := _hydro_dam_width(capacity_mw)
     # Dam wall and powerhouses are solid; the outflow lies over water anyway.
     for cell in _v165_cells_for_rect(Rect2(wanted + Vector2(-w * 0.46, -w * 0.62), Vector2(w * 0.92, w * 0.46))):
         if grid_nav.is_walkable(cell):
             hydro_dam_owned_cells.append(cell)
             grid_nav.set_blocked(cell, true)
 
+func _hydro_dam_width(capacity_mw: float) -> float:
+    return HYDRO_DAM_WIDTH if hydro_river_col >= 0 else _hydro_plant_width(capacity_mw)
+
 func _draw_shore_hydro_dam() -> void:
     if _hydro_dam_ground == Vector2.INF or rep_pos.distance_to(_hydro_dam_ground) > 700.0:
         return
-    var w := _hydro_plant_width(_v114_capacity_mw_for_site(_player_hq_center()))
+    var w := _hydro_dam_width(_v114_capacity_mw_for_site(_player_hq_center()))
     v165_hydro_dest = _draw_campus_plant("hydro_turbine", _hydro_dam_ground, w, _hydro_dam_ground.y)
 
 func _v117_draw_energy_module(asset_id: String, pos: Vector2, capacity_mw: float, bus_pos: Vector2, compact: bool = false) -> void:
@@ -1276,7 +1413,7 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
     if item_id != GeothermalPlant.ITEM_ID and geothermal_pad != Vector2.ZERO:
         campus_exclusions.append(GeothermalPlant.destination(geothermal_pad).grow(10.0))
     if _hydro_dam_ground != Vector2.INF:
-        var dam_w := _hydro_plant_width(_v114_capacity_mw_for_site(_player_hq_center()))
+        var dam_w := _hydro_dam_width(_v114_capacity_mw_for_site(_player_hq_center()))
         campus_exclusions.append(Rect2(_hydro_dam_ground - Vector2(dam_w * 0.5, dam_w * 0.8), Vector2(dam_w, dam_w * 0.8)).grow(10.0))
     if item_id != LpgGeneratorArt.ITEM_ID and lpg_pad != Vector2.ZERO:
         campus_exclusions.append(LpgGeneratorArt.destination(lpg_pad).grow(10.0))
@@ -1796,6 +1933,7 @@ func _draw_site_container(_center: Vector2, _accent: Color) -> void:
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
     _sync_shore_hydro_dam()
+    _draw_hydro_river_bridges()
     _draw_campus_ground_scenery()
     super._draw_world_props_pixel()
     _draw_geothermal_plant()
