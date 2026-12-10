@@ -79,6 +79,8 @@ def main() -> None:
     for plant in ["gas_turbine", "hydro_turbine", "nuclear_smr"]:
         assert (GODOT / f"art/energy/{plant}.png").exists(), f"missing {plant} sprite"
     assert "CAMPUS_PLANT_SPRITES" in world and "func _v117_draw_energy_module(" in world
+    # The Hydro Dam stands on the lake shore, not on the inland energy site.
+    assert "func _hydro_shore_point(" in world and "_draw_shore_hydro_dam()" in world
 
     v159 = read("scripts/world_v159.gd")
     assert "FacilityBuildingSheet.rival_variant(entity)" in v159

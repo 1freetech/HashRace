@@ -184,26 +184,38 @@ def hydro_turbine() -> Canvas:
         f.glass_band(bx + 3, 59, 30, 5, "#7fb4d0")
         f.rollup(bx + 13, 66, 10, 8, "#9aa4aa")
         f.bolt(bx + 4, 66)
-    # tailrace pool with foam
-    f.rect(40, 60, 40, 16, "#2f7fb3")
-    f.noise(41, 61, 38, 4, "#e9f6ff", 0.45)
-    for y in range(66, 75, 3):
-        for x in range(42 + (y % 5), 78, 8):
+    # Tailrace: the outflow runs off the bottom edge so the dam, placed on
+    # the shoreline, empties straight into the lake.
+    f.rect(36, 60, 48, H - 60, "#2f7fb3")
+    f.noise(37, 61, 46, 5, "#e9f6ff", 0.45)
+    for y in range(68, H, 3):
+        for x in range(38 + (y % 5), 82, 8):
             f.hline(x, y, 4, "#5aa9da")
-    f.hline(40, 60, 40, OUTLINE)
-    # switchyard pad + transmission mast
-    f.pad(2, 74, 116, 20)
-    for tx in (14, 106):
-        for y in range(48, 74):
+    f.hline(36, 60, 48, OUTLINE)
+    # river walls either side of the channel, then shore boulders
+    for side_x, side_w in ((0, 36), (84, 36)):
+        f.box(side_x, 74, side_w, 12, "#a9ab9f")
+        f.hline(side_x + 1, 75, side_w - 2, "#c9cbbf")
+        f.hline(side_x + 1, 84, side_w - 2, "#7b7e74")
+        for bx in range(side_x + 2, side_x + side_w - 4, 7):
+            by = 86 + (bx * 3) % 4
+            f.box(bx, by, 7, H - by, "#8a8d84")
+            f.set(bx + 1, by + 1, "#b4b7ad")
+            f.set(bx + 2, by + 1, "#b4b7ad")
+    f.vline(35, 60, H - 60, OUTLINE)
+    f.vline(84, 60, H - 60, OUTLINE)
+    # transmission masts and the switchgear stand on the river walls
+    for tx in (14, 102):
+        for y in range(48, 76):
             f.set(tx, y, "#5a6269")
             f.set(tx + 3, y, "#5a6269")
             if y % 4 == 0:
                 f.set(tx + 1, y, "#5a6269")
                 f.set(tx + 2, y + 1, "#5a6269")
         f.hline(tx - 3, 48, 10, "#5a6269")
-    f.box(50, 80, 20, 10, "#59646d")
-    f.box(54, 76, 12, 5, "#f2c230")
-    f.bolt(58, 76)
+    f.box(22, 76, 12, 8, "#59646d")
+    f.box(24, 73, 8, 4, "#f2c230")
+    f.bolt(26, 73)
     _outline(f)
     return f
 

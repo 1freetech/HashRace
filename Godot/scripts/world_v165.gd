@@ -566,6 +566,118 @@ func _draw_campus_plant(asset_id: String, pos: Vector2, width: float, ground_y: 
     set_meta("hashrace_campus_plant_sprites", drawn)
     return dest
 
+# The Hydro Dam belongs on the water. Find the stretch of shoreline anywhere on
+# the map, nearest the power site, where a five-tile run of lawn meets open water, clear of roads and
+# buildings, and stand the dam there with its outflow channel in the lake.
+var _hydro_shore_ground := Vector2.INF
+var v165_hydro_dest := Rect2()
+
+var _hydro_shore_key := ""
+
+func _hydro_plant_width(capacity_mw: float) -> float:
+    return clampf(_v114_sprite_size(capacity_mw, 300.0).x * 1.7, 220.0, 280.0)
+
+# Live-site equipment and every dedicated pad the dam must not cover.
+func _hydro_reserved_rects() -> Array[Rect2]:
+    var reserved: Array[Rect2] = []
+    for key in ["hashrace_v157_container_pos", "hashrace_v157_transformer_pos", "hashrace_v157_command_pos"]:
+        if has_meta(key):
+            reserved.append(Rect2(Vector2(get_meta(key)) - Vector2(100, 90), Vector2(200, 150)))
+    var pads := {
+        OilPumpjack: pumpjack_pad, GeothermalPlant: geothermal_pad, LpgGeneratorArt: lpg_pad,
+        MethaneGeneratorArt: methane_pad, CoalPlantArt: coal_pad, DryCoolerArt: cooler_pad,
+        AiRackArt: ai_rack_pad, HydroLoopArt: hydro_loop_pad, SubstationArt: substation_pad,
+        BackupArt: backup_pad, TransformerArt: kva_transformer_pad, FuelTankArt: fuel_tank_pad,
+    }
+    for art in pads:
+        if pads[art] != Vector2.ZERO:
+            reserved.append(art.destination(pads[art]).grow(12.0))
+    return reserved
+
+func _hydro_shore_point(near: Vector2, width: float) -> Vector2:
+    var reserved := _hydro_reserved_rects()
+    var key := "%s|%s|%s" % [near, width, reserved]
+    if _hydro_shore_key == key:
+        return _hydro_shore_ground
+    _hydro_shore_key = key
+    _hydro_shore_ground = Vector2.INF
+    var height := width * 0.8
+    var best := INF
+    var half_cells := int(ceil(width * 0.5 / ART_TILE_SIZE))
+    var rows_above := int(ceil(height / ART_TILE_SIZE)) - 1
+    for cy in range(0, art_rows - 1):
+        for cx in range(half_cells, art_columns - half_cells):
+            var ok := true
+            for dx in range(-half_cells + 1, half_cells):
+                if int(art_cells.get(Vector2i(cx + dx, cy + 1), TILE_GRASS)) != TILE_WATER:
+                    ok = false
+                    break
+                for dy in range(0, rows_above):
+                    var tile := int(art_cells.get(Vector2i(cx + dx, cy - dy), TILE_WATER))
+                    if tile != TILE_GRASS and tile != TILE_GRASS_DARK:
+                        ok = false
+                        break
+                if not ok:
+                    break
+            if not ok:
+                continue
+            # Sink the channel past the rocky bank so it opens onto the lake.
+            var ground := Vector2((float(cx) + 0.5) * ART_TILE_SIZE, float(cy + 1) * ART_TILE_SIZE + 34.0)
+            var dest := Rect2(ground - Vector2(width * 0.5, height), Vector2(width, height))
+            var blocked := false
+            for rect in reserved:
+                if dest.intersects(rect):
+                    blocked = true
+                    break
+            for raw in entities:
+                var entity: Dictionary = raw
+                if WorldScale.is_building_kind(entity["kind"]) and dest.intersects(WorldScale.visual_rect(entity["kind"], entity["pos"])):
+                    blocked = true
+                    break
+            if blocked:
+                continue
+            var score := ground.distance_to(near)
+            if score < best:
+                best = score
+                _hydro_shore_ground = ground
+    if _hydro_shore_ground != Vector2.INF and campus_scenery_built:
+        _clear_campus_scenery(Rect2(_hydro_shore_ground - Vector2(width * 0.5, height), Vector2(width, height)).grow(24.0))
+    return _hydro_shore_ground
+
+var _hydro_dam_ground := Vector2.INF
+var hydro_dam_owned_cells: Array[Vector2i] = []
+
+# Keeps the shore dam in step with the HQ's power source: placed (and solid)
+# while Hydro is the contracted or deployed primary source, gone otherwise.
+func _sync_shore_hydro_dam() -> void:
+    var hq := _player_hq_center()
+    var wanted := Vector2.INF
+    var capacity_mw := _v114_capacity_mw_for_site(hq)
+    if grid_nav != null and _campus_plant_texture("hydro_turbine") != null \
+        and _v114_primary_energy_id(hq) == "hydro_turbine":
+        wanted = _hydro_shore_point(_energy_campus_origin() + Vector2(205.0, -165.0), _hydro_plant_width(capacity_mw))
+    if wanted == _hydro_dam_ground:
+        return
+    for cell in hydro_dam_owned_cells:
+        grid_nav.set_blocked(cell, false)
+    hydro_dam_owned_cells.clear()
+    _hydro_dam_ground = wanted
+    v165_hydro_dest = Rect2()
+    if wanted == Vector2.INF:
+        return
+    var w := _hydro_plant_width(capacity_mw)
+    # Dam wall and powerhouses are solid; the outflow lies over water anyway.
+    for cell in _v165_cells_for_rect(Rect2(wanted + Vector2(-w * 0.46, -w * 0.62), Vector2(w * 0.92, w * 0.46))):
+        if grid_nav.is_walkable(cell):
+            hydro_dam_owned_cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+
+func _draw_shore_hydro_dam() -> void:
+    if _hydro_dam_ground == Vector2.INF or rep_pos.distance_to(_hydro_dam_ground) > 700.0:
+        return
+    var w := _hydro_plant_width(_v114_capacity_mw_for_site(_player_hq_center()))
+    v165_hydro_dest = _draw_campus_plant("hydro_turbine", _hydro_dam_ground, w, _hydro_dam_ground.y)
+
 func _v117_draw_energy_module(asset_id: String, pos: Vector2, capacity_mw: float, bus_pos: Vector2, compact: bool = false) -> void:
     if _campus_plant_texture(asset_id) == null:
         super._v117_draw_energy_module(asset_id, pos, capacity_mw, bus_pos, compact)
@@ -1034,6 +1146,10 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
     if asset_id == OilPumpjack.ITEM_ID and not player.is_empty():
         var contract := String(ENERGIES[int(player.get("energy_idx", 0))]["name"])
         asset_id = {"Natural Gas":"gas_turbine", "Hydro":"hydro_turbine", "Solar + Storage":"solar_array", "Nuclear PPA":"nuclear_smr"}.get(contract, "battery")
+    if asset_id == "hydro_turbine" and _hydro_dam_ground != Vector2.INF:
+        # The dam stands on the lake shore; _draw_shore_hydro_dam() draws it.
+        _v165_clear_legacy_energy_collision()
+        return
     if asset_id == V165_DIESEL_ASSET_ID:
         _v165_clear_legacy_energy_collision()
         _v165_draw_diesel(pos + APPROVED_POWER_CLEARANCE, capacity_mw, orientation)
@@ -1067,7 +1183,7 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
         _draw_campus_battery_storage(pos, capacity_mw)
     elif _campus_plant_texture(asset_id) != null:
         var base := _v114_sprite_size(capacity_mw, 300.0)
-        _draw_campus_plant(asset_id, pos, clampf(base.x * 1.7, 168.0, 260.0), pos.y + base.y * 0.38)
+        _draw_campus_plant(asset_id, pos, _hydro_plant_width(capacity_mw), pos.y + base.y * 0.38)
     else:
         super._v114_draw_energy_source(asset_id, pos, capacity_mw, orientation)
 
@@ -1159,6 +1275,9 @@ func _find_dedicated_power_pad(item_id: String) -> Vector2:
         campus_exclusions.append(OilPumpjack.destination(pumpjack_pad).grow(10.0))
     if item_id != GeothermalPlant.ITEM_ID and geothermal_pad != Vector2.ZERO:
         campus_exclusions.append(GeothermalPlant.destination(geothermal_pad).grow(10.0))
+    if _hydro_dam_ground != Vector2.INF:
+        var dam_w := _hydro_plant_width(_v114_capacity_mw_for_site(_player_hq_center()))
+        campus_exclusions.append(Rect2(_hydro_dam_ground - Vector2(dam_w * 0.5, dam_w * 0.8), Vector2(dam_w, dam_w * 0.8)).grow(10.0))
     if item_id != LpgGeneratorArt.ITEM_ID and lpg_pad != Vector2.ZERO:
         campus_exclusions.append(LpgGeneratorArt.destination(lpg_pad).grow(10.0))
     if item_id != MethaneGeneratorArt.ITEM_ID and methane_pad != Vector2.ZERO:
@@ -1676,6 +1795,7 @@ func _draw_site_container(_center: Vector2, _accent: Color) -> void:
 
 func _draw_world_props_pixel() -> void:
     approved_energy_late.clear()
+    _sync_shore_hydro_dam()
     _draw_campus_ground_scenery()
     super._draw_world_props_pixel()
     _draw_geothermal_plant()
@@ -1689,6 +1809,7 @@ func _draw_world_props_pixel() -> void:
     _draw_backup_equipment()
     _draw_fuel_tank_equipment()
     _draw_kva_transformer_equipment()
+    _draw_shore_hydro_dam()
     pumpjack_rect = Rect2()
     if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
         return
