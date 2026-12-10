@@ -31,7 +31,7 @@ def main():
     assert len(zlib.decompress(bytes(idat))) > 1024
     code = (ROOT / "Godot/scripts/default_player_sprite_sheet.gd").read_text()
     assert 'EFFECTIVE_FRAME_COUNT := 20' in code
-    assert 'EFFECTIVE_SOURCE_INDICES := [0, 1, 3, 5, 7]' in code
+    assert 'const WALK_SOURCE_ORDER := {' in code and 'static func source_index(' in code
     assert 'WALK_FRAME_COUNT := 4' in code
     assert 'WALK_FPS := 8.0' in code
     print("Hash Race exact player PNG + effective 20-frame runtime contract: PASS")

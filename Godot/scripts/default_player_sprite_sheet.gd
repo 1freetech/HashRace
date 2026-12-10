@@ -18,16 +18,26 @@ const FRAME_REGIONS := {
     "right": [Rect2i(54,511,132,225), Rect2i(246,511,133,225), Rect2i(432,511,133,225), Rect2i(614,511,133,225), Rect2i(802,511,134,225), Rect2i(985,511,137,225), Rect2i(1161,511,142,225), Rect2i(1355,511,133,225)],
     "up": [Rect2i(56,745,131,222), Rect2i(245,745,130,225), Rect2i(431,745,128,225), Rect2i(614,745,130,225), Rect2i(798,745,129,225), Rect2i(979,745,131,225), Rect2i(1163,745,133,225), Rect2i(1354,745,130,222)],
 }
-const EFFECTIVE_SOURCE_INDICES := [0, 1, 3, 5, 7]
-# Proven by the successful walking implementation commit 9f3e8c2: source poses
-# 1, 3, 5, 7 were the visually inspected alternating-leg sequence. Do not
-# replace this with consecutive numeric frames unless a new render proves them.
+# v0.193 walk cycle: stride, pass, stride, pass, chosen per facing from the
+# seven authored walking poses (the sheet is not a clean numeric cycle).
+# Facing down/up the two strides lift opposite feet (down: 1 left, 2 right;
+# up: 1 right, 3 left). The side rows always lead with the same leg, so the
+# two widest strides alternate with the two passing poses, giving two steps
+# per 72 px cycle instead of the old 1-3-5-7 order (one stride, then the
+# passing pose twice in a row). tools/generate_character_variants.py bakes
+# the same order, with the idle head on every walk pose, into the runtime art.
 const WALK_SOURCE_ORDER := {
-    "down": [1, 3, 5, 7],
-    "left": [1, 3, 5, 7],
-    "right": [1, 3, 5, 7],
-    "up": [1, 3, 5, 7],
+    "down": [1, 3, 2, 4],
+    "left": [2, 3, 5, 4],
+    "right": [5, 2, 6, 4],
+    "up": [1, 4, 3, 5],
 }
+
+## Source pose (0 = idle) of runtime frame 0..4 for a facing.
+static func source_index(facing: String, frame: int) -> int:
+    var safe_facing := facing if WALK_SOURCE_ORDER.has(facing) else "down"
+    var f := clampi(frame, 0, WALK_FRAME_COUNT)
+    return 0 if f == 0 else int(WALK_SOURCE_ORDER[safe_facing][f - 1])
 
 static func load_texture() -> Texture2D:
     # Runtime only accepts Godot's imported project resource. Do not fall back
@@ -53,8 +63,8 @@ static func build_customized_texture(skin: Color, suit: Color, scouter: Color) -
     # a derived palette texture.
     for facing in ["down", "left", "right", "up"]:
         var regions: Array = FRAME_REGIONS[facing]
-        for source_index in EFFECTIVE_SOURCE_INDICES:
-            var region: Rect2i = regions[int(source_index)]
+        for frame in range(WALK_FRAME_COUNT + 1):
+            var region: Rect2i = regions[source_index(facing, frame)]
             for y in range(region.position.y, region.end.y):
                 for x in range(region.position.x, region.end.x):
                     var pixel := image.get_pixel(x, y)
@@ -112,8 +122,7 @@ static func build_frames_from_texture(texture: Texture2D) -> SpriteFrames:
 static func frame_region(facing: String, frame: int) -> Rect2i:
     var safe_facing := facing if FRAME_REGIONS.has(facing) else "down"
     var regions: Array = FRAME_REGIONS[safe_facing]
-    var effective_index := clampi(frame, 0, EFFECTIVE_SOURCE_INDICES.size() - 1)
-    return regions[int(EFFECTIVE_SOURCE_INDICES[effective_index])]
+    return regions[source_index(safe_facing, frame)]
 
 static func walk_frame(moving: bool, step_phase: float) -> int:
     if not moving:
@@ -161,7 +170,7 @@ static func debug_ready() -> bool:
     var texture := load_texture()
     return texture != null and Vector2i(texture.get_size()) == SHEET_SIZE \
         and FRAME_REGIONS.size() == 4 and FRAME_REGIONS["down"].size() == 8 \
-        and EFFECTIVE_SOURCE_INDICES.size() * FRAME_REGIONS.size() == EFFECTIVE_FRAME_COUNT \
+        and (WALK_FRAME_COUNT + 1) * FRAME_REGIONS.size() == EFFECTIVE_FRAME_COUNT \
         and WALK_SOURCE_ORDER.size() == 4 \
         and WALK_SOURCE_ORDER["left"].size() == WALK_FRAME_COUNT \
         and WALK_SOURCE_ORDER["right"].size() == WALK_FRAME_COUNT

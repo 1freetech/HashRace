@@ -52,8 +52,16 @@ LEGACY = [GODOT / "art/characters/player_style_masks.png"]
 FRAME_W, FRAME_H = 160, 240
 FOOT = (80, 232)
 FACINGS = ["down", "left", "right", "up"]
-EFFECTIVE = [0, 1, 3, 5, 7]
-POSES = len(EFFECTIVE)
+# Same per-facing walk cycle as DefaultPlayerSheet.WALK_SOURCE_ORDER: idle,
+# then stride, pass, stride, pass picked from the seven authored walk poses.
+WALK_ORDER = {
+    "down": [1, 3, 2, 4],
+    "left": [2, 3, 5, 4],
+    "right": [5, 2, 6, 4],
+    "up": [1, 4, 3, 5],
+}
+POSES = 1 + len(WALK_ORDER["down"])
+HEAD_FRACTION = 0.40  # top of the figure taken from the idle pose
 COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
 FRAME_REGIONS = {
     "down": [(58, 41, 125, 216), (250, 40, 125, 219), (434, 41, 125, 217), (618, 40, 124, 218), (803, 41, 124, 217), (983, 40, 125, 218), (1167, 40, 124, 219), (1354, 40, 124, 218)],
@@ -218,17 +226,49 @@ def torso_anchor_x(crop: np.ndarray) -> float:
     return float(np.round(xs.mean())) if len(xs) else crop.shape[1] * 0.5
 
 
+def place_crop(crop: np.ndarray) -> np.ndarray:
+    """One source crop in a FRAME_W x FRAME_H cell, feet on FOOT, neck centred."""
+    h, w = crop.shape[:2]
+    cell = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
+    ox, oy = int(round(FOOT[0] - torso_anchor_x(crop))), FOOT[1] - h
+    ox = max(0, min(FRAME_W - w, ox))
+    cell[oy:oy + h, ox:ox + w] = crop
+    return cell
+
+
+def steady_head(walk: np.ndarray, idle: np.ndarray) -> np.ndarray:
+    """Give a walk pose the idle pose's head.
+
+    Each authored pose redraws hair, face and headphones slightly differently,
+    so the head shimmered from frame to frame. The idle head is laid over the
+    walk pose at the offset (within 5 px) where it best matches the pose's own
+    head, which keeps the pose's natural bob but makes the head identical."""
+    rows = np.nonzero((idle[:, :, 3] > 140).any(1))[0]
+    top, bottom = int(rows[0]), int(rows[-1])
+    cut = top + int((bottom - top) * HEAD_FRACTION)
+    best = None
+    for dy in range(-5, 6):
+        for dx in range(-5, 6):
+            moved = np.roll(np.roll(idle, dy, 0), dx, 1)
+            diff = np.abs(moved[top + 5:cut - 2].astype(np.int32) - walk[top + 5:cut - 2].astype(np.int32)).sum()
+            if best is None or diff < best[0]:
+                best = (diff, dx, dy)
+    _, dx, dy = best
+    out = walk.copy()
+    out[:cut + dy] = np.roll(np.roll(idle, dy, 0), dx, 1)[:cut + dy]
+    return out
+
+
 def compact_frames(sheet: np.ndarray):
     """Yield (facing, pose, cell RGBA 240x160) with feet at FOOT."""
     for facing in FACINGS:
-        for pose, idx in enumerate(EFFECTIVE):
+        def crop(idx: int) -> np.ndarray:
             x, y, w, h = FRAME_REGIONS[facing][idx]
-            cell = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
-            crop = sheet[y:y + h, x:x + w]
-            ox, oy = int(round(FOOT[0] - torso_anchor_x(crop))), FOOT[1] - h
-            ox = max(0, min(FRAME_W - w, ox))
-            cell[oy:oy + h, ox:ox + w] = crop
-            yield facing, pose, cell
+            return sheet[y:y + h, x:x + w]
+        idle = place_crop(crop(0))
+        yield facing, 0, idle
+        for pose, idx in enumerate(WALK_ORDER[facing], start=1):
+            yield facing, pose, steady_head(place_crop(crop(idx)), idle)
 
 
 def crisp_fringe(cell: np.ndarray) -> np.ndarray:

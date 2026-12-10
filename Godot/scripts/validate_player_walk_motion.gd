@@ -20,7 +20,7 @@ func _initialize() -> void:
 func _validate() -> void:
     _require(is_equal_approx(World.WALK_SPEED, 144.0), "live overworld must walk at 144 px/s")
     _require(Sheet.WALK_FRAME_COUNT == 4 and is_equal_approx(Sheet.WALK_FPS, 8.0), "four walk frames at 8 FPS")
-    _require(Sheet.EFFECTIVE_FRAME_COUNT == 20 and Sheet.EFFECTIVE_SOURCE_INDICES == [0, 1, 3, 5, 7], "approved source must supply four authored walk poses plus idle")
+    _require(Sheet.EFFECTIVE_FRAME_COUNT == 20 and Sheet.WALK_SOURCE_ORDER == {"down": [1, 3, 2, 4], "left": [2, 3, 5, 4], "right": [5, 2, 6, 4], "up": [1, 4, 3, 5]}, "approved source must supply a stride-pass-stride-pass cycle plus idle per facing")
     _require(is_equal_approx(Movement.WALK_CYCLE_DISTANCE, 72.0), "walking cycle must span 72 traveled pixels")
 
     var frames: SpriteFrames = Sheet.build_frames()
@@ -45,7 +45,7 @@ func _validate() -> void:
             phase = Movement.advance_step_phase(phase, Vector2(distance, 0.0))
             var selected: int = Sheet.walk_frame(true, phase)
             _require(selected == step + 1, facing + ": walk image must follow actual displacement")
-            _require(Sheet.frame_region(facing, selected) == Sheet.FRAME_REGIONS[facing][int(Sheet.EFFECTIVE_SOURCE_INDICES[step + 1])], facing + ": wrong approved source crop")
+            _require(Sheet.frame_region(facing, selected) == Sheet.FRAME_REGIONS[facing][int(Sheet.WALK_SOURCE_ORDER[facing][step])], facing + ": wrong approved source crop")
             visited[selected] = true
         _require(visited.size() == 4, facing + ": every walk pose must be reached")
         phase = Movement.settled_step_phase(Vector2.ZERO, phase)

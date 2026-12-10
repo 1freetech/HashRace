@@ -61,7 +61,7 @@ func _validate() -> void:
             _require(Rect2i(Vector2i.ZERO, image.get_size()).encloses(region), "frame outside PNG")
             var crop := image.get_region(region)
             _require(crop.get_used_rect().has_area(), "blank effective frame")
-            var source_index: int = int(Sheet.EFFECTIVE_SOURCE_INDICES[effective_index])
+            var source_index: int = 0 if effective_index == 0 else int(Sheet.WALK_SOURCE_ORDER[direction][effective_index - 1])
             _require(region == Sheet.FRAME_REGIONS[direction][source_index], "effective frame mapping drift")
     var walked: Dictionary = {}
     for index in range(30):
