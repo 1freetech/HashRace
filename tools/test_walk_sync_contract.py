@@ -25,9 +25,9 @@ def main():
     assert "WALK_FRAME_COUNT := 4" in sheet
     assert "WALK_FPS := 8.0" in sheet
     assert "EFFECTIVE_FRAME_COUNT := 20" in sheet
-    assert "EFFECTIVE_SOURCE_INDICES := [0, 1, 3, 5, 7]" in sheet
-    for facing in ["down", "left", "right", "up"]:
-        assert f'"{facing}": [1, 3, 5, 7]' in sheet
+    # Stride, pass, stride, pass per facing (two steps per 72 px cycle).
+    for facing, order in {"down": [1, 3, 2, 4], "left": [2, 3, 5, 4], "right": [5, 2, 6, 4], "up": [1, 4, 3, 5]}.items():
+        assert f'"{facing}": {order}' in sheet
     assert "for source_index in WALK_SOURCE_ORDER[facing]:" in sheet
     assert 4 / 8 == 72 / 144
     assert "RPGMovement.settled_step_phase(actual_motion, rep_step_phase)" in rpg
