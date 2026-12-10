@@ -210,9 +210,10 @@ def neighbours_all(mask: np.ndarray) -> np.ndarray:
 
 def torso_anchor_x(crop: np.ndarray) -> float:
     """Same rule as DefaultPlayerSheet.body_anchor_x(): mean x of solid pixels
-    in the 45%-80% height band, so poses do not jitter or jump when turning."""
+    in the 38%-46% neck band, which no swinging arm or leg crosses, so walk
+    poses do not wobble sideways or jump when turning."""
     h = crop.shape[0]
-    band = crop[int(h * 0.45):int(h * 0.80), :, 3] > 140
+    band = crop[int(h * 0.38):int(h * 0.46), :, 3] > 140
     xs = np.nonzero(band)[1]
     return float(np.round(xs.mean())) if len(xs) else crop.shape[1] * 0.5
 

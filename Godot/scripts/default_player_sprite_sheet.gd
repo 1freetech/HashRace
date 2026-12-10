@@ -122,9 +122,11 @@ static func walk_frame(moving: bool, step_phase: float) -> int:
 
 # Horizontal body anchor of one source crop, in crop pixels. Crops are sized to
 # their silhouette, so a bounding-box centre drifts with the hair and the
-# swinging limbs: side-view walk poses jumped several pixels between frames and
-# the figure shifted when turning. The torso band is the stable part of the
-# body, so the live world centres each pose on it instead.
+# swinging limbs. The neck band (38%-46% of the crop height, between the head
+# and the shoulders) is the one part no arm or leg swings through, so the live
+# world centres each pose on it: head and neck stay within half a screen pixel
+# across every walk frame in all four directions. (v0.189 used a 45%-80% torso
+# band, which the swinging arms pulled sideways, so the head wobbled ~4 px.)
 static var _body_anchor_cache: Dictionary = {}
 
 static func body_anchor_x(region: Rect2i) -> float:
@@ -141,8 +143,8 @@ static func body_anchor_x(region: Rect2i) -> float:
         image.decompress()
     var total := 0.0
     var count := 0
-    var y0 := region.position.y + int(float(region.size.y) * 0.45)
-    var y1 := region.position.y + int(float(region.size.y) * 0.80)
+    var y0 := region.position.y + int(float(region.size.y) * 0.38)
+    var y1 := region.position.y + int(float(region.size.y) * 0.46)
     for y in range(y0, y1):
         for x in range(region.position.x, region.end.x):
             if image.get_pixel(x, y).a > 0.55:
