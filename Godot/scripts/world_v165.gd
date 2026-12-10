@@ -575,6 +575,9 @@ func _draw_campus_plant(asset_id: String, pos: Vector2, width: float, ground_y: 
 const HYDRO_RIVER_FIRST_ROW := 16
 const HYDRO_RIVER_LAST_ROW := 36
 const HYDRO_DAM_WIDTH := 220.0
+# A plank footbridge continues the dead-end east road over the river, so the
+# lawn east of it (cut off by the bank building) stays reachable on foot.
+const HYDRO_FOOTBRIDGE_ROW := 29
 var hydro_river_col := -1
 var hydro_river_bridge_rows: Array[int] = []
 
@@ -677,12 +680,28 @@ func _block_hydro_river() -> void:
     if grid_nav == null:
         return
     for cell in _hydro_river_water_cells():
-        grid_nav.set_blocked(cell, true)
+        grid_nav.set_blocked(cell, cell.y != HYDRO_FOOTBRIDGE_ROW or cell.x < hydro_river_col or cell.x > hydro_river_col + 1)
 
 # Concrete parapets carry the road over the river.
 func _draw_hydro_river_bridges() -> void:
     if hydro_river_col < 0:
         return
+    var fx := float(hydro_river_col) * ART_TILE_SIZE - 10.0
+    var fy := float(HYDRO_FOOTBRIDGE_ROW) * ART_TILE_SIZE + 6.0
+    var fw := ART_TILE_SIZE * 2.0 + 20.0
+    draw_rect(Rect2(fx + 4.0, fy + 34.0, fw - 8.0, 6.0), Color(0.0, 0.0, 0.0, 0.25), true)
+    draw_rect(Rect2(fx - 1.0, fy - 1.0, fw + 2.0, 38.0), Color("141a20"), true)
+    var plank := fx
+    var i := 0
+    while plank < fx + fw:
+        draw_rect(Rect2(plank, fy, minf(6.0, fx + fw - plank), 36.0), Color("9a6b3f") if i % 2 == 0 else Color("8a5d35"), true)
+        draw_rect(Rect2(plank, fy, 1.0, 36.0), Color("6e4728"), true)
+        plank += 6.0
+        i += 1
+    for rail_y in [fy - 4.0, fy + 32.0]:
+        draw_rect(Rect2(fx - 1.0, rail_y - 1.0, fw + 2.0, 6.0), Color("141a20"), true)
+        draw_rect(Rect2(fx, rail_y, fw, 4.0), Color("b07d4a"), true)
+        draw_rect(Rect2(fx, rail_y, fw, 1.0), Color("d4a46c"), true)
     var x0 := float(hydro_river_col) * ART_TILE_SIZE - 6.0
     var w := ART_TILE_SIZE * 2.0 + 12.0
     for row in hydro_river_bridge_rows:
