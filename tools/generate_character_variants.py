@@ -62,6 +62,12 @@ WALK_ORDER = {
 }
 POSES = 1 + len(WALK_ORDER["down"])
 HEAD_FRACTION = 0.40  # top of the figure taken from the idle pose
+# The side rows of the source art always lead with the same (near) leg and
+# shade both legs alike, so the legs never visibly swap. Each side cycle is
+# near leg forward, pass, far leg forward, pass: the far leg is shaded down
+# by this factor, alternating which leg it is.
+FAR_LEG_SHADE = 0.70
+SIDE_FACINGS = ("left", "right")
 COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
 FRAME_REGIONS = {
     "down": [(58, 41, 125, 216), (250, 40, 125, 219), (434, 41, 125, 217), (618, 40, 124, 218), (803, 41, 124, 217), (983, 40, 125, 218), (1167, 40, 124, 219), (1354, 40, 124, 218)],
@@ -259,6 +265,76 @@ def steady_head(walk: np.ndarray, idle: np.ndarray) -> np.ndarray:
     return out
 
 
+def _runs(row: np.ndarray, min_width: int = 2):
+    xs = np.nonzero(row)[0]
+    if len(xs) == 0:
+        return []
+    out, start, prev = [], xs[0], xs[0]
+    for x in xs[1:]:
+        if x - prev > 1:
+            out.append((start, prev))
+            start = x
+        prev = x
+    out.append((start, prev))
+    return [r for r in out if r[1] - r[0] >= min_width]
+
+
+def leg_masks(cell: np.ndarray, thighs: bool):
+    """(smaller-x leg, larger-x leg) pixel masks of a side-view cell, or None.
+
+    Below the crotch the legs are separate runs on each row. With thighs, the
+    merged hip region is split along a line from the crotch up to the neck
+    column (stride poses only; on passing poses the legs overlap there)."""
+    solid = cell[:, :, 3] > 100
+    rows = np.nonzero(solid.any(1))[0]
+    top, bottom = int(rows[0]), int(rows[-1])
+    height = bottom - top
+    first = np.zeros(solid.shape, bool)
+    second = first.copy()
+    y, split_top, top_runs = bottom, None, None
+    while y > top + height * 0.5:
+        runs = _runs(solid[y])
+        if len(runs) >= 2:
+            first[y, runs[0][0]:runs[0][1] + 1] = True
+            second[y, runs[-1][0]:runs[-1][1] + 1] = True
+            split_top, top_runs = y, (runs[0], runs[-1])
+        elif split_top is not None:
+            break
+        y -= 1
+    if split_top is None or split_top > bottom - height * 0.06:
+        return None
+    if thighs:
+        crotch_x = (top_runs[0][1] + top_runs[1][0]) / 2.0
+        neck_x = np.nonzero(solid[int(top + height * 0.38):int(top + height * 0.46)])[1].mean()
+        hip = int(split_top - height * 0.13)
+        lo, hi = top_runs[0][0], top_runs[1][1]
+        for yy in range(hip, split_top):
+            t = (split_top - yy) / max(1, split_top - hip)
+            x_split = crotch_x + (neck_x - crotch_x) * t
+            xs = np.nonzero(solid[yy, lo:hi + 1])[0] + lo
+            first[yy, xs[xs < x_split]] = True
+            second[yy, xs[xs >= x_split]] = True
+    return first, second
+
+
+def swap_legs(cell: np.ndarray, facing: str, pose: int) -> np.ndarray:
+    """Shade the far leg of side-view walk pose 1..4 so the legs alternate.
+
+    Pose 1 near leg forward, 2 far leg swinging through, 3 far leg forward,
+    4 near leg swinging through."""
+    if facing not in SIDE_FACINGS or pose == 0:
+        return cell
+    masks = leg_masks(cell, thighs=pose in (1, 3))
+    if masks is None:
+        return cell
+    front, back = (masks[0], masks[1]) if facing == "left" else (masks[1], masks[0])
+    far = back if pose in (1, 4) else front
+    far = far & (cell[:, :, 3] > 0) & (cell[:, :, :3].max(2) > 45)  # keep outlines black
+    out = cell.copy()
+    out[:, :, :3][far] = (out[:, :, :3][far].astype(np.float32) * FAR_LEG_SHADE).astype(np.uint8)
+    return out
+
+
 def compact_frames(sheet: np.ndarray):
     """Yield (facing, pose, cell RGBA 240x160) with feet at FOOT."""
     for facing in FACINGS:
@@ -268,7 +344,7 @@ def compact_frames(sheet: np.ndarray):
         idle = place_crop(crop(0))
         yield facing, 0, idle
         for pose, idx in enumerate(WALK_ORDER[facing], start=1):
-            yield facing, pose, steady_head(place_crop(crop(idx)), idle)
+            yield facing, pose, swap_legs(steady_head(place_crop(crop(idx)), idle), facing, pose)
 
 
 def crisp_fringe(cell: np.ndarray) -> np.ndarray:
