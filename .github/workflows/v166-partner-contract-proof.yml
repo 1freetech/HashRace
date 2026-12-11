@@ -68,6 +68,11 @@ jobs:
           grep -q "V195 STORYLINE PROOF PASS" /tmp/v195-storyline-proof.log
           test -s visual-proof/v195-league-standings.png
           test -s visual-proof/v195-storylines-journal.png
+          timeout 150s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v197_deal_sheet.gd 2>&1 | tee /tmp/v197-deal-sheet-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V197 DEAL SHEET PROOF FAIL" /tmp/v197-deal-sheet-proof.log; then exit 1; fi
+          grep -q "V197 DEAL SHEET PROOF PASS" /tmp/v197-deal-sheet-proof.log
+          test -s visual-proof/v197-deal-sheet-buying.png
+          test -s visual-proof/v197-deal-sheet-selling.png
 
       - uses: actions/upload-artifact@v4
         with:
@@ -78,4 +83,5 @@ jobs:
             visual-proof/v193-*.png
             visual-proof/v194-*.png
             visual-proof/v195-*.png
+            visual-proof/v197-*.png
           if-no-files-found: error

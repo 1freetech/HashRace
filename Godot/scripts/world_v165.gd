@@ -1725,6 +1725,7 @@ func negotiation_character_looks(context: Dictionary) -> Dictionary:
     looks["position_score"] = float(pos_info["score"])
     looks["position_band"] = String(pos_info["band"])
     looks["position_reason"] = String(pos_info["reason"])
+    looks.merge(_v197_terms(context), true)
     v194_active_key = _v194_key_for_context(context)
     var remembered := _v194_memory_context(v194_active_key)
     var bloc := _v195_bloc_context(context)
@@ -2031,10 +2032,8 @@ func _open_rival_rep(entity: Dictionary) -> void:
     var contract_count := _v165_rival_contract_count(rival_idx)
     dialog_text.text += "\n\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d\nBetter history improves deal leverage and merger positioning. Choose the resource you actually need." % [relationship, contract_count]
     var actions: Array = [
-        {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
-        {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
-        {"label":"BUY ASIC LOT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
-        {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        {"label":"BUY FROM THEM", "call":Callable(self, "_v197_trade_menu").bind(rival_idx, entity, "buy")},
+        {"label":"SELL TO THEM", "call":Callable(self, "_v197_trade_menu").bind(rival_idx, entity, "sell")},
         {"label":"VIEW COMPANY", "call":Callable(self, "_open_rival").bind(entity)}
     ]
     if not merger_used:
@@ -2115,6 +2114,26 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
             context["reward_machines"] = machines
             context["deal_label"] = "ASIC LOT PURCHASE"
             context["target_asset_label"] = "%d RIVAL ASICs" % machines
+        "sell_asics":
+            var lot := clampi(int(int(player.get("machines", 0)) * 0.2), 2, 40)
+            if int(player.get("machines", 0)) < 2:
+                _feedback("You need at least 2 miners to sell.")
+                return null
+            context["direction"] = "sell"
+            context["deal_value_usd"] = float(lot) * 820.0
+            context["sell_qty"] = float(lot)
+            context["deal_label"] = "SELL MINERS"
+            context["target_asset_label"] = "%d OF YOUR MINERS" % lot
+        "sell_power":
+            var spare := snappedf(minf(0.10, float(player.get("mw", 0.0)) * 0.2), 0.01)
+            if spare < 0.02:
+                _feedback("You need more than 0.10 MW to sell power.")
+                return null
+            context["direction"] = "sell"
+            context["deal_value_usd"] = spare * 130000.0
+            context["sell_qty"] = spare
+            context["deal_label"] = "SELL POWER"
+            context["target_asset_label"] = "%.2f MW OF YOUR POWER" % spare
         _:
             var mw := clampf(0.03 + tech * 0.008, 0.03, 0.07)
             context["deal_value_usd"] = clampf(4000.0 + rival_cash * 0.004, 4000.0, 11000.0)
@@ -2128,6 +2147,9 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
 func _on_negotiation_resolved(result: Dictionary) -> void:
     _v193_post_player_deal(result)
     var deal_type := String(result.get("deal_type", ""))
+    if deal_type.begins_with("rival_sell_"):
+        _v197_apply_sale(result)
+        return
     if deal_type == "partner_contract":
         _v165_resolve_partner_contract(result)
         return
@@ -4596,3 +4618,130 @@ func _v196_saves_text() -> String:
             actions += "[url=load:%s][b]LOAD[/b][/url]" % slot
         t += "[b][color=#ffd36e]%s[/color][/b]\n  %s\n  %s\n\n" % [label_text, desc, actions]
     return t
+
+# ===========================================================================
+# v0.196 DEAL SHEETS: every negotiation says exactly what changes hands, how
+# much of it, at what unit price, and what the other side wants out of it.
+# Quantities are adjustable at the table, and you can sell as well as buy.
+# ===========================================================================
+
+func _v197_trade_menu(rival_idx: int, entity: Dictionary, direction: String) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    var rn := String(rival["name"])
+    var tech := maxi(0, int(rival.get("tech_level", 0)))
+    var lines: Array[String] = []
+    var actions: Array = []
+    if direction == "buy":
+        lines.append("What %s can offer you right now:" % rn)
+        lines.append("• HOSTING: rack slots in their facility for your miners, 12-month term (about $1,150 per slot)")
+        lines.append("• POWER: contract power from their grid connection, 24-month term (about $150,000 per MW)")
+        lines.append("• USED ASICs: miners from their fleet, delivered now (about $1,150 each; they have %d)" % int(rival.get("machines", 0)))
+        lines.append("• CAPACITY SWAP: short-term flex capacity (about $130,000 per MW)")
+        actions = [
+            {"label":"HOSTING SLOTS", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
+            {"label":"CONTRACT POWER", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
+            {"label":"USED ASICs", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
+            {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        ]
+    else:
+        lines.append("What %s would buy from you:" % rn)
+        lines.append("• MINERS: they pay cash for part of your fleet (you have %d; about $820 each)" % int(player.get("machines", 0)))
+        lines.append("• POWER: they take some of your grid capacity (you have %.2f MW; about $130,000 per MW)" % float(player.get("mw", 0.0)))
+        var pos := String(_v193_rival_position(rival)["band"])
+        lines.append("Their position: %s. %s" % [pos, "Strong buyers can pay more but bargain harder." if pos == "STRONG" or pos == "DOMINANT" else "Struggling buyers can't pay much." if pos == "DISTRESSED" or pos == "STRETCHED" else "A steady buyer."])
+        actions = [
+            {"label":"SELL MINERS", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "sell_asics")},
+            {"label":"SELL POWER", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "sell_power")},
+        ]
+    lines.append("You set the quantity at the table.")
+    dialog_text.text = "\n".join(lines)
+    actions.append({"label":"BACK", "call":Callable(self, "_open_rival_rep").bind(entity)})
+    _set_actions(actions)
+
+## Structured terms for the battle screen's deal sheet.
+func _v197_terms(context: Dictionary) -> Dictionary:
+    var deal_type := String(context.get("deal_type", "rival_capacity"))
+    var company := String(context.get("opponent_company", "They"))
+    var value := float(context.get("deal_value_usd", 1.0))
+    var pos_info := _v193_context_position(context)
+    var band := String(pos_info["band"])
+    var weak := band == "DISTRESSED" or band == "STRETCHED"
+    var strong := band == "STRONG" or band == "DOMINANT"
+    var t := {"direction": String(context.get("direction", "buy")), "unit": "", "qty": 0.0, "qty_min": 0.0, "qty_max": 0.0, "qty_step": 1.0}
+    match deal_type:
+        "computer_supply":
+            var n := float(context.get("reward_machines", 10))
+            t.merge({"unit": "miner", "qty": n, "qty_min": maxf(2.0, roundf(n * 0.5)), "qty_max": n * 3.0, "qty_step": maxf(1.0, roundf(n / 4.0)),
+                "you_get": "{qty} from %s (new current-gen, installed this quarter) plus a %.1f%% efficiency tune-up" % [company, float(context.get("reward_efficiency_bonus", 0.0)) * 100.0],
+                "you_give": "Cash",
+                "they_want": "to clear inventory before quarter-end" if weak else ("premium prices: allocation is tight" if strong else "a repeat customer for their next-gen rigs")}, true)
+        "rival_hosting":
+            var n := float(context.get("reward_machines", 8))
+            t.merge({"unit": "hosted slot", "qty": n, "qty_min": 2.0, "qty_max": 32.0, "qty_step": 2.0,
+                "you_get": "{qty} at %s's facility for 12 months; each slot runs one of your miners" % company,
+                "you_give": "Cash up front for the term",
+                "they_want": "cash fast: empty racks are burning money" if weak else ("top dollar for scarce rack space" if strong else "to fill empty rack space with a reliable tenant")}, true)
+        "rival_power", "rival_capacity", "":
+            var mw := float(context.get("reward_mw", 0.05))
+            var power := deal_type == "rival_power"
+            t.merge({"unit": "MW", "qty": mw, "qty_min": 0.02, "qty_max": 0.30, "qty_step": 0.01,
+                "you_get": ("{qty} of contract power from %s's grid connection for 24 months" if power else "{qty} of flex capacity swapped from %s this season") % company,
+                "you_give": "Cash",
+                "they_want": "to turn surplus power into cash now" if weak else ("a premium: grid power is scarce and they know it" if strong else "a steady buyer for their surplus power")}, true)
+        "rival_asics":
+            var n := float(context.get("reward_machines", 6))
+            var cap := maxf(4.0, float(int(Dictionary(rivals[int(context.get("rival_idx", 0))]).get("machines", 20))) * 0.15) if int(context.get("rival_idx", -1)) >= 0 else 30.0
+            t.merge({"unit": "used ASIC", "qty": n, "qty_min": 2.0, "qty_max": roundf(cap), "qty_step": 2.0,
+                "you_get": "{qty} from %s's fleet, delivered now" % company,
+                "you_give": "Cash",
+                "they_want": "cash to stay afloat" if weak else ("to fund their next upgrade cycle at a good price" if strong else "cash for an upgrade cycle")}, true)
+        "rival_sell_asics":
+            var n := float(context.get("sell_qty", 4))
+            t.merge({"unit": "miner", "qty": n, "qty_min": 2.0, "qty_max": float(int(player.get("machines", 2))), "qty_step": 2.0,
+                "you_get": "Cash from %s" % company,
+                "you_give": "{qty} from your fleet, shipped to their site",
+                "they_want": "machines to scale before the next difficulty jump" if strong else ("cheap machines: they can barely pay" if weak else "a fair price on proven hardware")}, true)
+        "rival_sell_power":
+            var mw := float(context.get("sell_qty", 0.05))
+            t.merge({"unit": "MW", "qty": mw, "qty_min": 0.02, "qty_max": snappedf(float(player.get("mw", 0.0)) * 0.5, 0.01), "qty_step": 0.01,
+                "you_get": "Cash from %s" % company,
+                "you_give": "{qty} of your grid capacity, transferred this quarter",
+                "they_want": "power for an expansion they've already announced" if strong else ("power they can barely afford" if weak else "extra capacity for their next phase")}, true)
+        "partner_contract":
+            t.merge({"you_get": String(context.get("target_asset_label", "the partner's boost")) + " for the rest of the campaign",
+                "you_give": "A one-time contract payment",
+                "they_want": "a flagship mining client to show their investors" if strong else ("signed revenue this quarter" if weak else "a long-term anchor client")}, true)
+        _:
+            t.merge({"you_get": String(context.get("target_asset_label", "the deal")), "you_give": "Cash", "they_want": "a fair deal"}, true)
+    if float(t["qty"]) > 0.0:
+        t["unit_price"] = value / float(t["qty"])
+    var want := String(t.get("they_want", ""))
+    t["want_quote"] = want.replace("their ", "our ").replace("they know it", "we know it").replace("they can barely", "we can barely").replace("they've already", "we've already")
+    var out := {}
+    for k in t:
+        out["sheet_" + String(k)] = t[k]
+    return out
+
+func _v197_apply_sale(result: Dictionary) -> void:
+    var rival_idx := int(result.get("rival_idx", -1))
+    if rival_idx < 0 or rival_idx >= rivals.size() or not bool(result.get("success", false)):
+        _feedback("No sale. %s" % String(result.get("outcome", "")).replace("_", " "))
+        return
+    var price := float(result.get("final_cost_usd", 0.0))
+    var qty := float(result.get("sell_qty", 0.0))
+    var rival: Dictionary = rivals[rival_idx]
+    if String(result.get("deal_type", "")) == "rival_sell_asics":
+        var n := mini(int(qty), int(player.get("machines", 0)))
+        player["machines"] = int(player["machines"]) - n
+        rival["machines"] = int(rival.get("machines", 0)) + n
+        company_news = "SOLD %d miners to %s for %s." % [n, String(rival["name"]), _v191_money(price)]
+    else:
+        var mw := minf(qty, float(player.get("mw", 0.0)))
+        player["mw"] = float(player["mw"]) - mw
+        rival["mw"] = float(rival.get("mw", 0.0)) + mw
+        company_news = "SOLD %.2f MW to %s for %s." % [mw, String(rival["name"]), _v191_money(price)]
+    player["cash"] = float(player.get("cash", 0.0)) + price
+    rival["cash"] = float(rival.get("cash", 0.0)) - price
+    _v165_set_rival_relationship(rival_idx, _v165_rival_relationship(rival_idx) + 5)
+    _feedback(company_news)
+    _refresh_ui()

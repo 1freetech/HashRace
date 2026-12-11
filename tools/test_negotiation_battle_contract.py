@@ -39,6 +39,9 @@ checks = {
     "rep favours": "func v195_answer_request(req_id: int, accept: bool) -> String:" in world and "broke_word" in world,
     "save load": "func v196_save(slot: String) -> bool:" in world and "func v196_load(slot: String) -> bool:" in world and "ContinueButton" in (ROOT / "scripts/campaign_setup.gd").read_text(),
     "standings and journal": "func _v196_league_text() -> String:" in world and "func _v196_journal_text() -> String:" in world,
+    "deal sheet": "func _build_deal_sheet() -> void:" in script and "func change_quantity(steps: int) -> void:" in script and "func _v197_terms(context: Dictionary) -> Dictionary:" in world,
+    "selling": "func _submit_sell(amount: float, outcome: String) -> void:" in script and "func _v197_apply_sale(result: Dictionary) -> void:" in world and '"sell_asics"' in world,
+    "trade menus": "func _v197_trade_menu(rival_idx: int, entity: Dictionary, direction: String) -> void:" in world,
     "world looks": "func negotiation_character_looks(context: Dictionary) -> Dictionary:" in world,
 }
 failed = [k for k, ok in checks.items() if not ok]
