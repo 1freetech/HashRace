@@ -1642,12 +1642,14 @@ func _draw_player_figure(pos: Vector2) -> void:
     _refresh_v144_player_texture()
     var moving := not rep_animation_state.ends_with("_idle")
     var frame := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
-    var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
+    var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
     draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
     if v165_player_display != null:
-        draw_texture_rect_region(v165_player_display, CharacterVariants.world_rect(foot), CharacterVariants.display_region(rep_facing, frame))
+        var rect := _walker_rect(foot, frame)
+        set_meta("hashrace_player_draw_rect", rect)
+        draw_texture_rect_region(v165_player_display, rect, CharacterVariants.display_region(rep_facing, frame))
         set_meta("hashrace_player_display_atlas", true)
         set_meta("hashrace_player_torso_anchored", true)
         return
@@ -1761,8 +1763,30 @@ func _draw_cast_frame(person: int, foot: Vector2, facing: String, pose: int) -> 
     if tex == null:
         return
     draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 20.0, 6.0)
-    draw_texture_rect_region(tex, CharacterVariants.world_rect(foot), CharacterVariants.cast_region(person, facing, pose))
+    draw_texture_rect_region(tex, _walker_rect(foot, pose), CharacterVariants.cast_region(person, facing, pose))
     set_meta("hashrace_npc_cast_drawn", true)
+
+# v0.195 walk feel. The display frames are drawn 1:1 with screen pixels
+# (WORLD_SCALE x camera zoom = 1), but figures were rounded to whole *world*
+# pixels while the camera followed the unrounded position, so a walking figure
+# shimmered +/-1 screen pixel against the ground. Camera and walkers now share
+# one screen-pixel grid, and the passing poses (2 and 4 of stride, pass,
+# stride, pass) lift the figure one screen pixel: the usual sprite walk bob.
+const WALK_BOB_SCREEN_PX := 1.0
+
+func _screen_zoom() -> Vector2:
+    return camera.zoom if is_instance_valid(camera) and camera.zoom.x > 0.0 and camera.zoom.y > 0.0 else Vector2.ONE
+
+func _screen_grid(world_pos: Vector2) -> Vector2:
+    var z := _screen_zoom()
+    return (world_pos * z).round() / z
+
+func _walker_rect(foot: Vector2, pose: int) -> Rect2:
+    var s := CharacterVariants.WORLD_SCALE
+    var top_left := _screen_grid(foot - Vector2(Palettes.CAST_FOOT) * s)
+    if pose == 2 or pose == 4:
+        top_left.y -= WALK_BOB_SCREEN_PX / _screen_zoom().y
+    return Rect2(top_left, Vector2(Palettes.CAST_CELL) * s)
 
 func _cast_pose(motion: CampusNpcMotion) -> int:
     return 1 + motion.walk_pose() if motion.walking else 0
@@ -2226,6 +2250,10 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
+            and camera.position.distance_to(rep_pos) < 2.0:
+        # Follow on the same screen-pixel grid the walkers are drawn on.
+        camera.position = _screen_grid(rep_pos)
     if not campus_scenery_built:
         _build_campus_scenery()
     _update_campus_role_motion(delta)
@@ -2346,7 +2374,7 @@ func _draw_stationary_rep(entity: Dictionary) -> void:
 ## frame cell so existing proofs that track animation phases keep working.
 func _draw_named_cast(entity: Dictionary, motion: CampusNpcMotion, legacy_cell: Vector2i) -> Vector2i:
     var anchor: Vector2 = entity["pos"]
-    var foot := VisualStack.snap_to_pixel(anchor + Vector2(0.0, 43.0) + motion.offset)
+    var foot := _screen_grid(anchor + Vector2(0.0, 43.0) + motion.offset)
     _draw_cast_frame(_npc_cast_index(entity), foot, motion.draw_facing, _cast_pose(motion))
     _draw_neon_character_name(anchor, String(entity["name"]))
     _v192_draw_hail(entity, foot)

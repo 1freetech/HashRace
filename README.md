@@ -127,6 +127,8 @@ v0.188 lets you pick from ten named characters at the start (skin tone, hair sty
 
 v0.189 cleans up the main character: the leftover green debug pointer no longer sticks out of his face, chest or hair, his shadow sits under his feet instead of floating off to the side, side-view walking stays steady instead of jittering, turning no longer makes him jump sideways, and he is scaled to match the rest of the cast.
 
+v0.195 makes walking feel solid: the camera and every walking character now sit on the same screen-pixel grid, so characters no longer shimmer a pixel against the ground while moving, and the passing steps lift the body one pixel for a natural walking bob.
+
 v0.194 makes the legs actually swap when walking sideways: the side-view art always led with the same leg, so each left/right stride now alternates between the near leg and the shaded far leg, for the main character and every walking cast member.
 
 v0.193 gives the main character and every walking cast member a smooth walk: each direction now plays a proper stride, pass, stride, pass cycle (two steps per cycle, feet alternating facing up and down), the head no longer flickers or slides from frame to frame, and figures are centred on the neck instead of the swinging arms (side-view head wobble about 10 px down to about 2 px).
