@@ -82,8 +82,9 @@ OUTLINE_RGB = (14, 13, 13)
 
 SHADE_WINDOWS = {C_SKIN: (0.20, 0.80), C_HAIR: (0.03, 0.34), C_ACCENT: (0.45, 1.0), C_ARMOR: (0.55, 1.0), C_SCOUTER: (0.25, 1.0)}
 
-HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail", "Hard Hat"]
-S_SPIKY, S_CROP, S_LONG, S_BUN, S_MOHAWK, S_BUZZ, S_PONY, S_HAT = range(len(HAIR_STYLES))
+HAIR_STYLES = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail"]
+S_SPIKY, S_CROP, S_LONG, S_BUN, S_MOHAWK, S_BUZZ, S_PONY = range(len(HAIR_STYLES))
+S_HAT = 7  # retired: hard hats are no longer generated
 
 SKIN_RAMPS = [
     ("Deep", ["2b1710", "4a2a1c", "643a27", "7e4c33", "9a6245"]),
@@ -114,15 +115,15 @@ HAT_DEFAULT = "f2c230"
 NPC_CAST = [
     ("juno", "Juno Kade", 4, S_CROP, 1, "34507a", "e9b53c", "7fe7ef", HAT_DEFAULT),
     ("imani", "Imani Vale", 1, S_BUN, 0, "4f6a96", "f08a2c", "ffd23e", HAT_DEFAULT),
-    ("rook", "Rook Calder", 3, S_HAT, 1, "3a3f58", "f07a2c", "ffd36e", "f2c230"),
-    ("field_operator", "Field Operator", 2, S_HAT, 0, "3b4148", "36c6c0", "52e7ff", "f26a1f"),
-    ("role0", "Campus Lead", 0, S_HAT, 0, "1e5aa8", "e9b53c", "ffd36e", "e9b53c"),
+    ("rook", "Rook Calder", 3, S_BUZZ, 1, "3a3f58", "f07a2c", "ffd36e", "f2c230"),
+    ("field_operator", "Field Operator", 2, S_SPIKY, 0, "3b4148", "36c6c0", "52e7ff", "f26a1f"),
+    ("role0", "Campus Lead", 0, S_CROP, 0, "1e5aa8", "e9b53c", "ffd36e", "e9b53c"),
     ("role1", "Campus Analyst", 4, S_LONG, 2, "7b2d8e", "ff66c4", "bd8cff", HAT_DEFAULT),
     ("role2", "Campus Engineer", 2, S_CROP, 0, "16705a", "39ff75", "39ff75", HAT_DEFAULT),
-    ("role3", "Campus Planner", 5, S_HAT, 3, "9b3b31", "ffd36e", "52e7ff", "e6e8eb"),
+    ("role3", "Campus Planner", 5, S_LONG, 3, "9b3b31", "ffd36e", "52e7ff", "e6e8eb"),
     ("role4", "Campus Security", 3, S_BUZZ, 0, "344252", "9bb6c4", "ff5c68", HAT_DEFAULT),
     ("role5", "Campus Surveyor", 4, S_PONY, 1, "687b56", "e5a84b", "ffd36e", HAT_DEFAULT),
-    ("role6", "Campus Technician", 2, S_HAT, 1, "be4e24", "f4c054", "52e7ff", "f26a1f"),
+    ("role6", "Campus Technician", 2, S_MOHAWK, 1, "be4e24", "f4c054", "52e7ff", "f26a1f"),
     ("role7", "Campus Hydro Lead", 1, S_BUN, 5, "24737e", "4df0ff", "4df0ff", HAT_DEFAULT),
     ("", "Maya Okafor", 0, S_LONG, 0, "34507a", "f2c230", "52e7ff", HAT_DEFAULT),
     ("", "Theo Lindqvist", 5, S_CROP, 3, "5a6168", "4b7cff", "52e7ff", HAT_DEFAULT),
@@ -137,7 +138,7 @@ NPC_CAST = [
     ("", "Nia Walker", 1, S_BUN, 6, "f4f6f7", "ff66c4", "ff66c4", HAT_DEFAULT),
     ("", "Lukas Weber", 4, S_MOHAWK, 5, "5a6168", "39ff75", "39ff75", HAT_DEFAULT),
     ("", "Grace Liu", 5, S_PONY, 0, "3f8f8a", "ffd36e", "52e7ff", HAT_DEFAULT),
-    ("", "Tomas Silva", 3, S_HAT, 1, "34507a", "f26a1f", "52e7ff", "f4f6f7"),
+    ("", "Tomas Silva", 3, S_SPIKY, 1, "34507a", "f26a1f", "52e7ff", "f4f6f7"),
     ("", "Zainab Yusuf", 0, S_PONY, 0, "8a3446", "f2c230", "ffd23e", HAT_DEFAULT),
     ("", "Owen Clarke", 5, S_BUZZ, 2, "c2ad7e", "4b7cff", "52e7ff", HAT_DEFAULT),
 ]
@@ -542,6 +543,107 @@ def restyle(facing: str, cell: np.ndarray, style: int):
 
 
 # ---------------------------------------------------------------------------
+# cleanup: one clean pass over every restyled frame
+# ---------------------------------------------------------------------------
+
+SHADE_LEVELS = {C_SKIN: 4, C_HAIR: 4, C_ARMOR: 4, C_ACCENT: 3, C_SCOUTER: 3}
+SPECK_CLASSES = [C_BASE, C_SKIN, C_HAIR, C_ACCENT, C_ARMOR, C_SCOUTER]
+OFFSETS8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def _shift(a: np.ndarray, dy: int, dx: int, fill=0) -> np.ndarray:
+    out = np.full_like(a, fill)
+    H, W = a.shape
+    ys = slice(max(dy, 0), H + min(dy, 0))
+    yd = slice(max(-dy, 0), H + min(-dy, 0))
+    xs = slice(max(dx, 0), W + min(dx, 0))
+    xd = slice(max(-dx, 0), W + min(-dx, 0))
+    out[ys, xs] = a[yd, xd]
+    return out
+
+
+def clean_cell(cls: np.ndarray, shade: np.ndarray, cell: np.ndarray):
+    """Pixel-art cleanup: no lone specks, banded shading, a closed outline."""
+    cls = cls.copy()
+    shade = shade.copy()
+    # 0. Leftovers of the original orange/white suit that were never assigned
+    #    a colour class would keep their old colours on every recolour.
+    h_, s_, v_ = hsv(cell)
+    H = cls.shape[0]
+    body = (np.arange(H)[:, None] >= H * 0.40) * np.ones((1, cls.shape[1]), bool)
+    stray_trim = (cls == C_BASE) & (h_ >= 0.015) & (h_ <= 0.14) & (s_ >= 0.40) & (v_ >= 0.30)
+    cls[stray_trim] = C_ACCENT
+    shade[stray_trim] = np.clip((v_[stray_trim] - 0.45) / 0.55, 0.0, 1.0)
+    stray_suit = (cls == C_BASE) & body & (s_ < 0.22) & (v_ > 0.60)
+    cls[stray_suit] = C_ARMOR
+    shade[stray_suit] = np.clip((v_[stray_suit] - 0.55) / 0.45, 0.0, 1.0)
+    # 1. Lone specks (a pixel with no neighbour of its own colour class) take
+    #    the class most of their neighbours have.
+    for _ in range(2):
+        counts = np.zeros((len(SPECK_CLASSES),) + cls.shape, np.int16)
+        for k, c in enumerate(SPECK_CLASSES):
+            m = (cls == c).astype(np.int16)
+            for dy, dx in OFFSETS8:
+                counts[k] += _shift(m, dy, dx)
+        same = np.zeros(cls.shape, np.int16)
+        for k, c in enumerate(SPECK_CLASSES):
+            same[cls == c] = counts[k][cls == c]
+        best = np.argmax(counts, axis=0)
+        best_n = np.max(counts, axis=0)
+        speck = np.isin(cls, SPECK_CLASSES) & (same == 0) & (best_n >= 4)
+        if not speck.any():
+            break
+        cls[speck] = np.array(SPECK_CLASSES, np.uint8)[best[speck]]
+    # 2. Banded shading: average within each colour class, then snap to a few
+    #    levels so recolours read as clean pixel-art shading.
+    for c, levels in SHADE_LEVELS.items():
+        m = cls == c
+        if not m.any():
+            continue
+        acc = np.zeros_like(shade)
+        cnt = np.zeros_like(shade)
+        mf = m.astype(np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                acc += _shift(shade * mf, dy, dx)
+                cnt += _shift(mf, dy, dx)
+        smooth = acc / np.maximum(cnt, 1.0)
+        q = np.round(smooth * (levels - 1)) / (levels - 1)
+        shade[m] = np.clip(q[m] * 0.9 + 0.05, 0.0, 1.0)
+    # 3. Crisp silhouette: the outermost pixel ring becomes solid outline (this
+    #    replaces the soft brown halo and orange edge specks of the painted
+    #    sheet); the next ring in joins it only where it is already dark base.
+    filled = cls != C_REMOVED
+    ring1 = np.zeros(cls.shape, bool)
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        ring1 |= _shift(~filled, dy, dx, True)
+    ring1 &= filled
+    ring2 = np.zeros(cls.shape, bool)
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        ring2 |= _shift(ring1, dy, dx, False)
+    ring2 &= filled & ~ring1
+    cls[ring1] = C_OUTLINE
+    cls[ring2 & (cls == C_BASE)] = C_OUTLINE
+    return cls, shade
+
+
+def clean_base(cell: np.ndarray) -> np.ndarray:
+    """The un-recoloured parts (gloves, dark suit panels, emblem) come straight
+    from the painted sheet; snap their tones to a small dark palette."""
+    out = cell.copy()
+    rgbf = out[..., :3].astype(np.float32)
+    luma = (0.299 * rgbf[..., 0] + 0.587 * rgbf[..., 1] + 0.114 * rgbf[..., 2]) / 255.0
+    levels = np.array([0.07, 0.15, 0.25, 0.38, 0.52], np.float32)
+    idx = np.abs(luma[..., None] - levels[None, None, :]).argmin(axis=-1)
+    tone = levels[idx]
+    cool = np.stack([tone * 0.94, tone * 0.98, tone * 1.06], axis=-1)
+    neutral = (np.max(rgbf, axis=-1) - np.min(rgbf, axis=-1)) < 60
+    sel = (out[..., 3] > 0) & neutral & (luma < 0.55)
+    out[..., :3][sel] = np.clip(cool[sel] * 255.0, 0, 255).astype(np.uint8)
+    return out
+
+
+# ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
 
@@ -552,10 +654,12 @@ def build():
     for facing, pose, raw in compact_frames(sheet):
         cell = crisp_fringe(raw)
         row = FACINGS.index(facing)
+        clean = clean_base(cell)
         oy, ox = row * FRAME_H, pose * FRAME_W
-        base[oy:oy + FRAME_H, ox:ox + FRAME_W] = cell
+        base[oy:oy + FRAME_H, ox:ox + FRAME_W] = clean
         for style in range(len(HAIR_STYLES)):
             cls, shade = restyle(facing, cell, style)
+            cls, shade = clean_cell(cls, shade, cell)
             a = np.where(cls != C_REMOVED, 255, 0).astype(np.uint8)
             m = masks[style]
             m[oy:oy + FRAME_H, ox:ox + FRAME_W, 0] = cls * CLASS_SCALE

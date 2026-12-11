@@ -349,4 +349,4 @@ func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String
     for node in actions.get_children():
         if node is Button and not node.is_queued_for_deletion():
             labels.append(node.text)
-    return _check(world.get("selected_entity_idx") == rival_idx and title.text.contains(name) and "HOSTING CONTRACT" in labels and "POWER CONTRACT" in labels and "BUY ASIC LOT" in labels, name + "’s existing rival negotiation menu did not open")
+    return _check(world.get("selected_entity_idx") == rival_idx and title.text.contains(name) and "BUY FROM THEM" in labels and "SELL TO THEM" in labels, name + "’s existing rival negotiation menu did not open")

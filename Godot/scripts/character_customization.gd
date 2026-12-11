@@ -85,7 +85,7 @@ const CHARACTER_PRESETS: Array = [
     {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":2},
     {"name":"Sam", "skin":3, "hair_style":5, "hair_color":1, "suit":0, "gender":0},
     {"name":"Zoe", "skin":5, "hair_style":6, "hair_color":2, "suit":3, "gender":1},
-    {"name":"Hank", "skin":1, "hair_style":7, "hair_color":0, "suit":0, "gender":2},
+    {"name":"Hank", "skin":1, "hair_style":5, "hair_color":0, "suit":0, "gender":2},
 ]
 
 static func hair_style_name(index: int) -> String:

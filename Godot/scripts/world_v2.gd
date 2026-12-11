@@ -77,7 +77,7 @@ const PARTNER_DEFS := [
     {"name":"ByteBite Eats", "kind":"Food", "boost":"PROFIT", "cost":30000.0, "note":"Adds $1,500 per turn of recurring commercial profit."},
     {"name":"Overclock Sports", "kind":"Sports", "boost":"PROFIT", "cost":55000.0, "note":"Adds $2,500 per turn through sponsorship and venue contracts."},
     {"name":"Blue River Energy", "kind":"Energy", "boost":"ENERGY", "cost":90000.0, "note":"Unlocks Hydro energy development and improves energy project access."},
-    {"name":"Satoshi Vault", "kind":"Digital Finance", "boost":"SATS", "cost":22000.0, "note":"Adds 20,000,000 sats to treasury reserves."}
+    {"name":"Coldstack Custody", "kind":"Digital Finance", "boost":"SATS", "cost":22000.0, "note":"Adds 20,000,000 sats to treasury reserves."}
 ]
 
 var towns: Array = []

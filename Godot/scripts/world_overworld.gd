@@ -46,7 +46,7 @@ const PARTNERS: Array = [
     {"id":"food", "name":"ByteBite Eats", "sector":"FOOD", "cost":30000.0, "boost":"+$6K recurring quarterly income"},
     {"id":"sports", "name":"Overclock Sports", "sector":"SPORTS", "cost":55000.0, "boost":"+$10K recurring quarterly income"},
     {"id":"energy", "name":"Blue River Energy", "sector":"ENERGY", "cost":90000.0, "boost":"Hydro access + stronger clean-power reward"},
-    {"id":"treasury", "name":"Satoshi Vault", "sector":"DIGITAL FINANCE", "cost":22000.0, "boost":"+20,000,000 sats"}
+    {"id":"treasury", "name":"Coldstack Custody", "sector":"DIGITAL FINANCE", "cost":22000.0, "boost":"+20,000,000 sats signing bonus to your own treasury"}
 ]
 
 var company_idx: int = 0

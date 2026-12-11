@@ -20,7 +20,7 @@ const FRAME_FOOT := Vector2i(80, 232)
 const FACINGS: Array = ["down", "left", "right", "up"]
 const POSES := 5
 
-const HAIR_STYLES: Array = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail", "Hard Hat"]
+const HAIR_STYLES: Array = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail"]
 const STYLE_HARD_HAT := 7
 
 # Tint windows (dark, light) for colour-driven parts.
@@ -66,15 +66,15 @@ const ARMOR_COLORS: Array = [
 const NPC_CAST: Array = [
     {"key":"juno", "name":"Juno Kade", "skin":4, "hair_style":1, "hair_color":1, "armor":Color("34507a"), "accent":Color("e9b53c"), "lens":Color("7fe7ef"), "hat":Color("f2c230")},
     {"key":"imani", "name":"Imani Vale", "skin":1, "hair_style":3, "hair_color":0, "armor":Color("4f6a96"), "accent":Color("f08a2c"), "lens":Color("ffd23e"), "hat":Color("f2c230")},
-    {"key":"rook", "name":"Rook Calder", "skin":3, "hair_style":7, "hair_color":1, "armor":Color("3a3f58"), "accent":Color("f07a2c"), "lens":Color("ffd36e"), "hat":Color("f2c230")},
-    {"key":"field_operator", "name":"Field Operator", "skin":2, "hair_style":7, "hair_color":0, "armor":Color("3b4148"), "accent":Color("36c6c0"), "lens":Color("52e7ff"), "hat":Color("f26a1f")},
-    {"key":"role0", "name":"Campus Lead", "skin":0, "hair_style":7, "hair_color":0, "armor":Color("1e5aa8"), "accent":Color("e9b53c"), "lens":Color("ffd36e"), "hat":Color("e9b53c")},
+    {"key":"rook", "name":"Rook Calder", "skin":3, "hair_style":5, "hair_color":1, "armor":Color("3a3f58"), "accent":Color("f07a2c"), "lens":Color("ffd36e"), "hat":Color("f2c230")},
+    {"key":"field_operator", "name":"Field Operator", "skin":2, "hair_style":0, "hair_color":0, "armor":Color("3b4148"), "accent":Color("36c6c0"), "lens":Color("52e7ff"), "hat":Color("f26a1f")},
+    {"key":"role0", "name":"Campus Lead", "skin":0, "hair_style":1, "hair_color":0, "armor":Color("1e5aa8"), "accent":Color("e9b53c"), "lens":Color("ffd36e"), "hat":Color("e9b53c")},
     {"key":"role1", "name":"Campus Analyst", "skin":4, "hair_style":2, "hair_color":2, "armor":Color("7b2d8e"), "accent":Color("ff66c4"), "lens":Color("bd8cff"), "hat":Color("f2c230")},
     {"key":"role2", "name":"Campus Engineer", "skin":2, "hair_style":1, "hair_color":0, "armor":Color("16705a"), "accent":Color("39ff75"), "lens":Color("39ff75"), "hat":Color("f2c230")},
-    {"key":"role3", "name":"Campus Planner", "skin":5, "hair_style":7, "hair_color":3, "armor":Color("9b3b31"), "accent":Color("ffd36e"), "lens":Color("52e7ff"), "hat":Color("e6e8eb")},
+    {"key":"role3", "name":"Campus Planner", "skin":5, "hair_style":2, "hair_color":3, "armor":Color("9b3b31"), "accent":Color("ffd36e"), "lens":Color("52e7ff"), "hat":Color("e6e8eb")},
     {"key":"role4", "name":"Campus Security", "skin":3, "hair_style":5, "hair_color":0, "armor":Color("344252"), "accent":Color("9bb6c4"), "lens":Color("ff5c68"), "hat":Color("f2c230")},
     {"key":"role5", "name":"Campus Surveyor", "skin":4, "hair_style":6, "hair_color":1, "armor":Color("687b56"), "accent":Color("e5a84b"), "lens":Color("ffd36e"), "hat":Color("f2c230")},
-    {"key":"role6", "name":"Campus Technician", "skin":2, "hair_style":7, "hair_color":1, "armor":Color("be4e24"), "accent":Color("f4c054"), "lens":Color("52e7ff"), "hat":Color("f26a1f")},
+    {"key":"role6", "name":"Campus Technician", "skin":2, "hair_style":4, "hair_color":1, "armor":Color("be4e24"), "accent":Color("f4c054"), "lens":Color("52e7ff"), "hat":Color("f26a1f")},
     {"key":"role7", "name":"Campus Hydro Lead", "skin":1, "hair_style":3, "hair_color":5, "armor":Color("24737e"), "accent":Color("4df0ff"), "lens":Color("4df0ff"), "hat":Color("f2c230")},
     {"key":"", "name":"Maya Okafor", "skin":0, "hair_style":2, "hair_color":0, "armor":Color("34507a"), "accent":Color("f2c230"), "lens":Color("52e7ff"), "hat":Color("f2c230")},
     {"key":"", "name":"Theo Lindqvist", "skin":5, "hair_style":1, "hair_color":3, "armor":Color("5a6168"), "accent":Color("4b7cff"), "lens":Color("52e7ff"), "hat":Color("f2c230")},
@@ -89,7 +89,7 @@ const NPC_CAST: Array = [
     {"key":"", "name":"Nia Walker", "skin":1, "hair_style":3, "hair_color":6, "armor":Color("f4f6f7"), "accent":Color("ff66c4"), "lens":Color("ff66c4"), "hat":Color("f2c230")},
     {"key":"", "name":"Lukas Weber", "skin":4, "hair_style":4, "hair_color":5, "armor":Color("5a6168"), "accent":Color("39ff75"), "lens":Color("39ff75"), "hat":Color("f2c230")},
     {"key":"", "name":"Grace Liu", "skin":5, "hair_style":6, "hair_color":0, "armor":Color("3f8f8a"), "accent":Color("ffd36e"), "lens":Color("52e7ff"), "hat":Color("f2c230")},
-    {"key":"", "name":"Tomas Silva", "skin":3, "hair_style":7, "hair_color":1, "armor":Color("34507a"), "accent":Color("f26a1f"), "lens":Color("52e7ff"), "hat":Color("f4f6f7")},
+    {"key":"", "name":"Tomas Silva", "skin":3, "hair_style":0, "hair_color":1, "armor":Color("34507a"), "accent":Color("f26a1f"), "lens":Color("52e7ff"), "hat":Color("f4f6f7")},
     {"key":"", "name":"Zainab Yusuf", "skin":0, "hair_style":6, "hair_color":0, "armor":Color("8a3446"), "accent":Color("f2c230"), "lens":Color("ffd23e"), "hat":Color("f2c230")},
     {"key":"", "name":"Owen Clarke", "skin":5, "hair_style":5, "hair_color":2, "armor":Color("c2ad7e"), "accent":Color("4b7cff"), "lens":Color("52e7ff"), "hat":Color("f2c230")},
 ]

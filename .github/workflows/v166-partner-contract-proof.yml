@@ -59,6 +59,20 @@ jobs:
           grep -q "V193 MARKET PROOF PASS" /tmp/v193-market-proof.log
           test -s visual-proof/v193-hashwire-ticker.png
           test -s visual-proof/v193-distressed-negotiation.png
+          timeout 150s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v194_depth.gd 2>&1 | tee /tmp/v194-depth-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V194 DEPTH PROOF FAIL" /tmp/v194-depth-proof.log; then exit 1; fi
+          grep -q "V194 DEPTH PROOF PASS" /tmp/v194-depth-proof.log
+          test -s visual-proof/v194-wardrobe-gear.png
+          timeout 150s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v195_storylines.gd 2>&1 | tee /tmp/v195-storyline-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V195 STORYLINE PROOF FAIL" /tmp/v195-storyline-proof.log; then exit 1; fi
+          grep -q "V195 STORYLINE PROOF PASS" /tmp/v195-storyline-proof.log
+          test -s visual-proof/v195-league-standings.png
+          test -s visual-proof/v195-storylines-journal.png
+          timeout 150s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_v197_deal_sheet.gd 2>&1 | tee /tmp/v197-deal-sheet-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|V197 DEAL SHEET PROOF FAIL" /tmp/v197-deal-sheet-proof.log; then exit 1; fi
+          grep -q "V197 DEAL SHEET PROOF PASS" /tmp/v197-deal-sheet-proof.log
+          test -s visual-proof/v197-deal-sheet-buying.png
+          test -s visual-proof/v197-deal-sheet-selling.png
 
       - uses: actions/upload-artifact@v4
         with:
@@ -67,4 +81,7 @@ jobs:
             visual-proof/v166-partner-*.png
             visual-proof/v192-*.png
             visual-proof/v193-*.png
+            visual-proof/v194-*.png
+            visual-proof/v195-*.png
+            visual-proof/v197-*.png
           if-no-files-found: error
