@@ -41,7 +41,7 @@ const PARTNER_REPS: Array = [
     {"name":"Gaius Hashimus", "scanner":"left"},
     {"name":"Quintus Routerius", "scanner":"right"},
     {"name":"Claudia Nimbus", "scanner":"left"},
-    {"name":"Decimus Firewallus", "scanner":"right"}
+    {"name":"Decimus Quantificus", "scanner":"right"}
 ]
 
 const COMPANY_ACCENTS: Array = [

@@ -1725,6 +1725,14 @@ func negotiation_character_looks(context: Dictionary) -> Dictionary:
     looks["position_score"] = float(pos_info["score"])
     looks["position_band"] = String(pos_info["band"])
     looks["position_reason"] = String(pos_info["reason"])
+    v194_active_key = _v194_key_for_context(context)
+    var remembered := _v194_memory_context(v194_active_key)
+    var bloc := _v195_bloc_context(context)
+    if not bloc.is_empty():
+        remembered["memory_ask"] = float(remembered["memory_ask"]) + float(bloc["bloc_ask"])
+        remembered["memory_line"] = (String(remembered["memory_line"]) + " " + String(bloc["bloc_line"])).strip_edges()
+    looks.merge(remembered, true)
+    looks.merge(_v194_gear_context(), true)
     var rival_for_sale := int(context.get("rival_idx", -1))
     if rival_for_sale >= 0 and rival_for_sale < rivals.size() and not merger_used and String(pos_info["band"]) == "DISTRESSED":
         looks["fire_sale_price"] = _v193_rival_sale_price(rivals[rival_for_sale])
@@ -2259,6 +2267,7 @@ func _process(delta: float) -> void:
     _update_campus_role_motion(delta)
     _v192_update_hails(delta)
     _v193_update_ticker(delta)
+    _v196_frame()
     v191_label_scan -= delta
     if v191_label_scan <= 0.0:
         v191_label_scan = 0.2
@@ -2554,6 +2563,9 @@ func _open_entity(idx: int) -> void:
     if person >= 0 and is_instance_valid(dialog_text):
         var e2: Dictionary = entities[idx]
         var pitch := _v192_pitch_for(e2)
+        var remembered := String(_v194_memory_context(_v194_key_for_entity(e2)).get("memory_line", ""))
+        if remembered != "":
+            pitch = remembered
         v192_hails.erase(String(e2.get("name", "")))
         dialog_text.text = "\u201c%s\u201d\n\n%s" % [pitch, dialog_text.text]
 
@@ -2707,6 +2719,7 @@ func _v192_update_hails(delta: float) -> void:
         var h: Dictionary = v192_hails[key]
         h["left"] = float(h["left"]) - delta
         if float(h["left"]) <= 0.0:
+            _v194_note_ignored(String(h.get("mkey", "")))
             v192_hails.erase(key)
     v192_hail_cooldown -= delta
     if v192_hail_cooldown > 0.0:
@@ -2728,7 +2741,7 @@ func _v192_update_hails(delta: float) -> void:
     var pick: Dictionary = nearby[v192_rng.randi_range(0, nearby.size() - 1)]
     var bank: Array = _v193_hail_bank(pick)
     var text := _v192_fill(String(bank[v192_rng.randi_range(0, bank.size() - 1)]), pick)
-    v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS}
+    v192_hails[String(pick.get("name", ""))] = {"text": text, "left": V192_HAIL_SECONDS, "mkey": _v194_key_for_entity(pick)}
 
 func _v192_draw_hail(entity: Dictionary, foot: Vector2) -> void:
     var key := String(entity.get("name", ""))
@@ -2904,6 +2917,9 @@ func _merge_rival(rival_idx: int) -> void:
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
         var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
         _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+        for i in range(rivals.size()):
+            if i != rival_idx:
+                _v194_remember("rival:%d" % i, "you_merged", {"target": String(rivals[rival_idx]["name"])})
 
 func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
     var rival: Dictionary = rivals[rival_idx]
@@ -2952,6 +2968,7 @@ func _run_rival_month(rival: Dictionary) -> void:
     if bool(rival.get("merged", false)):
         return
     _v193_report_rival_month(rival, before)
+    _v195_rival_month(rival, before)
     _v193_ai_deal(rival)
     var band := String(_v193_rival_position(rival)["band"])
     if band == "DISTRESSED" and String(rival.get("v193_band", "")) != "DISTRESSED":
@@ -2997,7 +3014,7 @@ func _v193_ai_deal(rival: Dictionary) -> void:
     var others: Array = []
     for raw in rivals:
         var other: Dictionary = raw
-        if other != rival and not bool(other.get("merged", false)):
+        if other != rival and not bool(other.get("merged", false)) and _v195_can_trade(rival, other):
             others.append(other)
     if others.is_empty():
         return
@@ -3013,6 +3030,7 @@ func _v193_ai_deal(rival: Dictionary) -> void:
             buyer["machines"] = int(buyer.get("machines", 0)) + lot
             buyer["cash"] = float(buyer["cash"]) - price
             _v193_post("%s scoops up %d miners from cash-strapped %s for %s" % [String(buyer["name"]), lot, String(rival["name"]), _v193_short(price)])
+            _v195_note_ai_deal(rival, buyer, "fire_sale")
             return
     var spare := float(rival.get("mw", 0.0)) - float(machines) * 0.006
     if spare >= 0.3:
@@ -3023,6 +3041,7 @@ func _v193_ai_deal(rival: Dictionary) -> void:
             buyer["mw"] = float(buyer.get("mw", 0.0)) + 0.25
             buyer["cash"] = float(buyer["cash"]) - lease_price
             _v193_post("%s sells 0.25 MW of spare power to %s for %s" % [String(rival["name"]), String(buyer["name"]), _v193_short(lease_price)])
+            _v195_note_ai_deal(rival, buyer, "power")
             return
     if float(rival.get("cash", 0.0)) > 40000.0:
         var partner: Dictionary = PARTNERS[v193_rng.randi_range(0, PARTNERS.size() - 1)]
@@ -3064,6 +3083,8 @@ func _v193_market_month() -> void:
         entry["band"] = band
 
 func _v193_post_player_deal(result: Dictionary) -> void:
+    _v194_remember_deal(result)
+    _v195_note_player_deal(result)
     var you := String(player.get("name", "You"))
     var them := String(result.get("opponent_company", "a counterparty"))
     var outcome := String(result.get("outcome", ""))
@@ -3075,6 +3096,10 @@ func _v193_post_player_deal(result: Dictionary) -> void:
         _v193_post("%s walks away from %s talks" % [you, them])
 
 func _v193_post(text: String) -> void:
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not bool(rival.get("merged", false)) and text.contains(String(rival["name"])) and not text.to_lower().contains(String(player.get("name", "\u0000")).to_lower()):
+            _v194_remember("rival:%d" % i, "news", {"headline": text})
     v193_news.push_front({"text": text, "turn": turn})
     while v193_news.size() > V193_NEWS_LIMIT:
         v193_news.pop_back()
@@ -3111,7 +3136,13 @@ func _v193_build_ticker() -> void:
     tag_style.bg_color = Color("6ff0a8")
     tag_style.set_corner_radius_all(4)
     v193_ticker_tag.add_theme_stylebox_override("normal", tag_style)
+    v193_ticker_tag.mouse_filter = Control.MOUSE_FILTER_STOP
+    v193_ticker_tag.tooltip_text = "Click or press N: in-game HASHWIRE or live news"
+    v193_ticker_tag.gui_input.connect(func(event: InputEvent) -> void:
+        if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+            v194_toggle_news())
     bar.add_child(v193_ticker_tag)
+    _v194_load_news_mode()
     v193_ticker_clip = Control.new()
     v193_ticker_clip.position = Vector2(122.0, 0.0)
     v193_ticker_clip.size = Vector2(1148.0, 32.0)
@@ -3128,6 +3159,14 @@ func _v193_build_ticker() -> void:
         _v193_post("Markets open: every company on the map is now dealing live")
 
 func _v193_ticker_text() -> String:
+    if v194_news_mode == "live":
+        if not v194_live_items.is_empty():
+            return "     \u25c6     ".join(v194_live_items)
+        var note := "LIVE NEWS LOADING FROM BITCOINVERSUS.TECH" if v194_live_status == "loading" else "LIVE NEWS OFFLINE, SHOWING HASHWIRE"
+        return note + "     \u25c6     " + _v194_hashwire_text()
+    return _v194_hashwire_text()
+
+func _v194_hashwire_text() -> String:
     var parts: Array[String] = []
     for i in range(mini(8, v193_news.size())):
         parts.append(String(Dictionary(v193_news[i])["text"]))
@@ -3152,6 +3191,7 @@ func _v193_update_ticker(delta: float) -> void:
         v193_ticker_dirty = false
     v193_ticker_label.position.x = roundf(v193_ticker_x)
     v193_ticker_flash = maxf(0.0, v193_ticker_flash - delta * 1.5)
+    _v194_live_tick(delta)
     v193_ticker_tag.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.6, 1.6, 1.2), v193_ticker_flash)
 
 func debug_v193_news() -> Array:
@@ -3164,3 +3204,1395 @@ func debug_v193_run_market_months(months: int) -> void:
             if not bool(rival.get("merged", false)) and rival.has("personality"):
                 _run_rival_month(rival)
         _v193_market_month()
+
+# ---------------------------------------------------------------------------
+# v0.193 reps remember you. Deals (fair or squeezed), lowballs, walkouts on
+# either side, pitches you walked past, headlines about their company and
+# your acquisitions all become memories that change what they say, how
+# patient they are and where they open.
+# ---------------------------------------------------------------------------
+
+const V194_MEMORY_LIMIT := 8
+
+var v194_memory: Dictionary = {}
+var v194_active_key: String = ""
+
+func _v194_key_for_context(context: Dictionary) -> String:
+    var rival_idx := int(context.get("rival_idx", -1))
+    if rival_idx >= 0:
+        return "rival:%d" % rival_idx
+    var supplier := String(context.get("computer_company_id", ""))
+    if supplier != "":
+        return "supplier:" + supplier
+    var partner_idx := int(context.get("partner_idx", -1))
+    if partner_idx >= 0 and partner_idx < PARTNERS.size():
+        return "partner:" + String(PARTNERS[partner_idx]["id"])
+    return ""
+
+func _v194_key_for_entity(entity: Dictionary) -> String:
+    var kind := String(entity.get("kind", ""))
+    if kind == "rival_rep":
+        return "rival:%d" % int(entity.get("rival_idx", -1))
+    if kind == "partner_rep":
+        var idx := int(entity.get("partner_idx", -1))
+        if idx >= 0 and idx < PARTNERS.size():
+            return "partner:" + String(PARTNERS[idx]["id"])
+    return ""
+
+func _v194_remember(key: String, type: String, extra: Dictionary = {}) -> void:
+    if key == "":
+        return
+    var events: Array = v194_memory.get(key, [])
+    var event := extra.duplicate()
+    event["type"] = type
+    event["turn"] = turn
+    events.push_front(event)
+    while events.size() > V194_MEMORY_LIMIT:
+        events.pop_back()
+    v194_memory[key] = events
+
+func _v194_shift_relationship(key: String, delta: int) -> void:
+    if key.begins_with("rival:"):
+        var idx := int(key.get_slice(":", 1))
+        _v165_set_rival_relationship(idx, _v165_rival_relationship(idx) + delta)
+    elif key.begins_with("partner:"):
+        var id := key.get_slice(":", 1)
+        _v165_set_partner_relationship(id, _v165_partner_relationship(id) + delta)
+
+func _v194_relationship(key: String) -> int:
+    if key.begins_with("rival:"):
+        return _v165_rival_relationship(int(key.get_slice(":", 1)))
+    if key.begins_with("partner:"):
+        return _v165_partner_relationship(key.get_slice(":", 1))
+    return 50
+
+func _v194_remember_deal(result: Dictionary) -> void:
+    var key := v194_active_key
+    if key == "":
+        return
+    var outcome := String(result.get("outcome", ""))
+    var price := float(result.get("final_cost_usd", 0.0))
+    var ask := float(result.get("opening_ask", 0.0))
+    if int(result.get("lowballs", 0)) > 0:
+        _v194_remember(key, "lowballed")
+        _v194_shift_relationship(key, -2)
+    if bool(result.get("success", false)):
+        if ask > 0.0 and price < ask * 0.88:
+            # A closed deal still builds the relationship; being squeezed only
+            # makes them warier next time (higher ask, less patience).
+            _v194_remember(key, "squeezed", {"price": price})
+        else:
+            # Deal outcomes already move the relationship; memory only adds
+            # what nothing else tracks (lowballs, pitches you walked past).
+            _v194_remember(key, "fair", {"price": price})
+    elif outcome == "they_walked":
+        _v194_remember(key, "they_walked")
+    elif outcome == "walked_away":
+        _v194_remember(key, "you_walked")
+
+func _v194_note_ignored(key: String) -> void:
+    if key == "":
+        return
+    var events: Array = v194_memory.get(key, [])
+    for raw in events:
+        var e: Dictionary = raw
+        if String(e["type"]) == "ignored" and int(e["turn"]) == turn:
+            return
+    _v194_remember(key, "ignored")
+    _v194_shift_relationship(key, -1)
+
+## The newest memory decides the line; grudges cost patience and push their
+## opening ask up, goodwill does the opposite.
+func _v194_memory_context(key: String) -> Dictionary:
+    var out := {"memory_line": "", "memory_patience": 0, "memory_ask": 0.0}
+    if key == "":
+        return out
+    var events: Array = v194_memory.get(key, [])
+    var rel := _v194_relationship(key)
+    if events.is_empty():
+        if key.begins_with("rival:"):
+            var me := int(key.get_slice(":", 1))
+            var foes := _v195_enemies_of(me)
+            var friends := _v195_allies_of(me)
+            if not foes.is_empty():
+                out["memory_line"] = "You've seen the news about us and %s. Pick your side carefully." % _v195_rname(foes[0])
+                return out
+            if not friends.is_empty():
+                out["memory_line"] = "Our alliance with %s is strong. Cross one of us, you cross both." % _v195_rname(friends[0])
+                return out
+        if rel >= 75:
+            out["memory_line"] = "Always good to see you. Our team still talks about working with you."
+            out["memory_patience"] = 1
+        elif rel <= 30:
+            out["memory_line"] = "Let's keep this strictly professional."
+            out["memory_patience"] = -1
+        return out
+    var e: Dictionary = events[0]
+    var you := String(player.get("name", "you"))
+    match String(e["type"]):
+        "fair":
+            out["memory_line"] = "Last deal went smooth. Let's keep the streak going."
+            out["memory_patience"] = 1
+            out["memory_ask"] = -0.02
+        "squeezed":
+            out["memory_line"] = "You squeezed us hard on the last deal (%s). I haven't forgotten." % _v191_money(float(e.get("price", 0.0)))
+            out["memory_patience"] = -1
+            out["memory_ask"] = 0.04
+        "lowballed":
+            out["memory_line"] = "No insulting numbers this time, okay? My board still brings it up."
+            out["memory_patience"] = -1
+            out["memory_ask"] = 0.02
+        "they_walked":
+            out["memory_line"] = "Last time I walked out. I hope %s brought a better number." % you
+            out["memory_ask"] = 0.02
+        "you_walked":
+            out["memory_line"] = "You walked away from the table last time. What's changed?"
+        "ignored":
+            out["memory_line"] = "You walked right past me last time. Busy day, or busy ignoring us?"
+            out["memory_patience"] = -1
+        "news":
+            var headline := String(e.get("headline", ""))
+            if headline.contains("cash crunch") or headline.contains("cash-strapped") or headline.contains("misses"):
+                out["memory_line"] = "Yes, I saw HASHWIRE too: \u201c%s.\u201d We could use a win, honestly." % headline
+                out["memory_patience"] = 1
+            else:
+                out["memory_line"] = "You saw the headline: \u201c%s.\u201d It doesn't change our price." % headline
+                out["memory_ask"] = 0.02
+        "declined":
+            out["memory_line"] = "You turned down our %s offer. We took note." % String(e.get("kind", "last")).replace("_", " ")
+            out["memory_ask"] = 0.02
+        "favor":
+            out["memory_line"] = "We haven't forgotten your deposit. As promised, this one's on better terms."
+            out["memory_ask"] = -0.10
+            out["memory_patience"] = 1
+        "kept_word":
+            out["memory_line"] = "You kept your word. In this business, that's rare. Let's talk."
+            out["memory_patience"] = 2
+            out["memory_ask"] = -0.04
+        "broke_word":
+            out["memory_line"] = "You made us a promise and broke it. Give me one reason to trust this number."
+            out["memory_patience"] = -2
+            out["memory_ask"] = 0.06
+        "dealt_with_enemy":
+            out["memory_line"] = "Heard you've been doing business with %s. Interesting choice of friends." % String(e.get("target", "our rivals"))
+            out["memory_ask"] = 0.03
+        "you_merged":
+            out["memory_line"] = "Everyone's talking about your %s acquisition. Impressive, and a little scary." % String(e.get("target", "rival"))
+            out["memory_patience"] = 1
+            out["memory_ask"] = -0.02
+    return out
+
+func debug_v194_memory(key: String) -> Array:
+    return Array(v194_memory.get(key, [])).duplicate(true)
+
+# ---------------------------------------------------------------------------
+# v0.193 gear. Buy and upgrade in the wardrobe; it changes how you negotiate.
+# ---------------------------------------------------------------------------
+
+const V194_GEAR := {
+    "scouter": [
+        {"name": "Stock Scouter", "cost": 0.0, "note": "No bonus"},
+        {"name": "Pro Scouter", "cost": 8000.0, "leverage": 5, "note": "+5 leverage in deals"},
+        {"name": "Elite Scouter", "cost": 20000.0, "leverage": 10, "note": "+10 leverage in deals"},
+        {"name": "Quantum Scouter", "cost": 45000.0, "leverage": 15, "reads_floor": true, "note": "+15 leverage, reads their real floor price"},
+    ],
+    "tablet": [
+        {"name": "No Deal Tablet", "cost": 0.0, "note": "No bonus"},
+        {"name": "Ledger Tablet", "cost": 6000.0, "reputation": 5, "note": "+5 reputation in deals"},
+        {"name": "Executive Tablet", "cost": 15000.0, "reputation": 10, "note": "+10 reputation in deals"},
+        {"name": "Oracle Tablet", "cost": 35000.0, "reputation": 15, "patience": 1, "note": "+15 reputation, +1 counterparty patience"},
+    ],
+}
+const V194_GEAR_SLOTS := ["scouter", "tablet"]
+
+var v194_gear_panel: Panel
+var v194_gear_buttons: Dictionary = {}
+var v194_gear_labels: Dictionary = {}
+var v194_gear_feedback: Label
+
+func _v194_gear_tier(slot: String) -> int:
+    var gear: Dictionary = player.get("gear", {})
+    return clampi(int(gear.get(slot, 0)), 0, Array(V194_GEAR[slot]).size() - 1)
+
+func _v194_gear_item(slot: String) -> Dictionary:
+    return Array(V194_GEAR[slot])[_v194_gear_tier(slot)]
+
+func v194_upgrade_gear(slot: String) -> bool:
+    var tier := _v194_gear_tier(slot)
+    var tiers: Array = V194_GEAR[slot]
+    if tier >= tiers.size() - 1:
+        _v194_gear_say("%s is fully upgraded." % String(tiers[tier]["name"]))
+        return false
+    var next: Dictionary = tiers[tier + 1]
+    var cost := float(next["cost"])
+    if float(player.get("cash", 0.0)) < cost:
+        _v194_gear_say("Need %s game cash for the %s." % [_v191_money(cost), String(next["name"])])
+        return false
+    player["cash"] = float(player["cash"]) - cost
+    var gear: Dictionary = player.get("gear", {}).duplicate()
+    gear[slot] = tier + 1
+    player["gear"] = gear
+    _v194_gear_say("Upgraded to the %s for %s. %s." % [String(next["name"]), _v191_money(cost), String(next["note"])])
+    if has_method("_refresh_ui"):
+        call("_refresh_ui")
+    _v194_refresh_gear()
+    return true
+
+func _v194_gear_context() -> Dictionary:
+    var scouter := _v194_gear_item("scouter")
+    var tablet := _v194_gear_item("tablet")
+    var outfit_cost := CharacterCustomization.outfit_cost(int(player.get("outfit_idx", CharacterCustomization.DEFAULT_OUTFIT)))
+    var presence := 1 if outfit_cost >= 35000.0 else 0
+    var parts: Array[String] = []
+    for item in [scouter, tablet]:
+        if float(Dictionary(item)["cost"]) > 0.0:
+            parts.append(String(Dictionary(item)["name"]).to_upper())
+    if presence > 0:
+        parts.append("PRESENCE +1")
+    return {
+        "gear_leverage": int(scouter.get("leverage", 0)),
+        "gear_reputation": int(tablet.get("reputation", 0)),
+        "gear_patience": int(tablet.get("patience", 0)) + presence,
+        "gear_reads_floor": bool(scouter.get("reads_floor", false)),
+        "gear_label": " + ".join(parts),
+    }
+
+func _show_wardrobe() -> void:
+    super._show_wardrobe()
+    _v194_build_gear_panel()
+    _v194_refresh_gear()
+
+func _v194_build_gear_panel() -> void:
+    if v194_gear_panel != null or not is_instance_valid(wardrobe_layer):
+        return
+    v194_gear_panel = Panel.new()
+    v194_gear_panel.name = "GearPanel"
+    v194_gear_panel.position = Vector2(420.0, 110.0)
+    v194_gear_panel.size = Vector2(466.0, 330.0)
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("06141df5")
+    style.border_color = Color("6ff0a8")
+    style.set_border_width_all(3)
+    style.set_corner_radius_all(8)
+    v194_gear_panel.add_theme_stylebox_override("panel", style)
+    wardrobe_layer.add_child(v194_gear_panel)
+    var title := Label.new()
+    title.text = "GEAR // UPGRADES THAT CHANGE DEALS"
+    title.position = Vector2(16.0, 12.0)
+    title.size = Vector2(434.0, 28.0)
+    title.add_theme_font_size_override("font_size", 18)
+    title.add_theme_color_override("font_color", Color("6ff0a8"))
+    v194_gear_panel.add_child(title)
+    var y := 50.0
+    for slot in V194_GEAR_SLOTS:
+        var label := Label.new()
+        label.position = Vector2(16.0, y)
+        label.size = Vector2(434.0, 44.0)
+        label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        label.add_theme_font_size_override("font_size", 13)
+        label.add_theme_color_override("font_color", Color("d8e8e0"))
+        v194_gear_panel.add_child(label)
+        v194_gear_labels[slot] = label
+        var button := Button.new()
+        button.position = Vector2(16.0, y + 48.0)
+        button.size = Vector2(434.0, 40.0)
+        button.add_theme_font_size_override("font_size", 14)
+        button.pressed.connect(func() -> void: v194_upgrade_gear(slot))
+        v194_gear_panel.add_child(button)
+        v194_gear_buttons[slot] = button
+        y += 106.0
+    v194_gear_feedback = Label.new()
+    v194_gear_feedback.position = Vector2(16.0, y + 2.0)
+    v194_gear_feedback.size = Vector2(434.0, 60.0)
+    v194_gear_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    v194_gear_feedback.add_theme_font_size_override("font_size", 13)
+    v194_gear_feedback.add_theme_color_override("font_color", Color("ffd36e"))
+    v194_gear_feedback.text = "Outfits worth $35,000 or more add +1 presence: counterparties start one point more patient."
+    v194_gear_panel.add_child(v194_gear_feedback)
+
+func _v194_refresh_gear() -> void:
+    if v194_gear_panel == null:
+        return
+    for slot in V194_GEAR_SLOTS:
+        var tiers: Array = V194_GEAR[slot]
+        var tier := _v194_gear_tier(slot)
+        var item: Dictionary = tiers[tier]
+        (v194_gear_labels[slot] as Label).text = "%s  (tier %d/%d)\n%s" % [String(item["name"]).to_upper(), tier, tiers.size() - 1, String(item["note"])]
+        var button := v194_gear_buttons[slot] as Button
+        if tier >= tiers.size() - 1:
+            button.text = "FULLY UPGRADED"
+            button.disabled = true
+        else:
+            var next: Dictionary = tiers[tier + 1]
+            button.text = "UPGRADE TO %s  //  %s" % [String(next["name"]).to_upper(), _v191_money(float(next["cost"]))]
+            button.disabled = false
+
+func _v194_gear_say(text: String) -> void:
+    if is_instance_valid(v194_gear_feedback):
+        v194_gear_feedback.text = text
+    _feedback(text)
+
+# ---------------------------------------------------------------------------
+# v0.193 news mode: HASHWIRE (this game's own market) or LIVE (real headlines
+# from bitcoinversus.tech). Click the tag or press N; the choice is saved.
+# ---------------------------------------------------------------------------
+
+const V194_LIVE_URL := "https://bitcoinversus.tech/wp-json/wp/v2/posts?per_page=40&_fields=title,date,link"
+const V194_SETTINGS := "user://hashrace_settings.cfg"
+const V194_LIVE_REFRESH := 300.0
+
+var v194_news_mode: String = "hashwire"
+var v194_live_items: Array[String] = []
+var v194_live_status: String = ""
+var v194_live_timer: float = 0.0
+var v194_http: HTTPRequest
+
+func _v194_load_news_mode() -> void:
+    var cfg := ConfigFile.new()
+    if cfg.load(V194_SETTINGS) == OK:
+        v194_news_mode = String(cfg.get_value("news", "mode", "hashwire"))
+    _v194_apply_news_mode()
+
+func v194_toggle_news() -> String:
+    v194_news_mode = "live" if v194_news_mode == "hashwire" else "hashwire"
+    var cfg := ConfigFile.new()
+    cfg.load(V194_SETTINGS)
+    cfg.set_value("news", "mode", v194_news_mode)
+    cfg.save(V194_SETTINGS)
+    _v194_apply_news_mode()
+    return v194_news_mode
+
+func _v194_apply_news_mode() -> void:
+    if is_instance_valid(v193_ticker_tag):
+        var live := v194_news_mode == "live"
+        v193_ticker_tag.text = " LIVE NEWS " if live else " HASHWIRE "
+        var tag_style := StyleBoxFlat.new()
+        tag_style.bg_color = Color("ff5c68") if live else Color("6ff0a8")
+        tag_style.set_corner_radius_all(4)
+        v193_ticker_tag.add_theme_stylebox_override("normal", tag_style)
+    if v194_news_mode == "live" and v194_live_items.is_empty():
+        v194_live_timer = 0.0
+    if is_instance_valid(v193_ticker_label):
+        v193_ticker_label.text = _v193_ticker_text()
+        v193_ticker_x = v193_ticker_clip.size.x if is_instance_valid(v193_ticker_clip) else 0.0
+        v193_ticker_dirty = false
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_N:
+        if not (is_instance_valid(dialog_panel) and dialog_panel.visible):
+            v194_toggle_news()
+            get_viewport().set_input_as_handled()
+            return
+    super._unhandled_input(event)
+
+func _v194_live_tick(delta: float) -> void:
+    if v194_news_mode != "live":
+        return
+    v194_live_timer -= delta
+    if v194_live_timer > 0.0 or v194_live_status == "loading":
+        return
+    v194_live_timer = V194_LIVE_REFRESH
+    if v194_http == null:
+        v194_http = HTTPRequest.new()
+        v194_http.timeout = 12.0
+        add_child(v194_http)
+        v194_http.request_completed.connect(_v194_live_done)
+    v194_live_status = "loading"
+    if v194_http.request(V194_LIVE_URL, ["Accept: application/json", "User-Agent: HashRace"]) != OK:
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+
+func _v194_live_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+    if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+        v193_ticker_dirty = true
+        return
+    var items := v194_parse_live(body.get_string_from_utf8())
+    if items.is_empty():
+        v194_live_status = "offline"
+        v194_live_timer = 60.0
+        return
+    v194_live_items = items
+    v194_live_status = "ok"
+    v193_ticker_dirty = true
+    v193_ticker_flash = 1.0
+
+## Keeps news headlines and drops the site's "OS..." coding tutorials.
+func v194_parse_live(json_text: String) -> Array[String]:
+    var out: Array[String] = []
+    var parsed: Variant = JSON.parse_string(json_text)
+    if not parsed is Array:
+        return out
+    var tutorial := RegEx.new()
+    tutorial.compile("^OS[^\\s:]*\\.\\d+")
+    for raw in parsed:
+        if not raw is Dictionary:
+            continue
+        var title_v: Variant = Dictionary(raw).get("title", {})
+        var title := String(Dictionary(title_v).get("rendered", "")) if title_v is Dictionary else String(title_v)
+        title = _v194_decode(title).strip_edges()
+        if title == "" or tutorial.search(title) != null:
+            continue
+        out.append("BITCOIN VERSUS: " + title)
+        if out.size() >= 12:
+            break
+    return out
+
+func _v194_decode(text: String) -> String:
+    var tags := RegEx.new()
+    tags.compile("<[^>]*>")
+    text = tags.sub(text, "", true)
+    for pair in [["&amp;", "&"], ["&quot;", "\""], ["&#039;", "'"], ["&nbsp;", " "], ["&lt;", "<"], ["&gt;", ">"]]:
+        text = text.replace(pair[0], pair[1])
+    var numeric := RegEx.new()
+    numeric.compile("&#(\\d+);")
+    var m := numeric.search(text)
+    while m != null:
+        text = text.substr(0, m.get_start()) + char(int(m.get_string(1))) + text.substr(m.get_end())
+        m = numeric.search(text)
+    return text
+
+# ===========================================================================
+# v0.194 RIVAL STORYLINES
+# Rivals have ties with each other (feuds and alliances that form from what
+# they actually do), they come to you with buyout bids, joint ventures,
+# partner poaching and alliance invitations, and their reps ask you for
+# favours with deadlines. Every choice, and every choice you don't make, is
+# remembered and reported on HASHWIRE.
+# ===========================================================================
+
+const V195_FEUD := -40
+const V195_ALLIANCE := 40
+const V195_OFFER_TURNS := 2
+const V195_MAX_REQUESTS := 2
+
+var v195_ties: Dictionary = {}
+var v195_tie_bands: Dictionary = {}
+var v195_offers: Array = []
+var v195_requests: Array = []
+var v195_story_log: Array = []
+var v195_player_bloc: Array = []
+var v195_last_turn: int = -1
+var v195_next_id: int = 1
+var v195_last_assets: Dictionary = {}
+var v195_prev_assets: Dictionary = {}
+var v195_queue: Array = []
+var v195_rng := RandomNumberGenerator.new()
+
+func _v195_tie_key(a: int, b: int) -> String:
+    return "%d:%d" % [mini(a, b), maxi(a, b)]
+
+func _v195_tie(a: int, b: int) -> int:
+    if a == b:
+        return 100
+    var key := _v195_tie_key(a, b)
+    if not v195_ties.has(key):
+        v195_ties[key] = v195_rng.randi_range(-12, 12)
+    return int(v195_ties[key])
+
+func _v195_live_rivals() -> Array[int]:
+    var out: Array[int] = []
+    for i in range(rivals.size()):
+        if not bool(Dictionary(rivals[i]).get("merged", false)):
+            out.append(i)
+    return out
+
+func _v195_rname(idx: int) -> String:
+    return String(Dictionary(rivals[idx]).get("name", "a rival"))
+
+func _v195_story(text: String, headline: bool = true) -> void:
+    v195_story_log.push_front({"turn": turn, "text": text})
+    while v195_story_log.size() > 40:
+        v195_story_log.pop_back()
+    if headline:
+        _v193_post(text)
+
+## Ties move with what rivals actually do; crossing a threshold is news.
+func _v195_shift_tie(a: int, b: int, delta: int, reason: String = "") -> void:
+    if a == b or a < 0 or b < 0:
+        return
+    var key := _v195_tie_key(a, b)
+    var value := clampi(_v195_tie(a, b) + delta, -100, 100)
+    v195_ties[key] = value
+    var band := "feud" if value <= V195_FEUD else ("alliance" if value >= V195_ALLIANCE else "neutral")
+    var before := String(v195_tie_bands.get(key, "neutral"))
+    if band == before:
+        return
+    v195_tie_bands[key] = band
+    var an := _v195_rname(a)
+    var bn := _v195_rname(b)
+    if band == "feud":
+        _v195_story("FEUD: %s and %s turn on each other%s" % [an, bn, (" over " + reason) if reason != "" else ""])
+    elif band == "alliance":
+        _v195_story("ALLIANCE: %s and %s announce a mining alliance%s" % [an, bn, (" after " + reason) if reason != "" else ""])
+    elif before == "feud":
+        _v195_story("%s and %s bury the hatchet" % [an, bn])
+    elif before == "alliance":
+        _v195_story("%s and %s quietly end their alliance" % [an, bn])
+
+func _v195_allies_of(idx: int) -> Array[int]:
+    var out: Array[int] = []
+    for other in _v195_live_rivals():
+        if other != idx and _v195_tie(idx, other) >= V195_ALLIANCE:
+            out.append(other)
+    return out
+
+func _v195_enemies_of(idx: int) -> Array[int]:
+    var out: Array[int] = []
+    for other in _v195_live_rivals():
+        if other != idx and _v195_tie(idx, other) <= V195_FEUD:
+            out.append(other)
+    return out
+
+func _v195_rival_index(rival: Dictionary) -> int:
+    for i in range(rivals.size()):
+        if rivals[i] == rival:
+            return i
+    return -1
+
+## Monthly: rivals that chase the same things grow apart, rivals that trade
+## grow closer, and feuds and alliances act.
+func _v195_rival_month(rival: Dictionary, before: Dictionary) -> void:
+    var me := _v195_rival_index(rival)
+    if me < 0:
+        return
+    var my_partner := String(rival.get("partner", "None"))
+    var bought_power := float(rival.get("mw", 0.0)) > float(before["mw"]) + 0.01
+    for other in _v195_live_rivals():
+        if other == me:
+            continue
+        var o: Dictionary = rivals[other]
+        if my_partner != "None" and my_partner == String(o.get("partner", "None")):
+            _v195_shift_tie(me, other, -3, "the same %s partners" % my_partner.to_lower())
+        if bought_power and bool(o.get("v195_bought_power", false)):
+            _v195_shift_tie(me, other, -4, "scarce grid power")
+        if v195_rng.randf() < 0.15:
+            _v195_shift_tie(me, other, v195_rng.randi_range(-3, 3))
+    rival["v195_bought_power"] = bought_power
+    # Feuds bite: undercut or poach a partner.
+    var enemies := _v195_enemies_of(me)
+    if not enemies.is_empty() and v195_rng.randf() < 0.18:
+        var target: int = enemies[v195_rng.randi_range(0, enemies.size() - 1)]
+        var t: Dictionary = rivals[target]
+        if String(t.get("partner", "None")) != "None" and v195_rng.randf() < 0.5:
+            rival["partner"] = String(t["partner"])
+            t["partner"] = "None"
+            _v195_story("%s poaches %s's %s partner in escalating feud" % [_v195_rname(me), _v195_rname(target), String(rival["partner"]).to_lower()])
+        else:
+            var hit := roundf(float(t.get("cash", 0.0)) * 0.04 / 100.0) * 100.0
+            t["cash"] = float(t["cash"]) - hit
+            _v195_story("%s undercuts %s on hosting rates; %s takes a %s hit" % [_v195_rname(me), _v195_rname(target), _v195_rname(target), _v193_short(hit)])
+    # Alliances bite too: a strong ally bails out a struggling one.
+    for ally in _v195_allies_of(me):
+        var a: Dictionary = rivals[ally]
+        var mine := float(_v193_rival_position(rival)["score"])
+        var theirs := float(_v193_rival_position(a)["score"])
+        if mine > 0.1 and theirs <= -0.3 and float(rival.get("cash", 0.0)) > 60000.0 and v195_rng.randf() < 0.35:
+            var rescue := roundf(float(rival["cash"]) * 0.12 / 100.0) * 100.0
+            rival["cash"] = float(rival["cash"]) - rescue
+            a["cash"] = float(a["cash"]) + rescue
+            _v195_shift_tie(me, ally, 6)
+            _v195_story("%s throws ally %s a %s lifeline" % [_v195_rname(me), _v195_rname(ally), _v193_short(rescue)])
+            break
+
+func _v195_note_ai_deal(seller: Dictionary, buyer: Dictionary, kind: String) -> void:
+    var s := _v195_rival_index(seller)
+    var b := _v195_rival_index(buyer)
+    if kind == "fire_sale":
+        _v195_shift_tie(s, b, -6, "a fire sale")
+    elif kind == "power":
+        _v195_shift_tie(s, b, 8, "a power deal")
+
+func _v195_can_trade(a: Dictionary, b: Dictionary) -> bool:
+    var ai := _v195_rival_index(a)
+    var bi := _v195_rival_index(b)
+    return ai < 0 or bi < 0 or _v195_tie(ai, bi) > V195_FEUD
+
+# -- quarter tick: offers and requests -------------------------------------------
+
+func _v195_turn_tick() -> void:
+    if v195_last_turn < 0:
+        v195_last_turn = turn
+        _v195_snapshot_assets()
+        return
+    if turn == v195_last_turn:
+        return
+    v195_last_turn = turn
+    v195_prev_assets = v195_last_assets.duplicate()
+    _v195_snapshot_assets()
+    _v195_expire()
+    _v195_check_requests()
+    if v195_rng.randf() < 0.7:
+        _v195_make_offer()
+    if v195_requests.size() < V195_MAX_REQUESTS and v195_rng.randf() < 0.45:
+        _v195_make_request()
+    _v195_autosave()
+
+func _v195_snapshot_assets() -> void:
+    v195_last_assets = {"YOU": _asset_value()}
+    for i in range(rivals.size()):
+        v195_last_assets[_v195_rname(i)] = _rival_asset_value(rivals[i])
+
+func _v195_new_id() -> int:
+    v195_next_id += 1
+    return v195_next_id
+
+func _v195_make_offer() -> void:
+    var live := _v195_live_rivals()
+    if live.is_empty():
+        return
+    var rank := _player_league_rank()
+    var choices: Array[String] = []
+    if rank >= 6 or float(player.get("cash", 0.0)) < 40000.0:
+        choices.append("buyout")
+    if rank <= 4:
+        choices.append("joint_venture")
+    if not signed_partners.is_empty():
+        choices.append("poach")
+    for i in live:
+        if not _v195_allies_of(i).is_empty() and not v195_player_bloc.has(i):
+            choices.append("alliance_invite")
+            break
+    choices.append("joint_venture")
+    var kind := choices[v195_rng.randi_range(0, choices.size() - 1)]
+    var who: int = live[v195_rng.randi_range(0, live.size() - 1)]
+    var offer := {"id": _v195_new_id(), "kind": kind, "rival": who, "made": turn, "expires": turn + V195_OFFER_TURNS}
+    var rn := _v195_rname(who)
+    match kind:
+        "buyout":
+            var lot := clampi(int(int(player.get("machines", 0)) * 0.25), 2, 60)
+            if int(player.get("machines", 0)) < 4:
+                return
+            offer["machines"] = lot
+            offer["price"] = roundf(float(lot) * 700.0 * v195_rng.randf_range(0.85, 1.15) / 100.0) * 100.0
+            offer["pitch"] = "We see an opportunity to optimize your footprint. %s will take %d of your miners off your hands for %s, cash today." % [rn, lot, _v191_money(float(offer["price"]))]
+        "joint_venture":
+            offer["cost"] = roundf(v195_rng.randf_range(25000.0, 60000.0) / 1000.0) * 1000.0
+            offer["mw"] = 0.5 if float(offer["cost"]) >= 45000.0 else 0.25
+            offer["pitch"] = "Let's build something bigger than either of us. Put in %s and %s co-develops %.2f MW with you this quarter." % [_v191_money(float(offer["cost"])), rn, float(offer["mw"])]
+        "poach":
+            var ids: Array = signed_partners.keys()
+            var pid := String(ids[v195_rng.randi_range(0, ids.size() - 1)])
+            var pname := pid
+            for raw in PARTNERS:
+                if String(Dictionary(raw)["id"]) == pid:
+                    pname = String(Dictionary(raw)["name"])
+            offer["partner_id"] = pid
+            offer["partner_name"] = pname
+            offer["cost"] = roundf(v195_rng.randf_range(6000.0, 18000.0) / 500.0) * 500.0
+            offer["pitch"] = "Heads up: %s is courting %s with a richer contract. Match it with a %s retention bonus or they walk." % [rn, pname, _v191_money(float(offer["cost"]))]
+        "alliance_invite":
+            var bloc: Array[int] = [who]
+            bloc.append_array(_v195_allies_of(who))
+            if bloc.size() < 2:
+                for i in live:
+                    if not _v195_allies_of(i).is_empty():
+                        who = i
+                        bloc = [i]
+                        bloc.append_array(_v195_allies_of(i))
+                        break
+            offer["rival"] = who
+            offer["bloc"] = bloc
+            var names: Array[String] = []
+            for i in bloc:
+                names.append(_v195_rname(i))
+            offer["pitch"] = "Our alliance (%s) wants you in. Members get friendly pricing; our enemies become yours." % ", ".join(names)
+    v195_offers.append(offer)
+    v195_queue.append(int(offer["id"]))
+    _v195_story("%s makes %s a %s offer" % [_v195_rname(int(offer["rival"])), String(player.get("name", "you")), kind.replace("_", " ")], false)
+
+func _v195_rep_entity_for(rival_idx: int) -> Dictionary:
+    for raw in entities:
+        var e: Dictionary = raw
+        if String(e.get("kind", "")) == "rival_rep" and int(e.get("rival_idx", -2)) == rival_idx:
+            return e
+    return {}
+
+func _v195_open_offer(offer_id: int) -> void:
+    var offer := _v195_find(v195_offers, offer_id)
+    if offer.is_empty():
+        return
+    var who := int(offer["rival"])
+    var rep_name := _v193_rival_rep_name(rivals[who])
+    _open_message("INCOMING // %s" % _v195_rname(who).to_upper(), "%s, %s:\n\u201c%s\u201d\nExpires after quarter %d. Ignoring it is an answer too." % [rep_name, _v195_rname(who), String(offer["pitch"]), int(offer["expires"])])
+    if navigation_installed:
+        _activate_workspace("dialog")
+    if is_instance_valid(toast_label):
+        toast_label.visible = false
+    var rep := _v195_rep_entity_for(who)
+    if not rep.is_empty():
+        _v191_set_portrait(_npc_cast_index(rep))
+    _set_actions([
+        {"label": "ACCEPT", "call": Callable(self, "v195_answer_offer").bind(offer_id, true)},
+        {"label": "DECLINE", "call": Callable(self, "v195_answer_offer").bind(offer_id, false)},
+        {"label": "THINK ABOUT IT", "call": Callable(self, "_v195_close_dialog")},
+    ])
+
+func _v195_close_dialog() -> void:
+    if is_instance_valid(dialog_panel):
+        dialog_panel.visible = false
+
+func _v195_find(list: Array, id: int) -> Dictionary:
+    for raw in list:
+        var d: Dictionary = raw
+        if int(d.get("id", -1)) == id:
+            return d
+    return {}
+
+func v195_answer_offer(offer_id: int, accept: bool) -> String:
+    var offer := _v195_find(v195_offers, offer_id)
+    if offer.is_empty():
+        return "gone"
+    var who := int(offer["rival"])
+    var rn := _v195_rname(who)
+    var key := "rival:%d" % who
+    var you := String(player.get("name", "You"))
+    var result := ""
+    if accept:
+        match String(offer["kind"]):
+            "buyout":
+                var lot := mini(int(offer["machines"]), int(player.get("machines", 0)))
+                player["machines"] = int(player["machines"]) - lot
+                player["cash"] = float(player["cash"]) + float(offer["price"])
+                rivals[who]["machines"] = int(rivals[who].get("machines", 0)) + lot
+                rivals[who]["cash"] = float(rivals[who]["cash"]) - float(offer["price"])
+                _v194_shift_relationship(key, 6)
+                _v195_story("%s sells %d miners to %s for %s" % [you, lot, rn, _v193_short(float(offer["price"]))])
+            "joint_venture":
+                if float(player.get("cash", 0.0)) < float(offer["cost"]):
+                    _feedback("Need %s cash for the joint venture." % _v191_money(float(offer["cost"])))
+                    return "cash"
+                player["cash"] = float(player["cash"]) - float(offer["cost"])
+                player["mw"] = float(player.get("mw", 0.0)) + float(offer["mw"])
+                rivals[who]["mw"] = float(rivals[who].get("mw", 0.0)) + float(offer["mw"]) * 0.5
+                _v194_shift_relationship(key, 10)
+                _v194_remember(key, "fair", {"price": float(offer["cost"])})
+                _v195_story("%s and %s launch %.2f MW joint venture" % [you, rn, float(offer["mw"])])
+            "poach":
+                if float(player.get("cash", 0.0)) < float(offer["cost"]):
+                    _feedback("Need %s cash to keep %s." % [_v191_money(float(offer["cost"])), String(offer["partner_name"])])
+                    return "cash"
+                player["cash"] = float(player["cash"]) - float(offer["cost"])
+                _v165_set_partner_relationship(String(offer["partner_id"]), _v165_partner_relationship(String(offer["partner_id"])) + 6)
+                _v194_shift_relationship(key, -4)
+                _v195_story("%s keeps %s out of %s's hands" % [you, String(offer["partner_name"]), rn])
+            "alliance_invite":
+                v195_player_bloc.clear()
+                for raw in Array(offer.get("bloc", [who])):
+                    var member := int(raw)
+                    v195_player_bloc.append(member)
+                    _v194_shift_relationship("rival:%d" % member, 10)
+                    for enemy in _v195_enemies_of(member):
+                        _v194_shift_relationship("rival:%d" % enemy, -8)
+                _v195_story("%s joins the %s alliance" % [you, rn])
+        result = "accepted"
+    else:
+        match String(offer["kind"]):
+            "poach":
+                _v165_set_partner_relationship(String(offer["partner_id"]), _v165_partner_relationship(String(offer["partner_id"])) - 15)
+                rivals[who]["partner"] = "Infrastructure"
+                _v195_story("%s lures %s away from %s" % [rn, String(offer["partner_name"]), you])
+            _:
+                _v194_shift_relationship(key, -2)
+        _v194_remember(key, "declined", {"kind": String(offer["kind"])})
+        result = "declined"
+    v195_offers.erase(offer)
+    _v195_close_dialog()
+    if has_method("_refresh_ui"):
+        call("_refresh_ui")
+    return result
+
+func _v195_expire() -> void:
+    for raw in v195_offers.duplicate():
+        var offer: Dictionary = raw
+        if turn > int(offer["expires"]):
+            var who := int(offer["rival"])
+            _v194_note_ignored("rival:%d" % who)
+            _v194_shift_relationship("rival:%d" % who, -1)
+            if String(offer["kind"]) == "poach":
+                _v165_set_partner_relationship(String(offer["partner_id"]), _v165_partner_relationship(String(offer["partner_id"])) - 15)
+                _v195_story("%s lures %s away while %s stays silent" % [_v195_rname(who), String(offer["partner_name"]), String(player.get("name", "you"))])
+            else:
+                _v195_story("%s's %s offer to %s expires unanswered" % [_v195_rname(who), String(offer["kind"]).replace("_", " "), String(player.get("name", "you"))], false)
+            v195_offers.erase(offer)
+
+# -- rep requests ---------------------------------------------------------------
+
+func _v195_make_request() -> void:
+    var candidates: Array = []
+    for raw in entities:
+        var e: Dictionary = raw
+        var k := _v194_key_for_entity(e)
+        if k != "" and _v194_relationship(k) >= 35:
+            var busy := false
+            for r in v195_requests:
+                if String(Dictionary(r)["key"]) == k:
+                    busy = true
+            if not busy:
+                candidates.append(e)
+    if candidates.is_empty():
+        return
+    var rep: Dictionary = candidates[v195_rng.randi_range(0, candidates.size() - 1)]
+    var k := _v194_key_for_entity(rep)
+    var req := {"id": _v195_new_id(), "key": k, "rep": String(rep.get("name", "A rep")), "made": turn, "due": turn + 2, "status": "offered"}
+    var kinds: Array[String] = ["capacity", "deposit"]
+    var live := _v195_live_rivals()
+    var my_rival := int(rep.get("rival_idx", -1))
+    var enemy := -1
+    if my_rival >= 0:
+        var enemies := _v195_enemies_of(my_rival)
+        if not enemies.is_empty():
+            enemy = enemies[0]
+    if enemy < 0 and not live.is_empty():
+        enemy = live[v195_rng.randi_range(0, live.size() - 1)]
+        if enemy == my_rival:
+            enemy = -1
+    if enemy >= 0:
+        kinds.append("exclusive")
+    var kind := kinds[v195_rng.randi_range(0, kinds.size() - 1)]
+    req["kind"] = kind
+    match kind:
+        "capacity":
+            req["target_mw"] = snappedf(float(player.get("mw", 0.0)) + 0.25, 0.01)
+            req["reward"] = roundf(v195_rng.randf_range(6000.0, 14000.0) / 500.0) * 500.0
+            req["ask"] = "We need a partner with real capacity. Get to %.2f MW by quarter %d and there's a %s referral fee in it for you." % [float(req["target_mw"]), int(req["due"]), _v191_money(float(req["reward"]))]
+        "deposit":
+            req["cost"] = roundf(v195_rng.randf_range(4000.0, 10000.0) / 500.0) * 500.0
+            req["ask"] = "Show of faith: put down %s now and your next deal with us comes in 10%% lower." % _v191_money(float(req["cost"]))
+        "exclusive":
+            req["enemy"] = enemy
+            req["reward"] = roundf(v195_rng.randf_range(5000.0, 12000.0) / 500.0) * 500.0
+            req["ask"] = "Do us a favour: no deals with %s until quarter %d. Keep your word and we'll make it worth %s." % [_v195_rname(enemy), int(req["due"]), _v191_money(float(req["reward"]))]
+    v195_requests.append(req)
+    v195_queue.append(int(req["id"]))
+
+func _v195_open_request(req_id: int) -> void:
+    var req := _v195_find(v195_requests, req_id)
+    if req.is_empty():
+        return
+    _open_message("FAVOUR // %s" % String(req["rep"]).to_upper(), "\u201c%s\u201d" % String(req["ask"]))
+    if navigation_installed:
+        _activate_workspace("dialog")
+    if is_instance_valid(toast_label):
+        toast_label.visible = false
+    for raw in entities:
+        var e: Dictionary = raw
+        if String(e.get("name", "")) == String(req["rep"]):
+            _v191_set_portrait(_npc_cast_index(e))
+    if String(req["status"]) == "offered":
+        _set_actions([
+            {"label": "YOU HAVE A DEAL", "call": Callable(self, "v195_answer_request").bind(req_id, true)},
+            {"label": "NOT THIS TIME", "call": Callable(self, "v195_answer_request").bind(req_id, false)},
+        ])
+    else:
+        _set_actions([{"label": "CLOSE", "call": Callable(self, "_v195_close_dialog")}])
+
+func v195_answer_request(req_id: int, accept: bool) -> String:
+    var req := _v195_find(v195_requests, req_id)
+    if req.is_empty():
+        return "gone"
+    var k := String(req["key"])
+    if not accept:
+        _v194_remember(k, "declined", {"kind": String(req["kind"])})
+        _v194_shift_relationship(k, -1)
+        v195_requests.erase(req)
+        _v195_close_dialog()
+        return "declined"
+    if String(req["kind"]) == "deposit":
+        if float(player.get("cash", 0.0)) < float(req["cost"]):
+            _feedback("Need %s cash for the deposit." % _v191_money(float(req["cost"])))
+            return "cash"
+        player["cash"] = float(player["cash"]) - float(req["cost"])
+        _v194_remember(k, "favor")
+        _v194_shift_relationship(k, 5)
+        _v195_story("%s puts down a deposit with %s" % [String(player.get("name", "You")), String(req["rep"])], false)
+        v195_requests.erase(req)
+        _v195_close_dialog()
+        return "paid"
+    req["status"] = "active"
+    _v195_story("%s promises %s: %s" % [String(player.get("name", "You")), String(req["rep"]), String(req["kind"])], false)
+    _v195_close_dialog()
+    return "active"
+
+func _v195_check_requests() -> void:
+    for raw in v195_requests.duplicate():
+        var req: Dictionary = raw
+        if String(req["status"]) == "offered":
+            if turn > int(req["due"]):
+                _v194_note_ignored(String(req["key"]))
+                v195_requests.erase(req)
+            continue
+        var k := String(req["key"])
+        var kind := String(req["kind"])
+        var done := false
+        var failed := false
+        if kind == "capacity" and float(player.get("mw", 0.0)) >= float(req["target_mw"]) - 0.001:
+            done = true
+        if kind == "exclusive" and bool(req.get("broken", false)):
+            failed = true
+        if not done and not failed and turn >= int(req["due"]):
+            if kind == "exclusive":
+                done = true
+            else:
+                failed = true
+        if done:
+            player["cash"] = float(player.get("cash", 0.0)) + float(req.get("reward", 0.0))
+            _v194_remember(k, "kept_word")
+            _v194_shift_relationship(k, 12)
+            _v195_story("%s keeps its word to %s and collects %s" % [String(player.get("name", "You")), String(req["rep"]), _v193_short(float(req.get("reward", 0.0)))])
+            v195_requests.erase(req)
+        elif failed:
+            _v194_remember(k, "broke_word")
+            _v194_shift_relationship(k, -12)
+            _v195_story("%s breaks its promise to %s" % [String(player.get("name", "You")), String(req["rep"])])
+            v195_requests.erase(req)
+
+## Closing a deal with a rival you promised to avoid breaks that promise.
+func _v195_note_player_deal(result: Dictionary) -> void:
+    if not bool(result.get("success", false)):
+        return
+    var with_rival := int(result.get("rival_idx", -1))
+    if with_rival < 0:
+        return
+    for raw in v195_requests:
+        var req: Dictionary = raw
+        if String(req["kind"]) == "exclusive" and String(req["status"]) == "active" and int(req.get("enemy", -2)) == with_rival:
+            req["broken"] = true
+    # Doing business with someone's enemy is noticed.
+    for enemy in _v195_enemies_of(with_rival):
+        _v194_remember("rival:%d" % enemy, "dealt_with_enemy", {"target": _v195_rname(with_rival)})
+
+## Bloc pricing: members are friendlier, their enemies tougher.
+func _v195_bloc_context(context: Dictionary) -> Dictionary:
+    var idx := int(context.get("rival_idx", -1))
+    if idx < 0 or v195_player_bloc.is_empty():
+        return {}
+    if v195_player_bloc.has(idx):
+        return {"bloc_ask": -0.04, "bloc_line": "Alliance pricing, as promised."}
+    for member in v195_player_bloc:
+        if _v195_tie(int(member), idx) <= V195_FEUD:
+            return {"bloc_ask": 0.05, "bloc_line": "You run with %s's crowd now. That costs extra here." % _v195_rname(int(member))}
+    return {}
+
+## Delivers queued offers and favours one at a time, when nothing else is open.
+func _v195_deliver() -> void:
+    if v195_queue.is_empty():
+        return
+    if is_instance_valid(dialog_panel) and dialog_panel.visible:
+        return
+    if has_method("_negotiation_is_active") and bool(call("_negotiation_is_active")):
+        return
+    var id := int(v195_queue.pop_front())
+    if not _v195_find(v195_offers, id).is_empty():
+        _v195_open_offer(id)
+    elif not _v195_find(v195_requests, id).is_empty():
+        _v195_open_request(id)
+
+func debug_v195_force_tick() -> void:
+    v195_last_turn = turn - 1
+    _v195_turn_tick()
+
+# ===========================================================================
+# v0.194 SAVE / LOAD, LEAGUE STANDINGS and STORYLINES JOURNAL
+# ===========================================================================
+
+const V196_SAVE_DIR := "user://saves"
+const V196_SLOTS := ["auto", "1", "2", "3"]
+const V196_SKIP := "(cache|_key$|texture|image|tween|timer|_anim|scan|flash|hover|drag|pending|ticker|portrait|http|live_|hails|capture|probe|debug|_rng$|queue|(^|_)(layer|panel|button|label|widget|overlay|popup|menu)s?($|_)|installed|active_workspace|boot|v196_)"
+
+var v196_layer: CanvasLayer
+var v196_panel: Panel
+var v196_title: Label
+var v196_body: RichTextLabel
+var v196_mode: String = ""
+var v196_profile: int = -2
+var v196_boot_frames: int = 0
+var v196_boot_done: bool = false
+var v196_nav_done: bool = false
+var v196_skip_re: RegEx
+
+func _v196_plain(value: Variant) -> bool:
+    match typeof(value):
+        TYPE_OBJECT:
+            return value == null
+        TYPE_CALLABLE, TYPE_SIGNAL, TYPE_RID:
+            return false
+        TYPE_ARRAY:
+            for item in value:
+                if not _v196_plain(item):
+                    return false
+            return true
+        TYPE_DICTIONARY:
+            for k in value:
+                if not _v196_plain(k) or not _v196_plain(value[k]):
+                    return false
+            return true
+    return true
+
+func _v196_skipped(var_name: String) -> bool:
+    if v196_skip_re == null:
+        v196_skip_re = RegEx.new()
+        v196_skip_re.compile(V196_SKIP)
+    return v196_skip_re.search(var_name) != null
+
+func _v196_path(slot: String) -> String:
+    return "%s/%s.save" % [V196_SAVE_DIR, slot]
+
+## Saves every plain game variable (company, rivals, relationships, memories,
+## storylines, market, news, gear) to a slot.
+func v196_save(slot: String) -> bool:
+    DirAccess.make_dir_recursive_absolute(V196_SAVE_DIR)
+    var state := {}
+    for prop in get_property_list():
+        if int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE == 0:
+            continue
+        var var_name := String(prop["name"])
+        if _v196_skipped(var_name):
+            continue
+        var value: Variant = get(var_name)
+        if value is Array and (value as Array).is_typed() and (value as Array).get_typed_builtin() == TYPE_OBJECT:
+            continue
+        if _v196_plain(value):
+            state[var_name] = value
+    var save := {
+        "format": 1,
+        "version": ProjectSettings.get_setting("application/config/version", ""),
+        "saved_at": Time.get_datetime_string_from_system(false, true),
+        "summary": "Turn %d  //  %s  //  assets %s  //  #%d in league" % [turn, String(player.get("name", "?")), _v191_money(_asset_value()), _player_league_rank()],
+        "state": state,
+    }
+    var file := FileAccess.open(_v196_path(slot), FileAccess.WRITE)
+    if file == null:
+        _feedback("Could not save to slot %s." % slot)
+        return false
+    file.store_var(save, false)
+    file.close()
+    return true
+
+func v196_slot_info(slot: String) -> Dictionary:
+    if not FileAccess.file_exists(_v196_path(slot)):
+        return {}
+    var file := FileAccess.open(_v196_path(slot), FileAccess.READ)
+    if file == null:
+        return {}
+    var data: Variant = file.get_var(false)
+    file.close()
+    if not data is Dictionary:
+        return {}
+    var d: Dictionary = data
+    return {"saved_at": String(d.get("saved_at", "")), "summary": String(d.get("summary", "")), "state": d.get("state", {})}
+
+func v196_load(slot: String) -> bool:
+    var info := v196_slot_info(slot)
+    if info.is_empty():
+        _feedback("No save in slot %s." % slot)
+        return false
+    var state: Dictionary = info["state"]
+    var current := {}
+    for prop in get_property_list():
+        if int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE != 0:
+            current[String(prop["name"])] = true
+    for var_name in state:
+        if not current.has(var_name) or _v196_skipped(String(var_name)):
+            continue
+        var saved: Variant = state[var_name]
+        var now: Variant = get(var_name)
+        var numeric := (typeof(now) == TYPE_INT or typeof(now) == TYPE_FLOAT) and (typeof(saved) == TYPE_INT or typeof(saved) == TYPE_FLOAT)
+        if typeof(now) != typeof(saved) and not numeric and now != null:
+            continue
+        if now is Array and (now as Array).is_typed():
+            if (now as Array).get_typed_builtin() == TYPE_OBJECT:
+                continue
+            (now as Array).assign(saved)
+        elif now is Dictionary and (now as Dictionary).is_typed():
+            (now as Dictionary).assign(saved)
+        else:
+            set(var_name, saved)
+    v192_hails.clear()
+    v195_queue.clear()
+    v193_ticker_dirty = true
+    if is_instance_valid(v193_ticker_label):
+        v193_ticker_label.text = _v193_ticker_text()
+    if has_method("_refresh_ui"):
+        call("_refresh_ui")
+    queue_redraw()
+    _feedback("Loaded %s." % String(info["summary"]))
+    return true
+
+func _v195_autosave() -> void:
+    if bool(get_meta("hashrace_whole_map_capture_camera", false)):
+        return
+    v196_save("auto")
+
+## Newest save across slots, for CONTINUE on the start screen.
+static func v196_newest_slot() -> String:
+    var best := ""
+    var best_time := 0
+    for slot in V196_SLOTS:
+        var path := "%s/%s.save" % [V196_SAVE_DIR, slot]
+        if FileAccess.file_exists(path):
+            var t := FileAccess.get_modified_time(path)
+            if t > best_time:
+                best_time = t
+                best = slot
+    return best
+
+# -- boot, navigation, per-frame --------------------------------------------------
+
+func _v196_frame() -> void:
+    if not v196_boot_done:
+        v196_boot_frames += 1
+        if v196_boot_frames >= 4:
+            v196_boot_done = true
+            var tree := get_tree()
+            if tree != null and tree.has_meta("hashrace_load_slot"):
+                var slot := String(tree.get_meta("hashrace_load_slot"))
+                tree.remove_meta("hashrace_load_slot")
+                v196_load(slot)
+    if not v196_nav_done and navigation_installed and is_instance_valid(navigation_panel):
+        v196_nav_done = true
+        _add_navigation_button("STORYLINES", "storylines", 7, 0)
+        _add_navigation_button("SAVE / LOAD", "saves", 7, 1)
+        navigation_panel.size.y += 42.0
+        if is_instance_valid(navigation_turn_button):
+            navigation_turn_button.position.y += 42.0
+    _v195_turn_tick()
+    _v195_deliver()
+
+func _activate_workspace(workspace: String) -> void:
+    if workspace == "league" or workspace == "storylines" or workspace == "saves":
+        _hide_workspace_panels()
+        active_workspace = workspace
+        _v196_show(workspace)
+        if is_instance_valid(navigation_panel):
+            navigation_panel.visible = false
+        _refresh_navigation_status()
+        return
+    _v196_hide()
+    super._activate_workspace(workspace)
+
+func _hide_workspace_panels() -> void:
+    super._hide_workspace_panels()
+    _v196_hide()
+
+func _v196_hide() -> void:
+    if is_instance_valid(v196_layer):
+        v196_layer.visible = false
+    v196_mode = ""
+
+func _v196_build() -> void:
+    if v196_layer != null:
+        return
+    v196_layer = CanvasLayer.new()
+    v196_layer.name = "StoryLayer"
+    v196_layer.layer = 26
+    add_child(v196_layer)
+    v196_panel = Panel.new()
+    v196_panel.position = Vector2(318.0, 58.0)
+    v196_panel.size = Vector2(1100.0, 780.0)
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("06141df7")
+    style.border_color = Color("6ff0a8")
+    style.set_border_width_all(3)
+    style.set_corner_radius_all(10)
+    v196_panel.add_theme_stylebox_override("panel", style)
+    v196_layer.add_child(v196_panel)
+    v196_title = Label.new()
+    v196_title.position = Vector2(22.0, 14.0)
+    v196_title.size = Vector2(900.0, 30.0)
+    v196_title.add_theme_font_size_override("font_size", 22)
+    v196_title.add_theme_color_override("font_color", Color("6ff0a8"))
+    v196_panel.add_child(v196_title)
+    var close := Button.new()
+    close.text = "CLOSE"
+    close.position = Vector2(984.0, 12.0)
+    close.size = Vector2(96.0, 32.0)
+    close.pressed.connect(func() -> void: _v196_hide())
+    v196_panel.add_child(close)
+    v196_body = RichTextLabel.new()
+    v196_body.position = Vector2(22.0, 56.0)
+    v196_body.size = Vector2(1056.0, 704.0)
+    v196_body.bbcode_enabled = true
+    v196_body.scroll_active = true
+    v196_body.add_theme_font_size_override("normal_font_size", 15)
+    v196_body.add_theme_font_size_override("bold_font_size", 15)
+    v196_body.add_theme_font_size_override("mono_font_size", 14)
+    v196_body.add_theme_color_override("default_color", Color("d8e8e0"))
+    v196_body.add_theme_constant_override("table_h_separation", 14)
+    v196_body.add_theme_constant_override("table_v_separation", 4)
+    v196_body.meta_clicked.connect(_v196_link)
+    v196_panel.add_child(v196_body)
+
+func _v196_show(mode: String) -> void:
+    _v196_build()
+    v196_mode = mode
+    v196_layer.visible = true
+    _v196_render()
+
+func _v196_render() -> void:
+    match v196_mode:
+        "league":
+            v196_title.text = "BITCOIN MINING LEAGUE // STANDINGS"
+            v196_body.text = _v196_league_text()
+        "storylines":
+            v196_title.text = "STORYLINES // WHAT'S HAPPENING BETWEEN THE COMPANIES"
+            v196_body.text = _v196_journal_text()
+        "saves":
+            v196_title.text = "SAVE / LOAD"
+            v196_body.text = _v196_saves_text()
+
+func _v196_link(meta: Variant) -> void:
+    var m := String(meta)
+    var kind := m.get_slice(":", 0)
+    var arg := m.get_slice(":", 1)
+    match kind:
+        "co":
+            v196_profile = int(arg)
+            _v196_render()
+        "offer":
+            _v196_hide()
+            _v195_open_offer(int(arg))
+        "req":
+            _v196_hide()
+            _v195_open_request(int(arg))
+        "save":
+            if v196_save(arg):
+                _feedback("Saved to slot %s." % arg)
+            _v196_render()
+        "load":
+            if v196_load(arg):
+                _v196_hide()
+
+func _v196_trend(company: String, now_value: float) -> String:
+    if not v195_prev_assets.has(company):
+        return "[color=#7f9a90]--[/color]"
+    var prev := float(v195_prev_assets[company])
+    if prev <= 0.0:
+        return "--"
+    var change := (now_value - prev) / prev * 100.0
+    if absf(change) < 0.5:
+        return "[color=#9fb4ac]=[/color]"
+    return ("[color=#6ff0a8]+%.0f%%[/color]" if change > 0.0 else "[color=#ff7a6b]%.0f%%[/color]") % change
+
+func _v196_league_text() -> String:
+    var rows: Array = []
+    rows.append({"idx": -1, "name": String(player.get("name", "You")), "assets": _asset_value(), "cash": float(player.get("cash", 0.0)), "mw": float(player.get("mw", 0.0)), "machines": int(player.get("machines", 0)), "merged": false})
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        rows.append({"idx": i, "name": String(r["name"]), "assets": _rival_asset_value(r), "cash": float(r.get("cash", 0.0)), "mw": float(r.get("mw", 0.0)), "machines": int(r.get("machines", 0)), "merged": bool(r.get("merged", false))})
+    rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["assets"]) > float(b["assets"]))
+    var t := "[table=10]"
+    for h in ["#", "COMPANY", "ASSETS", "QTR", "CASH", "MW", "MINERS", "POSITION", "WITH YOU", "TIES"]:
+        t += "[cell][b][color=#6ff0a8]%s[/color][/b][/cell]" % h
+    for n in range(rows.size()):
+        var row: Dictionary = rows[n]
+        var idx := int(row["idx"])
+        var is_you := idx < 0
+        var label := "[b]%s (YOU)[/b]" % String(row["name"]) if is_you else "[url=co:%d]%s[/url]" % [idx, String(row["name"])]
+        var band_text := "--" if is_you else String(_v193_rival_position(rivals[idx])["band"])
+        var with_you := "--" if is_you else ("%d/100" % _v165_rival_relationship(idx))
+        var ties := "--"
+        if bool(row["merged"]):
+            band_text = "MERGED"
+        elif not is_you:
+            var bits: Array[String] = []
+            for a in _v195_allies_of(idx):
+                bits.append("[color=#6ff0a8]ALLY %s[/color]" % _v195_rname(a))
+            for f in _v195_enemies_of(idx):
+                bits.append("[color=#ff7a6b]FEUD %s[/color]" % _v195_rname(f))
+            if v195_player_bloc.has(idx):
+                bits.append("[color=#ffd36e]YOUR BLOC[/color]")
+            ties = ", ".join(bits) if not bits.is_empty() else "--"
+        var key_name := "YOU" if is_you else String(row["name"])
+        t += "[cell]%d[/cell][cell]%s[/cell][cell]%s[/cell][cell]%s[/cell][cell]%s[/cell][cell]%.2f[/cell][cell]%d[/cell][cell]%s[/cell][cell]%s[/cell][cell]%s[/cell]" % [n + 1, label, _v193_short(float(row["assets"])), _v196_trend(key_name, float(row["assets"])), _v193_short(float(row["cash"])), float(row["mw"]), int(row["machines"]), band_text, with_you, ties]
+    t += "[/table]\n\n[color=#9fb4ac]Click a company for its profile. QTR is the change in assets since last quarter.[/color]\n"
+    if v196_profile >= 0 and v196_profile < rivals.size():
+        t += _v196_profile_text(v196_profile)
+    return t
+
+func _v196_profile_text(idx: int) -> String:
+    var r: Dictionary = rivals[idx]
+    var pos := _v193_rival_position(r)
+    var key := "rival:%d" % idx
+    var t := "\n[b][color=#ffd36e]%s[/color][/b]  //  rep %s  //  %s (%s)  //  relationship %d/100\n" % [String(r["name"]).to_upper(), _v193_rival_rep_name(r), String(pos["band"]), String(pos["reason"]), _v165_rival_relationship(idx)]
+    var remembered := String(_v194_memory_context(key)["memory_line"])
+    if remembered != "":
+        t += "On you: “%s”\n" % remembered
+    var allies: Array[String] = []
+    for a in _v195_allies_of(idx):
+        allies.append(_v195_rname(a))
+    var foes: Array[String] = []
+    for f in _v195_enemies_of(idx):
+        foes.append(_v195_rname(f))
+    t += "Allies: %s   //   Feuds: %s\n" % [", ".join(allies) if not allies.is_empty() else "none", ", ".join(foes) if not foes.is_empty() else "none"]
+    t += "[b]Recent moves[/b]\n"
+    var shown := 0
+    for raw in v193_news:
+        var text := String(Dictionary(raw)["text"])
+        if text.contains(String(r["name"])):
+            t += "  • %s\n" % text
+            shown += 1
+            if shown >= 6:
+                break
+    if shown == 0:
+        t += "  • Quiet so far.\n"
+    return t
+
+func _v196_journal_text() -> String:
+    var t := "[b][color=#ffd36e]OFFERS ON THE TABLE[/color][/b]\n"
+    if v195_offers.is_empty():
+        t += "  None right now. Rivals come to you as the quarters turn.\n"
+    for raw in v195_offers:
+        var o: Dictionary = raw
+        t += "  [url=offer:%d][b]OPEN[/b][/url]  %s: %s  [color=#9fb4ac](expires after Q%d)[/color]\n" % [int(o["id"]), _v195_rname(int(o["rival"])), String(o["pitch"]), int(o["expires"])]
+    t += "\n[b][color=#ffd36e]FAVOURS[/color][/b]\n"
+    if v195_requests.is_empty():
+        t += "  No one has asked you for anything yet.\n"
+    for raw in v195_requests:
+        var q: Dictionary = raw
+        var status := "WAITING FOR YOUR ANSWER" if String(q["status"]) == "offered" else "PROMISED"
+        var progress := ""
+        if String(q["kind"]) == "capacity":
+            progress = "  [%.2f / %.2f MW]" % [float(player.get("mw", 0.0)), float(q["target_mw"])]
+        t += "  [url=req:%d][b]%s[/b][/url]  %s: %s%s  [color=#9fb4ac](due Q%d)[/color]\n" % [int(q["id"]), status, String(q["rep"]), String(q["ask"]), progress, int(q["due"])]
+    t += "\n[b][color=#ffd36e]ALLIANCES AND FEUDS[/color][/b]\n"
+    var any := false
+    var live := _v195_live_rivals()
+    for a in range(live.size()):
+        for b in range(a + 1, live.size()):
+            var v := _v195_tie(live[a], live[b])
+            if v >= V195_ALLIANCE:
+                t += "  [color=#6ff0a8]ALLIANCE[/color]  %s + %s  (%d)\n" % [_v195_rname(live[a]), _v195_rname(live[b]), v]
+                any = true
+            elif v <= V195_FEUD:
+                t += "  [color=#ff7a6b]FEUD[/color]  %s vs %s  (%d)\n" % [_v195_rname(live[a]), _v195_rname(live[b]), v]
+                any = true
+    if not any:
+        t += "  No open alliances or feuds yet. Watch HASHWIRE.\n"
+    if not v195_player_bloc.is_empty():
+        var names: Array[String] = []
+        for m in v195_player_bloc:
+            names.append(_v195_rname(int(m)))
+        t += "  [color=#ffd36e]YOUR ALLIANCE[/color]  %s\n" % ", ".join(names)
+    t += "\n[b][color=#ffd36e]THE STORY SO FAR[/color][/b]\n"
+    if v195_story_log.is_empty():
+        t += "  Nothing yet.\n"
+    for i in range(mini(14, v195_story_log.size())):
+        var e: Dictionary = v195_story_log[i]
+        t += "  [color=#9fb4ac]Q%d[/color]  %s\n" % [int(e["turn"]), String(e["text"])]
+    return t
+
+func _v196_saves_text() -> String:
+    var t := "[b]Your campaign autosaves every quarter.[/b] Use the slots to keep a checkpoint before a big decision.\n\n"
+    for slot in V196_SLOTS:
+        var info := v196_slot_info(slot)
+        var label_text := "AUTOSAVE" if slot == "auto" else "SLOT %s" % slot
+        var desc := "[color=#7f9a90]empty[/color]" if info.is_empty() else "%s  [color=#9fb4ac](%s)[/color]" % [String(info["summary"]), String(info["saved_at"])]
+        var actions := ""
+        if slot != "auto":
+            actions += "[url=save:%s][b]SAVE HERE[/b][/url]   " % slot
+        if not info.is_empty():
+            actions += "[url=load:%s][b]LOAD[/b][/url]" % slot
+        t += "[b][color=#ffd36e]%s[/color][/b]\n  %s\n  %s\n\n" % [label_text, desc, actions]
+    return t
