@@ -49,10 +49,7 @@ func _v143_arrive_at_zone(zone_idx: int) -> void:
     _clear_nav_path()
     var zone: Dictionary = town_zones[zone_idx]
     rep_pos = Vector2(zone["center"]) + Vector2(0.0, 165.0)
-    click_target = rep_pos
-    has_click_target = false
-    rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-    rep_step_phase = RPGMovement.settled_step_phase(Vector2.ZERO, rep_step_phase)
+    _stop_walking()
     if is_instance_valid(camera):
         camera.position = rep_pos
     _refresh_scanner_cells(true)

@@ -10,8 +10,6 @@ const WorldScale = preload("res://scripts/world_scale_rules.gd")
 const NAV_CELL_SIZE: float = 48.0
 
 var grid_nav
-var nav_path: Array[Vector2] = []
-var nav_path_index: int = 0
 
 func _ready() -> void:
     super._ready()
@@ -23,8 +21,7 @@ func _ready() -> void:
     if not entities.is_empty():
         var hq_pos: Vector2 = entities[0]["pos"]
         rep_pos = hq_pos + Vector2(0.0, 170.0)
-        click_target = rep_pos
-        has_click_target = false
+        _stop_walking()
         if is_instance_valid(camera):
             camera.position = rep_pos
     _open_message(
@@ -78,45 +75,16 @@ func _unhandled_input(event: InputEvent) -> void:
             return
     super._unhandled_input(event)
 
-func _process(delta: float) -> void:
-    var manual_move: bool = (
-        Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or
-        Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or
-        Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or
-        Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
-    )
-    if manual_move and not nav_path.is_empty():
-        _clear_nav_path()
+func _walk_grid():
+    return grid_nav
 
-    super._process(delta)
-
-    # world_overworld.gd clears has_click_target whenever the current waypoint
-    # is reached. Feed it the next grid waypoint until the route is complete.
-    if not nav_path.is_empty() and not has_click_target:
-        nav_path_index += 1
-        if nav_path_index < nav_path.size():
-            click_target = nav_path[nav_path_index]
-            has_click_target = true
-        else:
-            _clear_nav_path()
-
+## Click routes follow the four-direction grid around buildings and water.
 func _route_to(world_pos: Vector2) -> void:
     if grid_nav == null:
+        super._route_to(world_pos)
         return
-    nav_path = grid_nav.find_path(rep_pos, world_pos)
-    nav_path_index = 0
-    if nav_path.is_empty():
-        has_click_target = false
-        _open_message("ROUTE BLOCKED", "No walkable route reaches that tile. Try a road, sidewalk, or open lot.")
-        return
-    click_target = nav_path[0]
-    has_click_target = true
-    queue_redraw()
-
-func _clear_nav_path() -> void:
-    nav_path.clear()
-    nav_path_index = 0
-    has_click_target = false
+    var path: Array[Vector2] = grid_nav.find_path(rep_pos, world_pos)
+    walker.set_route(path)
     queue_redraw()
 
 func _travel_next_town() -> void:

@@ -1,12 +1,8 @@
 extends "res://scripts/world_gbc.gd"
 
-const RPGMovement = preload("res://scripts/rpg_movement.gd")
 const SCANNER_RANGE_CELLS: int = 7
 const INTERACT_RANGE: float = 92.0
 
-var rep_facing: String = "down"
-var rep_animation_state: String = "down_idle"
-var rep_step_phase: float = 0.0
 var scanner_overlay_enabled: bool = true
 var scanner_cells: Array[Vector2i] = []
 var scanner_button: Button
@@ -50,31 +46,13 @@ func _install_rpg_strategy_ui() -> void:
     layer.add_child(interact_label)
 
 func _process(delta: float) -> void:
-    var before: Vector2 = rep_pos
     super._process(delta)
-    var requested_motion: Vector2 = rep_pos - before
-    if RPGMovement.is_moving(requested_motion):
-        _invalidate_quarter_preview("Turn preview cancelled because your field position changed.")
-        var corrected: Vector2 = RPGMovement.resolve_axis_motion(grid_nav, before, requested_motion)
-        if corrected != rep_pos:
-            rep_pos = corrected
-            if corrected.distance_to(before) <= 0.01 and has_click_target:
-                _clear_nav_path()
-            if is_instance_valid(camera):
-                camera.position = rep_pos
-        var actual_motion: Vector2 = rep_pos - before
-        if RPGMovement.is_moving(actual_motion):
-            rep_facing = RPGMovement.facing_from_motion(actual_motion, rep_facing)
-            rep_animation_state = RPGMovement.animation_state(rep_facing, true)
-            rep_step_phase = RPGMovement.settled_step_phase(actual_motion, rep_step_phase)
-        else:
-            rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-            rep_step_phase = RPGMovement.settled_step_phase(Vector2.ZERO, rep_step_phase)
-    else:
-        rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-        rep_step_phase = RPGMovement.settled_step_phase(Vector2.ZERO, rep_step_phase)
     _refresh_scanner_cells(false)
     _refresh_interaction_prompt()
+
+func _on_player_walked(moved: Vector2) -> void:
+    super._on_player_walked(moved)
+    _invalidate_quarter_preview("Turn preview cancelled because your field position changed.")
 
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventKey:
@@ -101,9 +79,8 @@ func _unhandled_input(event: InputEvent) -> void:
                 if idx >= 0 and _entity_in_interact_range(idx):
                     _invalidate_quarter_preview("Turn preview cancelled because you opened a new interaction.")
                     var entity: Dictionary = entities[idx]
-                    rep_facing = RPGMovement.face_target(rep_pos, entity["pos"], rep_facing)
-                    rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-                    rep_step_phase = 0.0
+                    _stop_walking()
+                    walker.face_toward(rep_pos, entity["pos"])
                     _open_entity(idx)
                     get_viewport().set_input_as_handled()
                     return

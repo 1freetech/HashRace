@@ -82,7 +82,7 @@ def main():
     require(overworld, ["COMPANY OVERWORLD", "HashWorks ASIC Exchange", "Gridline Power Office", "Cascadia Power", "Forgelight Silicon", "Meridian Capital", "ByteBite Eats", "Overclock Sports", "Blue River Energy", "BUY 10 MACHINES", "CHANGE ENERGY", "TAKE LOAN", "REPAY DEBT", "STRIKE DEAL", "ATTEMPT ONE-TIME MERGER", "federal_rate", "land_price_per_acre"], "Live overworld")
     require(towns, ["TOWN_NAMES", "COMPANY_REPS", "PARTNER_REPS", "rival_rep", "partner_rep", "TOWN TRANSIT", "debug_company_rep_count", "debug_partner_rep_count", "debug_town_count"], "Town layer")
     require(gbc_world, ["GBPaint", "TileOps", "ART_TILE_SIZE", "_build_art_tilemap", "_draw_pixel_tile_world", "debug_gbc_map_ready"], "Pixel renderer")
-    require(rpg_world, ["RPGMovement", "SCANNER_RANGE_CELLS", "SCANNER GRID", "_draw_scanner_overlay", "debug_rpg_collision_ready", "debug_scanner_reachable_count"], "RPG strategy layer")
+    require(rpg_world, ["_on_player_walked", "SCANNER_RANGE_CELLS", "SCANNER GRID", "_draw_scanner_overlay", "debug_rpg_collision_ready", "debug_scanner_reachable_count"], "RPG strategy layer")
 
     require(time_scale, ['"DAY", "days": 1.0', '"MONTH", "days": 30.4375', '"QUARTER", "days": 91.3125', '"YEAR", "days": 365.25', '"CUSTOM", "days": 14.0', "turn_length_days", "turn_length_name", "_cycle_turn_length", "_project_scaled_profit", "_simulate_rivals_scaled", "_advance_market_scaled", "HALVING_DAYS", "elapsed_campaign_days", "recurring_income", "CONFIRM %s TURN", "days / turn", "set_custom_turn_days", "_elapsed_probability"], "Flexible season clock")
     require(time_scale, ["_btc_per_day()*days", "24*days*_effective_power_cost()", "0.38*days", "days/365.0", "days/DAYS_PER_QUARTER"], "Elapsed-time financial scaling")

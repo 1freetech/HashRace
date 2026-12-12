@@ -186,8 +186,7 @@ func _travel_next_town() -> void:
     var zone: Dictionary = town_zones[transit_index]
     var center: Vector2 = zone["center"]
     rep_pos = center + Vector2(0.0, 165.0)
-    click_target = rep_pos
-    has_click_target = false
+    _stop_walking()
     if is_instance_valid(camera):
         camera.position = rep_pos
     _open_message(

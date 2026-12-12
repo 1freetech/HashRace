@@ -34,6 +34,13 @@ jobs:
           godot --headless --path Godot --script res://scripts/validate_player_walk_motion.gd 2>&1 | tee /tmp/hashrace-walk-motion.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|WALK MOTION FAIL" /tmp/hashrace-walk-motion.log; then exit 1; fi
           grep -q "HASH RACE WALK MOTION PASS" /tmp/hashrace-walk-motion.log
+      - name: Walk next to every character, talk, close with Esc and X, walk away
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 600 godot --headless --path Godot --script res://scripts/probe_walk_near_characters.gd 2>&1 | tee /tmp/hashrace-walk-near.log
+          if grep -E "SCRIPT ERROR|Parse Error|WALK NEAR CHARACTERS FAIL" /tmp/hashrace-walk-near.log; then exit 1; fi
+          grep -q "WALK NEAR CHARACTERS PASS" /tmp/hashrace-walk-near.log
       - name: Boot opening campaign setup with strict script-error gate
         shell: bash
         run: |
