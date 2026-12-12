@@ -177,6 +177,7 @@ var v165_legacy_energy_asset_id := ""
 func _ready() -> void:
     super._ready()
     call_deferred("_settle_blocked_npcs")
+    call_deferred("_v196_install_close_buttons")
     for role in range(CampusNpcArt.ROLE_COUNT):
         var directions := {}
         var walk_directions := {}
@@ -3164,3 +3165,98 @@ func debug_v193_run_market_months(months: int) -> void:
             if not bool(rival.get("merged", false)) and rival.has("personality"):
                 _run_rival_month(rival)
         _v193_market_month()
+
+
+# --- v0.196: every screen can be closed -------------------------------------
+# Each pop-up screen gets a top-right X button, and Esc closes the screen on
+# top (character and building dialogs first). The negotiation screen and the
+# end-of-turn confirmation keep their own Esc handling.
+const V196_CLOSABLE_PANELS: Array[String] = [
+    "dialog_panel", "market_panel", "company_panel",
+    "objective_panel", "drawer_panel", "navigation_panel",
+]
+const V196_CLOSABLE_LAYERS: Array[String] = [
+    "WardrobeLayer", "LifeOpsLayer", "LiveTreasuryLayer", "LeagueStandingsLayer", "TurnScaleLayer",
+]
+
+func _v196_targets() -> Array:
+    var out: Array = []
+    if is_instance_valid(dialog_panel):
+        out.append(dialog_panel)
+    for layer_name in V196_CLOSABLE_LAYERS:
+        var layer := get_node_or_null(layer_name) as CanvasLayer
+        if layer != null:
+            out.append(layer)
+    for prop in V196_CLOSABLE_PANELS:
+        var panel = get(prop)
+        if panel is Control and is_instance_valid(panel) and not out.has(panel):
+            out.append(panel)
+    return out
+
+func _v196_is_open(target: Node) -> bool:
+    var node: Node = target
+    while node != null and node != self:
+        if (node is CanvasLayer and not (node as CanvasLayer).visible) or (node is CanvasItem and not (node as CanvasItem).visible):
+            return false
+        node = node.get_parent()
+    return true
+
+func _v196_install_close_buttons() -> void:
+    for target in _v196_targets():
+        var host: Control = target if target is Control else _v196_first_panel(target)
+        if host == null or host.has_node("V196CloseButton"):
+            continue
+        var close := Button.new()
+        close.name = "V196CloseButton"
+        close.text = "X"
+        close.tooltip_text = "Close (Esc)"
+        close.focus_mode = Control.FOCUS_NONE
+        close.add_theme_font_size_override("font_size", 16)
+        close.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        close.offset_left = -36.0
+        close.offset_right = -6.0
+        close.offset_top = 6.0
+        close.offset_bottom = 36.0
+        close.z_index = 10
+        close.pressed.connect(_v196_close.bind(target))
+        host.add_child(close)
+    set_meta("hashrace_v196_close_buttons", true)
+
+func _v196_first_panel(layer: Node) -> Control:
+    for child in layer.get_children():
+        if child is Panel or child is PanelContainer:
+            return child as Control
+    return null
+
+func _v196_close(target: Node) -> void:
+    if not is_instance_valid(target):
+        return
+    var workspace_panel: bool = target != dialog_panel and target != navigation_panel and target != drawer_panel
+    if target is CanvasLayer:
+        (target as CanvasLayer).visible = false
+    else:
+        (target as Control).visible = false
+    if workspace_panel and navigation_installed and active_workspace != "world":
+        _activate_workspace("world")
+    if target == dialog_panel:
+        _v191_set_portrait(-1)
+    queue_redraw()
+
+## Closes the screen on top. Returns false when nothing was open.
+func close_top_screen() -> bool:
+    for target in _v196_targets():
+        if _v196_is_open(target):
+            _v196_close(target)
+            return true
+    return false
+
+func _input(event: InputEvent) -> void:
+    if not (event is InputEventKey):
+        return
+    var key := event as InputEventKey
+    if not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+        return
+    if _negotiation_is_active() or live_quarter_confirmation_pending or pending_interaction_idx >= 0:
+        return
+    if close_top_screen():
+        get_viewport().set_input_as_handled()

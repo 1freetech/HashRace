@@ -32,10 +32,8 @@ func _v145_try_interact_nearest() -> bool:
         return false
     _invalidate_quarter_preview("Turn preview cancelled because you opened a new interaction.")
     var entity: Dictionary = entities[idx]
-    rep_facing = RPGMovement.face_target(rep_pos, Vector2(entity["pos"]), rep_facing)
-    rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-    rep_step_phase = RPGMovement.settled_step_phase(Vector2.ZERO, rep_step_phase)
-    _clear_nav_path()
+    _stop_walking()
+    walker.face_toward(rep_pos, Vector2(entity["pos"]))
     _open_entity(idx)
     return true
 

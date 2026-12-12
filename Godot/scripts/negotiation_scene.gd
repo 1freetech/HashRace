@@ -207,7 +207,24 @@ func _ready() -> void:
     _apply_context_to_ui()
     stage.set_looks(_player_look(), _opponent_look())
     _build_intro_animation()
+    _add_close_button()
     call_deferred("_play_intro")
+
+## Top-right X: same as Esc (walks away if the deal is still open).
+func _add_close_button() -> void:
+    var close := Button.new()
+    close.name = "V197CloseButton"
+    close.text = "X"
+    close.tooltip_text = "Close (Esc)"
+    close.focus_mode = Control.FOCUS_NONE
+    close.add_theme_font_size_override("font_size", 18)
+    close.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    close.offset_left = -46.0
+    close.offset_right = -10.0
+    close.offset_top = 10.0
+    close.offset_bottom = 46.0
+    close.pressed.connect(close_screen)
+    add_child(close)
 
 # ---------------------------------------------------------------------------
 # Look and feel
@@ -791,11 +808,17 @@ func _money(value: float) -> String:
 
 func _input(event: InputEvent) -> void:
     if event.is_action_pressed("ui_cancel"):
-        if not resolved:
-            _resolve(false, "walked_away", 0.0, 0)
-        scene_closed.emit(last_result.duplicate(true))
         get_viewport().set_input_as_handled()
-        queue_free()
+        close_screen()
+
+## Close the negotiation now (Esc or the X button).
+func close_screen() -> void:
+    if is_queued_for_deletion():
+        return
+    if not resolved:
+        _resolve(false, "walked_away", 0.0, 0)
+    scene_closed.emit(last_result.duplicate(true))
+    queue_free()
 
 func debug_force_open() -> void:
     intro_anim.stop()
