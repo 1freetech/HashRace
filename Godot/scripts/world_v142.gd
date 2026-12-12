@@ -14,10 +14,7 @@ func _travel_next_town() -> void:
     var zone: Dictionary = town_zones[transit_index]
     var center: Vector2 = zone["center"]
     rep_pos = center + Vector2(0.0, 165.0)
-    click_target = rep_pos
-    has_click_target = false
-    rep_animation_state = RPGMovement.animation_state(rep_facing, false)
-    rep_step_phase = RPGMovement.settled_step_phase(Vector2.ZERO, rep_step_phase)
+    _stop_walking()
     if is_instance_valid(camera):
         camera.position = rep_pos
     _refresh_scanner_cells(true)
@@ -31,5 +28,5 @@ func _travel_next_town() -> void:
 func debug_v142_ready() -> bool:
     return V142_TRANSIT_PLAYABILITY_REVISION == 1 \
         and V091_INTERACTION_REVISION == 1 \
-        and RPGMovement.debug_idle_reset() \
+        and PlayerWalker.debug_idle_reset() \
         and debug_v141_ready()

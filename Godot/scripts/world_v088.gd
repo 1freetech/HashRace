@@ -206,8 +206,7 @@ func apply_scene_spawn(spawn_name: String, payload: Dictionary) -> void:
     # duplicate Player node. Interiors may return a direct world position.
     if payload.has("world_position"):
         rep_pos = VisualStack.snap_to_pixel(Vector2(payload["world_position"]))
-        click_target = rep_pos
-        has_click_target = false
+        _stop_walking()
         if is_instance_valid(camera):
             camera.position = rep_pos
         queue_redraw()

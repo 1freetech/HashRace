@@ -1,8 +1,9 @@
 extends Node2D
 
 const Profiles = preload("res://scripts/company_profiles.gd")
+const PlayerWalker = preload("res://scripts/player_walker.gd")
 const WORLD_SIZE: Vector2 = Vector2(3000.0, 1900.0)
-const WALK_SPEED: float = 144.0
+const WALK_SPEED: float = PlayerWalker.SPEED
 const INTERACT_DISTANCE: float = 145.0
 const SATS_PER_BTC: float = 100000000.0
 const QUARTER_DAYS: float = 91.25
@@ -73,8 +74,55 @@ var halvings_since_crash: int = 0
 var last_market_event: String = "Normal market"
 
 var rep_pos: Vector2 = Vector2(1500.0, 1060.0)
-var click_target: Vector2 = Vector2.ZERO
-var has_click_target: bool = false
+
+# v0.197: the whole player walk lives in player_walker.gd. Everything below is
+# a view onto that one controller so older layers that read or reset the walk
+# keep working without owning any movement themselves.
+var walker = PlayerWalker.new()
+## Final destination of the current click route.
+var click_target: Vector2:
+    get:
+        return walker.destination() if walker.has_route() else rep_pos
+    set(value):
+        if walker.has_route() or value == rep_pos:
+            return
+        var single: Array[Vector2] = [value]
+        walker.set_route(single)
+## True while a click route is being walked. Setting false stops the route.
+var has_click_target: bool:
+    get:
+        return walker.has_route()
+    set(value):
+        if not value:
+            walker.clear_route()
+## Remaining click-route waypoints, read by the route overlay.
+var nav_path: Array[Vector2]:
+    get:
+        return walker.route
+var nav_path_index: int:
+    get:
+        return walker.route_index
+var rep_facing: String:
+    get:
+        return walker.facing
+    set(value):
+        walker.facing = value
+var rep_animation_state: String:
+    get:
+        return walker.animation_state()
+    set(value):
+        # Older layers set "<facing>_idle" to make the player stand still.
+        var facing_part := value.trim_suffix("_idle")
+        if PlayerWalker.FACINGS.has(facing_part):
+            walker.facing = facing_part
+        if value.ends_with("_idle"):
+            walker.moving = false
+            walker.phase = 0.0
+var rep_step_phase: float:
+    get:
+        return walker.phase
+    set(value):
+        walker.phase = value
 var camera: Camera2D
 
 var top_stats: Label
@@ -291,26 +339,76 @@ func _label(text_value: String, pos: Vector2, size_value: Vector2, font_size: in
     return label
 
 func _process(delta: float) -> void:
-    var motion: Vector2 = Vector2.ZERO
-    if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-        motion.y -= 1.0
-    if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-        motion.y += 1.0
-    if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-        motion.x -= 1.0
-    if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-        motion.x += 1.0
-    if motion.length() > 0.0:
-        has_click_target = false
-        rep_pos += motion.normalized() * WALK_SPEED * delta
-    elif has_click_target:
-        rep_pos = rep_pos.move_toward(click_target, WALK_SPEED * delta)
-        if rep_pos.distance_to(click_target) < 8.0:
-            has_click_target = false
-    rep_pos.x = clampf(rep_pos.x, 70.0, WORLD_SIZE.x - 70.0)
-    rep_pos.y = clampf(rep_pos.y, 120.0, WORLD_SIZE.y - 70.0)
-    camera.position = rep_pos
+    _walk(delta)
+    if is_instance_valid(camera):
+        camera.position = rep_pos
     _update_nearby_prompt()
+    queue_redraw()
+
+## One frame of walking. The walker owns movement; this only gathers input,
+## hands over the collision grid and reports the step to the layers above.
+func _walk(delta: float) -> void:
+    walker.configure(Rect2(Vector2(70.0, 120.0), WORLD_SIZE - Vector2(140.0, 190.0)))
+    var before := rep_pos
+    rep_pos = walker.tick(delta, rep_pos, _walk_input(), _walk_grid())
+    var moved := rep_pos - before
+    if moved.length_squared() > 0.0001:
+        _on_player_walked(moved)
+
+## Held direction from WASD, arrow keys or a gamepad. Ignored while the player
+## is typing into a text box (counter offers, names) so typing never walks.
+func _walk_input() -> Vector2:
+    var focus := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+    if focus is LineEdit or focus is TextEdit:
+        return Vector2.ZERO
+    var direction := Vector2.ZERO
+    if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+        direction.x -= 1.0
+    if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+        direction.x += 1.0
+    if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+        direction.y -= 1.0
+    if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+        direction.y += 1.0
+    if direction == Vector2.ZERO:
+        for device in Input.get_connected_joypads():
+            var stick := Vector2(Input.get_joy_axis(device, JOY_AXIS_LEFT_X), Input.get_joy_axis(device, JOY_AXIS_LEFT_Y))
+            if stick.length() >= PlayerWalker.DEADZONE:
+                direction = stick
+                break
+            if Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_LEFT):
+                direction.x -= 1.0
+            if Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_RIGHT):
+                direction.x += 1.0
+            if Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_UP):
+                direction.y -= 1.0
+            if Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_DOWN):
+                direction.y += 1.0
+            if direction != Vector2.ZERO:
+                break
+    return direction
+
+## Collision grid for the walker. The base map has none; the grid layer adds it.
+func _walk_grid():
+    return null
+
+## Called after any frame where the player actually moved.
+func _on_player_walked(_moved: Vector2) -> void:
+    pass
+
+## Walk to a world point. The base map walks straight; the grid layer routes.
+func _route_to(world_pos: Vector2) -> void:
+    var single: Array[Vector2] = [world_pos]
+    walker.set_route(single)
+
+## Stop any click route.
+func _clear_nav_path() -> void:
+    walker.clear_route()
+    queue_redraw()
+
+## Stand still immediately (teleports, opening a dialog).
+func _stop_walking() -> void:
+    walker.halt()
     queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -329,8 +427,7 @@ func _unhandled_input(event: InputEvent) -> void:
                 _open_entity(entity_idx)
                 get_viewport().set_input_as_handled()
                 return
-            click_target = world_pos
-            has_click_target = true
+            _route_to(world_pos)
 
 func _entity_at(world_pos: Vector2) -> int:
     for i in range(entities.size()):

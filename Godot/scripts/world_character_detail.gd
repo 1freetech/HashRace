@@ -157,9 +157,9 @@ func _draw_detailed_character(
     _part(o, 2, -11, 2, 4, skin_hi)
     _part(o, -1, -7, 2, 1, skin_shadow)
 
-    # Hair silhouette. Neutral/default presentation is the large spiky style in
-    # the supplied reference; alternate presentations keep the same detail level.
-    if presentation == 1:
+    # Hair silhouette. Woman: long side hair. Man: short crop. Out-of-range values keep the
+    # large spiky reference style.
+    if presentation == 0:
         _part(o, -6, -18, 12, 5, DETAIL_HAIR)
         _part(o, -7, -16, 2, 10, DETAIL_HAIR)
         _part(o, 5, -16, 2, 10, DETAIL_HAIR)
@@ -167,7 +167,7 @@ func _draw_detailed_character(
         _part(o, 2, -19, 2, 4, DETAIL_HAIR)
         _part(o, -5, -17, 1, 3, DETAIL_HAIR_HI)
         _part(o, 4, -17, 1, 3, DETAIL_HAIR_HI)
-    elif presentation == 2:
+    elif presentation == 1:
         _part(o, -6, -16, 12, 4, DETAIL_HAIR)
         _part(o, -7, -14, 3, 3, DETAIL_HAIR)
         _part(o, 4, -14, 3, 3, DETAIL_HAIR)

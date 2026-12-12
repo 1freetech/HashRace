@@ -2,7 +2,7 @@ extends RefCounted
 class_name HashRaceCharacterCustomization
 
 const DEFAULT_SKIN_TONE: int = 2
-const DEFAULT_GENDER: int = 0
+const DEFAULT_GENDER: int = 1
 const DEFAULT_OUTFIT: int = 0
 const DEFAULT_SCOUTER_COLOR: int = 0
 const DEFAULT_SCOUTER_EYE: int = 1
@@ -22,7 +22,6 @@ const SKIN_TONES: Array = [
 ]
 
 const GENDERS: Array = [
-    {"id":"neutral", "name":"Neutral"},
     {"id":"woman", "name":"Woman"},
     {"id":"man", "name":"Man"}
 ]
@@ -73,19 +72,19 @@ const OUTFITS: Array = [
 # Ready-made people in the player's build. Picking one fills in every identity
 # control; each control can still be changed afterwards.
 const CHARACTER_PRESETS: Array = [
-    {"name":"Dex", "skin":2, "hair_style":0, "hair_color":0, "suit":1, "gender":0},
-    {"name":"Amara", "skin":0, "hair_style":2, "hair_color":0, "suit":4, "gender":1},
-    {"name":"Kai", "skin":4, "hair_style":1, "hair_color":1, "suit":3, "gender":2},
-    {"name":"Rosa", "skin":3, "hair_style":3, "hair_color":2, "suit":5, "gender":1},
-    {"name":"Viktor", "skin":5, "hair_style":4, "hair_color":3, "suit":2, "gender":2},
-    {"name":"Lena", "skin":5, "hair_style":2, "hair_color":3, "suit":1, "gender":1},
-    {"name":"Malik", "skin":1, "hair_style":1, "hair_color":0, "suit":0, "gender":2},
+    {"name":"Dex", "skin":2, "hair_style":0, "hair_color":0, "suit":1, "gender":1},
+    {"name":"Amara", "skin":0, "hair_style":2, "hair_color":0, "suit":4, "gender":0},
+    {"name":"Kai", "skin":4, "hair_style":1, "hair_color":1, "suit":3, "gender":1},
+    {"name":"Rosa", "skin":3, "hair_style":3, "hair_color":2, "suit":5, "gender":0},
+    {"name":"Viktor", "skin":5, "hair_style":4, "hair_color":3, "suit":2, "gender":1},
+    {"name":"Lena", "skin":5, "hair_style":2, "hair_color":3, "suit":1, "gender":0},
+    {"name":"Malik", "skin":1, "hair_style":1, "hair_color":0, "suit":0, "gender":1},
     {"name":"Yuki", "skin":4, "hair_style":3, "hair_color":5, "suit":3, "gender":0},
-    {"name":"Ines", "skin":2, "hair_style":4, "hair_color":6, "suit":4, "gender":1},
-    {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":2},
-    {"name":"Sam", "skin":3, "hair_style":5, "hair_color":1, "suit":0, "gender":0},
-    {"name":"Zoe", "skin":5, "hair_style":6, "hair_color":2, "suit":3, "gender":1},
-    {"name":"Hank", "skin":1, "hair_style":7, "hair_color":0, "suit":0, "gender":2},
+    {"name":"Ines", "skin":2, "hair_style":4, "hair_color":6, "suit":4, "gender":0},
+    {"name":"Omar", "skin":0, "hair_style":1, "hair_color":4, "suit":2, "gender":1},
+    {"name":"Sam", "skin":3, "hair_style":5, "hair_color":1, "suit":0, "gender":1},
+    {"name":"Zoe", "skin":5, "hair_style":6, "hair_color":2, "suit":3, "gender":0},
+    {"name":"Hank", "skin":1, "hair_style":7, "hair_color":0, "suit":0, "gender":1},
 ]
 
 static func hair_style_name(index: int) -> String:

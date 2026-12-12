@@ -13,15 +13,18 @@ def read(path):
 
 def main():
     overworld = read("world_overworld.gd")
-    movement = read("rpg_movement.gd")
+    movement = read("player_walker.gd")
     sheet = read("default_player_sprite_sheet.gd")
     rpg = read("world_rpg_strategy.gd")
     world_player = read("world_v121.gd")
     palette_player = read("world_v144.gd")
     visual = read("default_player_visual.gd")
     validator = read("validate_player_walk_motion.gd")
-    assert re.search(r"const WALK_SPEED:\s*float\s*=\s*144\.0\b", overworld)
-    assert "const WALK_CYCLE_DISTANCE: float = 72.0" in movement
+    assert "const WALK_SPEED: float = PlayerWalker.SPEED" in overworld
+    assert "const SPEED: float = 144.0" in movement
+    assert "const STRIDE_DISTANCE: float = 72.0" in movement
+    assert "rep_pos = walker.tick(delta, rep_pos, _walk_input(), _walk_grid())" in overworld
+    assert not (SCRIPTS / "rpg_movement.gd").exists(), "old walk helper must stay deleted"
     assert "WALK_FRAME_COUNT := 4" in sheet
     assert "WALK_FPS := 8.0" in sheet
     assert "EFFECTIVE_FRAME_COUNT := 20" in sheet
@@ -30,8 +33,10 @@ def main():
         assert f'"{facing}": {order}' in sheet
     assert "for source_index in WALK_SOURCE_ORDER[facing]:" in sheet
     assert 4 / 8 == 72 / 144
-    assert "RPGMovement.settled_step_phase(actual_motion, rep_step_phase)" in rpg
-    assert "RPGMovement.resolve_axis_motion" in rpg
+    # Only the walker moves the player; no layer may push rep_pos per frame.
+    assert "func _on_player_walked(moved: Vector2)" in rpg
+    assert "resolve_axis_motion" not in rpg
+    assert "phase = fposmod(phase + moved.length() * TAU / STRIDE_DISTANCE, TAU)" in movement
     assert "DefaultPlayerSheet.walk_frame(moving, rep_step_phase)" in world_player
     assert "DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)" in palette_player
     assert "var built: SpriteFrames = DefaultPlayerSheet.build_frames()" in visual

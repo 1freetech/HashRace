@@ -46,14 +46,14 @@ func _run() -> void:
 
     skin.select(5)
     suit.select(4)
-    gender.select(2)
+    gender.select(1)
     scouter_color.select(3)
     scouter_eye.select(0)
     scene.call("_on_character_changed", 0)
     await process_frame
 
     var selection: Vector2i = scene.call("debug_character_preview_selection")
-    if selection != Vector2i(5, 2):
+    if selection != Vector2i(5, 1):
         _fail("preview did not follow edited skin/presentation values")
         return
 

@@ -339,12 +339,9 @@ func _draw_hashrace_player(pos: Vector2) -> void:
     # Presentation changes silhouette and hair while keeping identical gameplay.
     var torso_left: int = -7
     var torso_width: int = 14
-    if gender_idx == 1:
+    if gender_idx == 0:
         torso_left = -6
         torso_width = 12
-    elif gender_idx == 2:
-        torso_left = -7
-        torso_width = 14
     _part(o, torso_left, -3, torso_width, 9, black)
     _part(o, torso_left + 1, -2, torso_width - 2, 7, armor)
     _part(o, -5, 2, 10, 3, armor_hi)
@@ -368,27 +365,19 @@ func _draw_hashrace_player(pos: Vector2) -> void:
     _part(o, 2, -7, 1, 1, black)
     _part(o, -1, -5, 2, 1, black)
 
-    if gender_idx == 1:
+    if gender_idx == 0:
         # Longer side/back hair presentation.
         _part(o, -5, -15, 10, 4, hair)
         _part(o, -6, -13, 2, 8, hair)
         _part(o, 4, -13, 2, 8, hair)
         _part(o, -4, -14, 1, 3, hair_hi)
         _part(o, 3, -14, 1, 3, hair_hi)
-    elif gender_idx == 2:
+    else:
         # Short cropped hair presentation.
         _part(o, -5, -14, 10, 3, hair)
         _part(o, -5, -12, 2, 2, hair)
         _part(o, 3, -12, 2, 2, hair)
         _part(o, -2, -14, 3, 1, hair_hi)
-    else:
-        # Neutral / mixed-length default presentation.
-        _part(o, -5, -14, 10, 4, hair)
-        _part(o, -6, -12, 2, 4, hair)
-        _part(o, 4, -12, 2, 4, hair)
-        _part(o, -3, -15, 2, 4, hair)
-        _part(o, 1, -15, 2, 4, hair)
-        _part(o, 0, -14, 1, 2, hair_hi)
 
     # Scanner visor and suit badge inherit the equipped outfit's neon color.
     _part(o, -6, -10, 2, 5, black)
