@@ -2544,6 +2544,7 @@ func _end_quarter() -> void:
             if is_instance_valid(dialog_text):
                 dialog_text.text += "\nHALVING: cheaper ASICs and land; check your post-cut margin (F6)."
         _run_check_goal()
+        _story_tick()
         _run_save()
 
 # ---------------------------------------------------------------------------
@@ -3291,6 +3292,10 @@ func _input(event: InputEvent) -> void:
         _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
         get_viewport().set_input_as_handled()
         return
+    if key.keycode == KEY_F7 and run_ready and run_active and not live_quarter_confirmation_pending and not _negotiation_is_active():
+        _story_open()
+        get_viewport().set_input_as_handled()
+        return
     if key.keycode == KEY_F6 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active():
         _run_report()
         get_viewport().set_input_as_handled()
@@ -3352,6 +3357,7 @@ func _run_setup() -> void:
         _v165_on_deployment_changed()
         _rgn_sync_chain()
         _recalculate_campaign_turns()
+        campaign_story.initialize(elapsed_campaign_days, int(player.get("machines", 0)), saved.get("campaign_story", {}))
         run_ready = true
         _refresh_turn_scale_button()
         camera.position = rep_pos
@@ -3383,6 +3389,9 @@ func _run_setup() -> void:
             if run_region != "center":
                 call_deferred("rgn_travel_to", run_region)
             _refresh_ui()
+        campaign_story.initialize(elapsed_campaign_days, int(player.get("machines", 0)))
+        if run_active:
+            _rgn_toast("F7: HASHWIRE story journal and optional ASIC tutorial.")
     run_ready = true
 
 func _run_save() -> bool:
@@ -3405,6 +3414,7 @@ func _run_save() -> bool:
         "hashrace_character_hair_style", "hashrace_character_hair_color"]:
         if get_tree().has_meta(key):
             state[key] = get_tree().get_meta(key)
+    state["campaign_story"] = campaign_story.state.duplicate(true)
     return RunSave.write(state, RunSave.slot(get_tree()))
 
 func _run_share() -> float:
@@ -3427,7 +3437,7 @@ func _run_report() -> void:
     var q := RunEconomy.machine_quote(th, kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _uptime())
     var after := RunEconomy.machine_quote(th, kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
     var goal := {"survive": "Survive 3 halvings", "share": "Reach 0.01% of global hashrate", "acquire": "Acquire the starting hashrate leader"}
-    _open_message("HALVING CAMPAIGN", "%s | %s market | %s\n%s (%s)\nHalvings: %d/3 | Global share: %.5f%%\n%s | %.2f J/TH | $%.2f/day operating margin\nBreak-even power $%.4f/kWh | payback %s\nNext subsidy cut: $%.2f/day margin; break-even $%.4f/kWh.\nF5 save • load from campaign setup." % [
+    _open_message("HALVING CAMPAIGN", "%s | %s market | %s\n%s (%s)\nHalvings: %d/3 | Global share: %.5f%%\n%s | %.2f J/TH | $%.2f/day operating margin\nBreak-even power $%.4f/kWh | payback %s\nNext subsidy cut: $%.2f/day margin; break-even $%.4f/kWh.\nF5 save • F7 story journal and tutorial • load from campaign setup." % [
         _run_phase(), run_market.to_upper(), "COMPLETE" if run_won else "IN PROGRESS",
         String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
         String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
@@ -3445,3 +3455,131 @@ func _advance_market_scaled(days: float, halving_happened: bool) -> String:
     if run_ready and run_active:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
     return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]
+
+# Campaign story director: the existing dialog, contracts and settlement remain authoritative.
+const StoryDirector = preload("res://systems/campaign_story.gd")
+var campaign_story = StoryDirector.new()
+
+func _story_context() -> Dictionary:
+    return {"company": player.get("name", "Your company"), "region": run_region,
+        "cash": player.get("cash", 0.0), "debt": player.get("debt", 0.0),
+        "daily_margin": _project_scaled_profit(1.0), "fixed_price": rgn_fixed_price,
+        "chip": player.get("chip_level", 0), "machines": player.get("machines", 0), "rivals": rivals}
+
+func _rgn_events() -> Array:
+    var events := super._rgn_events()
+    if run_ready and run_active:
+        events.append_array(campaign_story.deadlines(elapsed_campaign_days))
+    return events
+
+func _story_tick() -> void:
+    campaign_story.tutorial_progress(int(player.get("machines", 0)), _hashrate_th(), true, float(player.get("last_profit", 0.0)))
+    var event: Dictionary = campaign_story.update(elapsed_campaign_days, _story_context())
+    if not event.is_empty():
+        _rgn_news("STORY: " + String(event["title"]))
+        if is_instance_valid(dialog_text):
+            dialog_text.text += "\nHASHWIRE: " + String(event["title"]) + " • F7 to review."
+
+func _story_open() -> void:
+    var pending: Dictionary = campaign_story.state["pending"]
+    var stage := String(campaign_story.state["tutorial"])
+    var lines: Array[String] = ["%s • %s" % [String(player.get("name", "Your company")), rgn_date_text(elapsed_campaign_days)]]
+    var actions: Array = []
+    if not pending.is_empty():
+        lines.append(String(pending["title"]) + "\n" + String(pending["detail"]))
+        lines.append("Deadline: " + rgn_date_text(float(pending["expires"])))
+        var kind := String(pending["kind"])
+        if kind == "receivership":
+            var idx := int(pending["rival"])
+            if idx >= 0 and idx < rivals.size():
+                var rival: Dictionary = rivals[idx]
+                lines.append("Company fleet: %d ASICs • %.2f MW • cash %s • debt %s\nEstimated company acquisition value: %s (not an individual facility auction)." % [int(rival.get("machines", 0)), float(rival.get("mw", 0.0)), _rgn_money(float(rival.get("cash", 0.0))), _rgn_money(float(rival.get("debt", 0.0))), _rgn_money(_v193_rival_sale_price(rival))])
+                if not bool(rival.get("merged", false)):
+                    actions.append({"label": "REVIEW RIVAL DEALS", "call": Callable(self, "_story_rival").bind(idx)})
+        elif kind == "power":
+            actions.append({"label": "SIGN 2-YEAR FIXED POWER", "call": Callable(self, "_story_power")})
+        elif kind == "research":
+            actions.append({"label": "VISIT PARTNER RIDGE", "call": Callable(self, "_story_research")})
+        else:
+            actions.append({"label": "REVIEW ECONOMICS", "call": Callable(self, "_run_report")})
+        actions.append({"label": "DECLINE STORY OFFER", "call": Callable(self, "_story_decline")})
+    else:
+        lines.append("No pending offer. New stories respond to company finances, rival distress and technology.")
+    if stage == "offered":
+        lines.append("Optional tutorial: install an ASIC and settle a profitable turn.")
+        actions.append({"label": "START TUTORIAL", "call": Callable(self, "_story_tutorial_start")})
+        actions.append({"label": "SKIP TUTORIAL", "call": Callable(self, "_story_tutorial_skip")})
+    elif stage == "install":
+        campaign_story.tutorial_progress(int(player.get("machines", 0)), _hashrate_th(), false, 0.0)
+        if String(campaign_story.state["tutorial"]) == "install":
+            lines.append("Tutorial: install one more ASIC. Existing room: %d • unit cost %s. If full, expand power and slots at the Frontier first." % [rgn_miner_room(), _rgn_money(_rgn_unit_price())])
+            actions.append({"label": "INSTALL 1 ASIC", "call": Callable(self, "_story_install")})
+        else:
+            lines.append("Tutorial: settle a profitable turn.")
+        actions.append({"label": "SKIP TUTORIAL", "call": Callable(self, "_story_tutorial_skip")})
+    elif stage == "settle":
+        lines.append("Tutorial: use END TURN and confirm a positive cash settlement. F6 shows your margins.")
+        actions.append({"label": "SKIP TUTORIAL", "call": Callable(self, "_story_tutorial_skip")})
+    elif stage == "complete":
+        lines.append("Tutorial complete: expanded the active fleet and settled a profitable turn.")
+    actions.append({"label": "STORY HISTORY", "call": Callable(self, "_story_history")})
+    _open_message("HASHWIRE • CAMPAIGN JOURNAL", "\n\n".join(lines))
+    _set_actions(actions)
+
+func _story_history() -> void:
+    var lines: Array[String] = []
+    for raw in campaign_story.state["history"]:
+        var entry: Dictionary = raw
+        lines.append("%s • %s" % [rgn_date_text(float(entry["day"])), String(entry["text"])])
+    _open_message("HASHWIRE • STORY HISTORY", "\n".join(lines) if not lines.is_empty() else "Your company's story starts here.")
+    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+
+func _story_decline() -> void:
+    campaign_story.finish(elapsed_campaign_days, "Declined by player")
+    _run_save()
+    _story_open()
+
+func _story_power() -> void:
+    if String(campaign_story.state["pending"].get("kind", "")) != "power":
+        return
+    var note := rgn_sign_fixed(2)
+    campaign_story.finish(elapsed_campaign_days, note)
+    _run_save()
+    _open_message("HASHWIRE • POWER", note)
+    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+
+func _story_research() -> void:
+    campaign_story.finish(elapsed_campaign_days, "Player elected to visit Partner Ridge")
+    _run_save()
+    rgn_travel_to("north")
+
+func _story_rival(idx: int) -> void:
+    if idx < 0 or idx >= rivals.size() or bool(rivals[idx].get("merged", false)):
+        _story_open()
+        return
+    for raw in entities:
+        var entity: Dictionary = raw
+        if String(entity.get("kind", "")) == "rival_rep" and int(entity.get("rival_idx", -1)) == idx:
+            _open_rival_rep(entity)
+            return
+    _rgn_toast("Visit the rival's representative to negotiate.")
+
+func _story_tutorial_start() -> void:
+    campaign_story.state["tutorial"] = "install"
+    campaign_story.state["baseline"] = int(player.get("machines", 0))
+    _run_save()
+    _story_open()
+
+func _story_tutorial_skip() -> void:
+    campaign_story.state["tutorial"] = "skipped"
+    _run_save()
+    _story_open()
+
+func _story_install() -> void:
+    if String(campaign_story.state["tutorial"]) != "install":
+        return
+    var note := rgn_buy_miners(1)
+    campaign_story.tutorial_progress(int(player.get("machines", 0)), _hashrate_th(), false, 0.0)
+    _run_save()
+    _open_message("TUTORIAL • ASIC INSTALL", note)
+    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
