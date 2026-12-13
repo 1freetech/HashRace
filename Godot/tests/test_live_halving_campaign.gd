@@ -53,6 +53,10 @@ func _run() -> void:
     if state.is_empty() or int(state.get("run_halvings", -1)) != 1:
         _fail("confirmed turn did not autosave")
         return
+    var saved_player: Dictionary = state["player"]
+    if not is_equal_approx(float(saved_player.get("equipment_last_fault_check_day", -1)), float(state["elapsed_campaign_days"])) or float(saved_player.get("equipment_next_fault_check_day", -1)) <= float(state["elapsed_campaign_days"]):
+        _fail("autosave did not flush the settled equipment reliability clock")
+        return
     if not bool(world.call("_run_save")):
         _fail("manual save failed")
         return

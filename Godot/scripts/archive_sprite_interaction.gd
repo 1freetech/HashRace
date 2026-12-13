@@ -249,6 +249,11 @@ func _monthly_fault_chance() -> float:
         FAULT_MAX_MONTHLY_CHANCE
     )
 
+## Save transactions must include the fault check due at the settled day.
+func flush_campaign_state() -> void:
+    _update_reliability_clock()
+    _persist_fault_state()
+
 func _update_reliability_clock() -> void:
     var host := _world()
     if host == null:

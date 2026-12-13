@@ -12,3 +12,5 @@
 The existing smoke workflow runs the standalone economy and isolated save-file round-trip regression. The regression never writes the player's campaign slot.
 
 Live integration probe drives a confirmed turn across the real first halving, saves, reloads through the campaign menu and checks the restored player/rivals/calendar. It uses an isolated headless-only save slot. Edge proof explicitly releases the scene and asserts the camera moves on both axes; no error filters are relaxed.
+
+The live probe exposed the maintenance-clock race: autosave occurred before the equipment child processed the settled date. Save now synchronously flushes due equipment faults and the reliability clock before snapshotting, with a regression assertion for the persisted dates.

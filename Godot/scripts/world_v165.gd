@@ -3388,6 +3388,11 @@ func _run_setup() -> void:
 func _run_save() -> bool:
     if not run_ready or live_quarter_confirmation_pending or _negotiation_is_active():
         return false
+    # The equipment child normally updates on the next process frame. Flush it
+    # now so a turn autosave never captures yesterday's maintenance clock.
+    var survey := get_node_or_null("ArchiveSpriteProps/EquipmentSurvey")
+    if is_instance_valid(survey) and survey.has_method("flush_campaign_state"):
+        survey.call("flush_campaign_state")
     var state := {}
     for key in RUN_FIELDS:
         state[key] = get(key)
