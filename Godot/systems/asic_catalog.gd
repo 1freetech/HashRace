@@ -32,6 +32,7 @@ const REAL_MODELS: Array = [
     {"id": "m66s", "name": "WhatsMiner M66S", "maker": "MicroBT", "year": 2023, "cooling": "immersion", "th": 298.0, "kw": 5.513},
     {"id": "a1466", "name": "Avalon A1466", "maker": "Canaan", "year": 2024, "cooling": "air", "th": 150.0, "kw": 3.230},
     {"id": "a1566", "name": "Avalon A1566", "maker": "Canaan", "year": 2024, "cooling": "air", "th": 185.0, "kw": 3.420},
+    {"id": "s21_plus", "name": "Antminer S21+", "maker": "Bitmain", "year": 2024, "cooling": "air", "th": 216.0, "kw": 3.564},
     {"id": "s21_pro", "name": "Antminer S21 Pro", "maker": "Bitmain", "year": 2024, "cooling": "air", "th": 234.0, "kw": 3.510},
     {"id": "s21_xp", "name": "Antminer S21 XP", "maker": "Bitmain", "year": 2024, "cooling": "air", "th": 270.0, "kw": 3.645},
     {"id": "s21_xp_imm", "name": "Antminer S21 XP Imm", "maker": "Bitmain", "year": 2024, "cooling": "immersion", "th": 300.0, "kw": 4.050},
@@ -42,8 +43,17 @@ const REAL_MODELS: Array = [
 
 ## Best real unit per cooling type: the base each projected generation grows from.
 const GEN_BASE := {"air": 270.0, "immersion": 300.0, "hydro": 1300.0}
-## Cooling penalty against the hydro frontier (S21 XP air vs hydro, S23 air vs hydro).
-const COOLING_JTH := {"hydro": 1.0, "immersion": 1.05, "air": 1.15}
+## Every halving ships a range, not just a flagship. Most buyers run air:
+## three air tiers trade efficiency for a lower price, as today's lineup does
+## against the 8.9 J/TH hydro frontier (S21 XP 13.5 = 1.5x, S21 Pro 15 = 1.7x,
+## S21 17.5 = 2.0x). th_share scales the air base unit; jth_mult the frontier.
+const GEN_LINEUP: Array = [
+    {"suffix": "air_lite", "label": "Air Lite", "cooling": "air", "th_share": 0.7, "jth_mult": 1.9},
+    {"suffix": "air", "label": "Air", "cooling": "air", "th_share": 0.8, "jth_mult": 1.6},
+    {"suffix": "air_pro", "label": "Air Pro", "cooling": "air", "th_share": 1.0, "jth_mult": 1.35},
+    {"suffix": "immersion", "label": "Immersion", "cooling": "immersion", "th_share": 1.0, "jth_mult": 1.05},
+    {"suffix": "hydro", "label": "Hydro", "cooling": "hydro", "th_share": 1.0, "jth_mult": 1.0},
+]
 
 ## Price per TH/s by J/TH while the frontier is FRONTIER_JTH_2026, anchored
 ## to the Luxor Hashrate Index tiers (Nov 15 2026): <14 J/TH $18.28,
@@ -68,12 +78,14 @@ static func generation(gen: int) -> Array:
         return out
     var epoch := START_EPOCH + gen
     var frontier := frontier_jth(gen)
-    for cooling in ["air", "immersion", "hydro"]:
-        var th := float(GEN_BASE[cooling]) * pow(TH_GROWTH, gen)
-        var jth := frontier * float(COOLING_JTH[cooling])
+    for raw in GEN_LINEUP:
+        var tier: Dictionary = raw
+        var cooling := String(tier["cooling"])
+        var th := float(GEN_BASE[cooling]) * float(tier["th_share"]) * pow(TH_GROWTH, gen)
+        var jth := frontier * float(tier["jth_mult"])
         out.append(_with_jth({
-            "id": "e%d_%s" % [epoch, cooling],
-            "name": "E%d %s" % [epoch, String(cooling).capitalize()],
+            "id": "e%d_%s" % [epoch, String(tier["suffix"])],
+            "name": "E%d %s" % [epoch, String(tier["label"])],
             "maker": "Projected", "year": 2024 + 4 * epoch - 16, "cooling": cooling,
             "th": snappedf(th, 1.0), "kw": snappedf(th * jth / 1000.0, 0.001),
             "projected": true, "gen": gen,

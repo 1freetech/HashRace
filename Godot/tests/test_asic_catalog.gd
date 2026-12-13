@@ -12,18 +12,24 @@ func _initialize() -> void:
     var last := C.best_jth(start)
     for gen in range(1, 7):
         var g := C.generation(gen)
-        ok = _check(g.size() == 3, "generation %d has three cooling variants" % gen, notes) and ok
-        var hydro: Dictionary = g[2]
+        ok = _check(g.size() == C.GEN_LINEUP.size(), "generation %d ships the full range" % gen, notes) and ok
+        var hydro := C.find(g, "e%d_hydro" % (C.START_EPOCH + gen))
+        var lite := C.find(g, "e%d_air_lite" % (C.START_EPOCH + gen))
+        var pro := C.find(g, "e%d_air_pro" % (C.START_EPOCH + gen))
         ok = _check(float(hydro["jth"]) < last and float(hydro["jth"]) > C.FLOOR_JTH, "generation %d improves toward the floor" % gen, notes) and ok
-        ok = _check(float((g[0] as Dictionary)["jth"]) > float(hydro["jth"]), "air trails hydro in generation %d" % gen, notes) and ok
-        ok = _check(abs(float(hydro["kw"]) * 1000.0 / float(hydro["th"]) - float(hydro["jth"])) < 0.05, "generation %d kW matches TH x J/TH" % gen, notes) and ok
+        ok = _check(float(pro["jth"]) > float(hydro["jth"]) and float(lite["jth"]) > float(pro["jth"]), "air tiers trail hydro in generation %d" % gen, notes) and ok
+        var fr := C.best_jth(C.released(gen))
+        ok = _check(C.unit_price(lite, fr) < C.unit_price(pro, fr) and C.unit_price(pro, fr) < C.unit_price(hydro, fr), "generation %d air range is cheaper than hydro" % gen, notes) and ok
+        for m in g:
+            var model: Dictionary = m
+            ok = _check(abs(float(model["kw"]) * 1000.0 / float(model["th"]) - float(model["jth"])) < 0.05, "%s kW matches TH x J/TH" % model["name"], notes) and ok
         last = float(hydro["jth"])
     # Gains shrink each generation (diminishing returns) and follow the 10%/yr metric.
     var g1 := C.frontier_jth(0) - C.frontier_jth(1)
     var g2 := C.frontier_jth(1) - C.frontier_jth(2)
     ok = _check(g2 < g1 and is_equal_approx(g2 / g1, pow(0.9, 4)), "gains shrink by 0.9^4 per epoch", notes) and ok
-    ok = _check(String((C.generation(1)[2] as Dictionary)["name"]) == "E5 Hydro", "2028 halving ships epoch 5", notes) and ok
-    ok = _check(C.released(2).size() == C.REAL_MODELS.size() + 6, "released list grows per halving", notes) and ok
+    ok = _check(String(C.find(C.generation(1), "e5_hydro")["name"]) == "E5 Hydro", "2028 halving ships epoch 5", notes) and ok
+    ok = _check(C.released(2).size() == C.REAL_MODELS.size() + 2 * C.GEN_LINEUP.size(), "released list grows per halving", notes) and ok
     # Prices: frontier machines cost most per TH; Luxor band anchors hold.
     var f := C.FRONTIER_JTH_2026
     ok = _check(C.price_per_th(9.5, f) > C.price_per_th(13.0, f) and C.price_per_th(13.0, f) > C.price_per_th(30.0, f), "price per TH falls with efficiency gap", notes) and ok
@@ -32,6 +38,8 @@ func _initialize() -> void:
     # Old machines drop off sale; cooling gates hydro and immersion.
     var later := C.released(3)
     ok = _check(C.find(C.on_sale(later, 2), "s19j_pro").is_empty(), "S19j Pro leaves sale after three halvings", notes) and ok
+    var air_now := C.on_sale(C.released(1), 0)
+    ok = _check(not C.find(air_now, "e5_air_lite").is_empty() and not C.find(air_now, "e5_air_pro").is_empty(), "air-only farms can buy the new generation", notes) and ok
     for m in C.on_sale(start, 0):
         ok = _check(String((m as Dictionary)["cooling"]) == "air", "air-only cooling sells air machines", notes) and ok
     ok = _check(float((C.rival_model(start, 0))["jth"]) > float((C.rival_model(start, 200))["jth"]), "rival research reaches better machines", notes) and ok
