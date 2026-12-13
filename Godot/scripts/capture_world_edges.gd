@@ -25,12 +25,18 @@ func _capture() -> void:
         return
     var scene := packed.instantiate()
     root.add_child(scene)
+    current_scene = scene
     for _frame in range(20):
         await process_frame
     var camera := scene.get("camera") as Camera2D
     if camera == null:
         _fail("camera missing")
         return
+    # Keep the camera in the HQ scene instead of triggering the real travel gates.
+    scene.set("rgn_gate_cooldown", 3600.0)
+    camera.make_current()
+    camera.zoom = Vector2.ONE
+    var centers := {}
     var folder := ProjectSettings.globalize_path(OUTPUT_DIR)
     DirAccess.make_dir_recursive_absolute(folder)
 
@@ -39,7 +45,11 @@ func _capture() -> void:
         scene.set("rep_pos", edge["pos"])
         for _frame in range(12):
             await process_frame
-        await create_timer(0.2).timeout
+        camera.reset_smoothing()
+        camera.force_update_scroll()
+        await process_frame
+        await RenderingServer.frame_post_draw
+        centers[edge["name"]] = camera.get_screen_center_position()
         var image := root.get_texture().get_image()
         if image == null or image.is_empty():
             _fail("empty viewport at %s edge" % edge["name"])
@@ -60,5 +70,17 @@ func _capture() -> void:
             _fail("%s edge contains %.1f%% canvas gray; screen center %s, camera node %s" % [edge["name"], ratio * 100.0, camera.get_screen_center_position(), camera.global_position])
             return
         print("WORLD EDGE %s PASS: %.2f%% gray, screen center %s, camera node %s" % [edge["name"], ratio * 100.0, camera.get_screen_center_position(), camera.global_position])
+    var west: Vector2 = centers["west"]
+    var east: Vector2 = centers["east"]
+    var north: Vector2 = centers["north"]
+    var south: Vector2 = centers["south"]
+    if east.x - west.x < 100.0 or south.y - north.y < 100.0:
+        _fail("camera did not traverse both axes: %s" % str(centers))
+        return
+    current_scene = null
+    scene.queue_free()
+    for _frame in range(4):
+        await process_frame
+    await RenderingServer.frame_post_draw
     print("WORLD EDGE PROOF PASS: terrain rendered at all four limited camera edges")
     quit(0)

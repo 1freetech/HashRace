@@ -35,6 +35,7 @@ func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     build_background()
     build_menu()
+    _run_menu()
 
 func build_background() -> void:
     var bg := ColorRect.new()
@@ -377,6 +378,12 @@ func _on_clock_changed(_value: float) -> void:
 
 func start_campaign() -> void:
     var years := _selected_years()
+    for key in run_choices:
+        var entry: Dictionary = run_choices[key]
+        var option: OptionButton = entry["option"]
+        get_tree().set_meta("hashrace_run_" + String(key), entry["ids"][option.selected])
+    if String(get_tree().get_meta("hashrace_run_goal", "")) == "survive":
+        years = maxi(12, years)
     get_tree().set_meta("hashrace_company_idx", company_option.get_item_id(company_option.selected))
     get_tree().set_meta("hashrace_campaign_years", years)
     get_tree().set_meta("hashrace_character_skin_tone", skin_tone_option.get_item_id(skin_tone_option.selected))
@@ -409,3 +416,53 @@ func debug_character_preview_suit_color() -> int:
     if not is_instance_valid(character_preview):
         return -1
     return int(character_preview.suit_color_idx)
+
+
+const RunSave = preload("res://systems/campaign_save.gd")
+var run_choices: Dictionary = {}
+
+func _run_option(box: VBoxContainer, key: String, label_text: String, names: Array, ids: Array) -> void:
+    var label := Label.new()
+    label.text = label_text
+    box.add_child(label)
+    var opt := OptionButton.new()
+    for label_name in names:
+        opt.add_item(String(label_name))
+    box.add_child(opt)
+    run_choices[key] = {"option": opt, "ids": ids}
+
+func _run_menu() -> void:
+    var box := VBoxContainer.new()
+    box.position = Vector2(18, 110)
+    box.size = Vector2(264, 0)
+    box.add_theme_constant_override("separation", 12)
+    add_child(box)
+    var title := Label.new()
+    title.text = "CAMPAIGN SCENARIO"
+    box.add_child(title)
+    _run_option(box, "goal", "Victory objective", ["Survive 3 halvings", "0.01% global hashrate", "Buy the starting leader"], ["survive", "share", "acquire"])
+    _run_option(box, "market", "Market", ["Bull", "Bear", "Crash"], ["bull", "bear", "crash"])
+    _run_option(box, "power", "Starting power", ["Market rate", "4-year fixed $0.045/kWh", "2-year fixed $0.065/kWh"], ["market", "fixed", "premium"])
+    _run_option(box, "region", "Starting region", ["Central campus", "North", "South", "West", "East"], ["center", "north", "south", "west", "east"])
+    var load_button := Button.new()
+    load_button.text = "LOAD SAVED CAMPAIGN"
+    load_button.disabled = RunSave.read(RunSave.slot(get_tree())).is_empty()
+    load_button.pressed.connect(_run_load)
+    box.add_child(load_button)
+    var hint := Label.new()
+    hint.text = "F5 save • F6 goals and ASIC economics. Autosave after turns."
+    hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    box.add_child(hint)
+
+func _run_load() -> void:
+    var state := RunSave.read(RunSave.slot(get_tree()))
+    if state.is_empty():
+        return
+    var tree := get_tree()
+    tree.set_meta("hashrace_company_idx", int(state["company_idx"]))
+    tree.set_meta("hashrace_campaign_years", int(state.get("campaign_years", 12)))
+    for key in state:
+        if String(key).begins_with("hashrace_character_"):
+            tree.set_meta(key, state[key])
+    tree.set_meta("hashrace_resume_state", state)
+    tree.change_scene_to_file("res://scenes/world.tscn")

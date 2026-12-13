@@ -27,6 +27,20 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-import.log; then exit 1; fi
           godot --headless --path Godot --script res://scripts/validate_player_sprite.gd 2>&1 | tee /tmp/hashrace-player-binary.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|PLAYER VALIDATION FAIL" /tmp/hashrace-player-binary.log; then exit 1; fi
+      - name: Validate halving economics and local save round-trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path Godot --script res://tests/test_halving_economy.gd 2>&1 | tee /tmp/hashrace-halving.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|HALVING ECONOMY TEST: FAIL" /tmp/hashrace-halving.log; then exit 1; fi
+          grep -q "HALVING ECONOMY TEST: PASS" /tmp/hashrace-halving.log
+      - name: Validate live halving settlement and campaign reload
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s godot --headless --path Godot --script res://tests/test_live_halving_campaign.gd 2>&1 | tee /tmp/hashrace-live-halving.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CAMPAIGN FAIL" /tmp/hashrace-live-halving.log; then exit 1; fi
+          grep -q "LIVE CAMPAIGN PASS" /tmp/hashrace-live-halving.log
       - name: Validate live walking distance, animation cadence and four-way idle
         shell: bash
         run: |
