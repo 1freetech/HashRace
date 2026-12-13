@@ -11,6 +11,27 @@ func _initialize() -> void:
     ok = ok and E.purchase_factor("RECOVERY") < E.purchase_factor("BUILDUP")
     ok = ok and E.goal_met("survive", 0, 3, false) and not E.goal_met("survive", 0, 2, false)
     ok = ok and E.goal_met("share", 0.0001, 0, false) and E.goal_met("acquire", 0, 0, true)
+    # Scenario drift covers the first halving cycle only; crash recovers.
+    ok = ok and E.market_factor("crash", "NORMAL", 365.0, 0.0) > 1.0
+    ok = ok and E.market_factor("bear", "NORMAL", 365.0, 0.0) < 1.0
+    ok = ok and is_equal_approx(E.market_factor("bear", "NORMAL", 365.0, 2000.0), 1.0)
+    ok = ok and is_equal_approx(E.market_factor("bull", "NORMAL", 100.0, 1410.0), exp(0.15 * 50.0 / 365.0))
+    # Splitting a period into shorter turns gives the same scenario move.
+    var whole := E.market_factor("bull", "BUILDUP", 360.0, 1200.0)
+    var split := 1.0
+    for i in range(12):
+        split *= E.market_factor("bull", "BUILDUP", 30.0, 1200.0 + 30.0 * i)
+    ok = ok and is_equal_approx(whole, split)
+    # Capitulation only when the typical machine loses money.
+    ok = ok and E.capitulation_factor(1.4, 90.0) == 1.0 and E.capitulation_factor(0.8, 90.0) < 1.0
+    var pre_ratio := E.network_margin_ratio(118000, 850000000, 3.165, 0.055, 0)
+    var post_ratio := E.network_margin_ratio(118000, 850000000, 1.6025, 0.055, 0)
+    ok = ok and pre_ratio > 1.0 and post_ratio < pre_ratio
+    # An old-fleet rival earns before the cut and bleeds after it.
+    var catalog := [{"name": "Garage", "th": 90.0, "kw": 3.0, "price": 450.0}]
+    var rival := {"tech_level": 0, "mw": 2.0, "machines": 500, "debt": 0.0}
+    ok = ok and E.rival_margin(rival, catalog, 118000, 850000000, 3.165, 0.055) > 0.0
+    ok = ok and E.rival_margin(rival, catalog, 118000, 850000000, 1.6025, 0.055) < 0.0
     var path := "user://hashrace_halving_regression.save"
     var snapshot := {"company_idx": 2, "elapsed_campaign_days": 44.0, "player": {"cash": 80000.0}, "rivals": [], "rep_pos": Vector2(20, 40)}
     ok = Save.write(snapshot, path) and ok

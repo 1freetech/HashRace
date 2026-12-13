@@ -17,17 +17,45 @@ static func purchase_factor(stage: String) -> float:
         "RECOVERY": return 0.70
     return 1.0
 
-static func market_factor(market: String, stage: String, days: float) -> float:
-    var drift := 0.0
+## Scenario markets shape the first halving cycle only; afterwards the base
+## market carries on. Crash starts at half price (set at campaign start) and
+## then recovers; bear grinds down; bull runs up. The halving phase still
+## adds its build-up rally and post-cut hangover in every cycle.
+const SCENARIO_DAYS := 1460.0
+
+static func scenario_drift(market: String) -> float:
     match market:
-        "bull": drift = 0.15
-        "bear": drift = -0.12
-        "crash": drift = -0.30
+        "bull": return 0.15
+        "bear": return -0.12
+        "crash": return 0.05
+    return 0.0
+
+static func market_factor(market: String, stage: String, days: float, start_day: float = 0.0) -> float:
+    var span := maxf(days, 0.0)
+    var scenario_span := clampf(SCENARIO_DAYS - maxf(start_day, 0.0), 0.0, span)
+    var phase_drift := 0.0
     if stage == "BUILDUP":
-        drift += 0.18
+        phase_drift = 0.18
     elif stage == "RECOVERY":
-        drift -= 0.12
-    return exp(drift * maxf(days, 0.0) / 365.0)
+        phase_drift = -0.12
+    return exp((scenario_drift(market) * scenario_span + phase_drift * span) / 365.0)
+
+## Typical network fleet efficiency improves about 10% a year, from 25 J/TH.
+static func network_jth(elapsed_days: float) -> float:
+    return maxf(8.0, 25.0 * pow(0.9, maxf(elapsed_days, 0.0) / 365.0))
+
+## Revenue per TH/s per day against the typical fleet's power cost.
+static func network_margin_ratio(btc: float, network: float, reward: float, power: float, elapsed_days: float) -> float:
+    var hashprice := 144.0 * maxf(0.0, reward) * maxf(0.0, btc) / maxf(1.0, network)
+    var cost := network_jth(elapsed_days) / 1000.0 * 24.0 * maxf(0.001, power)
+    return hashprice / cost
+
+## Capitulation: when the typical machine loses money, miners switch off and
+## network hashrate shrinks, which raises every survivor's share.
+static func capitulation_factor(ratio: float, days: float) -> float:
+    if ratio >= 1.0:
+        return 1.0
+    return maxf(0.85, exp(2.0 * log(maxf(ratio, 0.5)) * maxf(days, 0.0) / 365.0))
 
 static func machine_quote(th: float, kw: float, price: float, power: float, btc: float, network: float, reward: float, uptime: float, ops: float = 0.38) -> Dictionary:
     var hours := 24.0 * clampf(uptime, 0.0, 1.0)
@@ -46,7 +74,10 @@ static func rival_margin(rival: Dictionary, catalog: Array, btc: float, network:
     var capacity := int(floor(maxf(0.0, float(rival.get("mw", 0.0))) * 1000.0 / kw))
     var count := clampi(int(rival.get("machines", 0)), 0, capacity)
     var q := machine_quote(float(m["th"]), kw, float(m["price"]), power, btc, network, reward, 0.955)
-    return float(count) * maxf(0.0, float(q["profit"])) - float(rival.get("debt", 0.0)) * 0.08 / 365.0
+    # A machine whose power costs more than it earns is switched off, but its
+    # site, staff and maintenance (ops) are still paid.
+    var per_machine := maxf(0.0, float(q["gross"]) - float(q["energy"]) * power) - 0.38
+    return float(count) * per_machine - float(rival.get("debt", 0.0)) * 0.08 / 365.0
 
 static func goal_met(goal: String, share: float, halvings: int, acquired_top: bool) -> bool:
     match goal:

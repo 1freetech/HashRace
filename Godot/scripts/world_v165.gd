@@ -3443,5 +3443,11 @@ func rgn_claim_cost(i: int) -> float:
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
     var note: String = super._advance_market_scaled(days, halving_happened)
     if run_ready and run_active:
-        btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
+        btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days, elapsed_campaign_days - days))
+        var ratio := RunEconomy.network_margin_ratio(btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index, elapsed_campaign_days)
+        var shrink := RunEconomy.capitulation_factor(ratio, days)
+        if shrink < 1.0:
+            network_hashrate_th *= shrink
+            if shrink < 0.97:
+                _rgn_news("Miner capitulation: unprofitable machines switch off; network hashrate falls %.1f%%." % ((1.0 - shrink) * 100.0))
     return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]
