@@ -2021,6 +2021,10 @@ func _open_rival_rep(entity: Dictionary) -> void:
     var rival: Dictionary = rivals[rival_idx]
     if bool(rival.get("merged", false)):
         super._open_rival_rep(entity)
+        var owner := int(rival.get("acquired_by", -1))
+        if owner >= 0 and owner < rivals.size():
+            dialog_text.text = "%s now works for %s, which took over %s in a hostile deal. Its founder, %s, cashed out." % [
+                _v193_rival_rep_name(rival), String(rivals[owner]["name"]), String(rival["name"]), String(_founder(rival)["name"])]
         return
     var relationship := _v165_rival_relationship(rival_idx)
     super._open_rival_rep(entity)
@@ -2256,6 +2260,7 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    _clock_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -2506,6 +2511,7 @@ func _period_dispatch(days: float) -> Dictionary:
 func _scaled_financial_preview(days: float) -> Dictionary:
     var preview := super._scaled_financial_preview(days)
     _asic_apply_power_placement(preview)
+    _intraday_apply(preview, days)
     var tank_active := infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0
     var feeder_active := infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID) > 0
     var dispatch := _period_dispatch(days) if tank_active or feeder_active else {}
@@ -2541,9 +2547,17 @@ func _end_quarter() -> void:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
     if elapsed_campaign_days > previous_days:
         player["standing_last_cash"] = cash_before
+        var advanced := elapsed_campaign_days - previous_days
+        # The operator's day-to-day (energy, focus, routines) lives in a layer
+        # below the one that settles turns, so it never ran: apply it here.
+        if has_method("_apply_elapsed_life"):
+            call("_apply_elapsed_life", advanced)
+        _econ_after_settle(advanced)
+        _clock_after_settle()
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
+            _clock_alert("HALVING at block %s: the subsidy is now %s BTC. Check your margin (F6)." % [_rgn_group(rgn_block_height()), _rgn_btc_text(block_subsidy_btc)], "pause")
             run_halvings += cuts
             run_last_halving = elapsed_campaign_days
             _rgn_news("HALVING: subsidy cut; liquidation pricing now active.")
@@ -2552,7 +2566,10 @@ func _end_quarter() -> void:
             if is_instance_valid(dialog_text):
                 dialog_text.text += "\nHALVING: cheaper ASICs and land; check your post-cut margin (F6)."
         _run_check_goal()
-        _run_save()
+        # Under the clock a day settles every second: save monthly, not daily.
+        if not clock_quiet or elapsed_campaign_days - clock_last_save_day >= 30.0:
+            if _run_save():
+                clock_last_save_day = elapsed_campaign_days
 
 # ---------------------------------------------------------------------------
 # v0.191 polish: speaker portraits in the dialog box, and readable amounts.
@@ -2583,6 +2600,11 @@ func _open_entity(idx: int) -> void:
         dialog_text.text = "\u201c%s\u201d\n\n%s" % [pitch, dialog_text.text]
 
 func _open_message(title_text: String, body_text: String) -> void:
+    if clock_quiet and title_text != "CAMPAIGN COMPLETE":
+        # Clock settlements report through news and the HUD, not a popup.
+        return
+    if clock_quiet:
+        clock_speed = GameClock.PAUSE
     super._open_message(title_text, body_text)
     _v191_set_portrait(-1)
 
@@ -2986,7 +3008,7 @@ func _run_rival_month(rival: Dictionary) -> void:
         return
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
         _asic_rival_sync(rival)
-        var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _asic_rival_power())
+        var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(rival))
         rival["cash"] = float(rival["cash"]) + margin * 30.0
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
             # How much a founder borrows into the boom is their temper.
@@ -2997,6 +3019,7 @@ func _run_rival_month(rival: Dictionary) -> void:
             rival["receivership"] = true
             rival["cash"] = 0.0
             _rgn_news("%s enters receivership; assets available through fire-sale acquisition." % String(rival["name"]))
+            _clock_alert("RECEIVERSHIP: %s has run out of cash. Rescue it or buy it at its rep." % String(rival["name"]), "pause")
             return
         _asic_rival_operate(rival)
     var before := {
@@ -3314,6 +3337,13 @@ func _input(event: InputEvent) -> void:
     var key := event as InputEventKey
     if not key.pressed or key.echo:
         return
+    if key.keycode in [KEY_P, KEY_COMMA, KEY_PERIOD] and run_ready and not _negotiation_is_active() and get_viewport().gui_get_focus_owner() == null:
+        if key.keycode == KEY_P:
+            clock_set_speed(clock_resume_speed if clock_speed == GameClock.PAUSE else GameClock.PAUSE)
+        else:
+            clock_set_speed(clampi(clock_speed + (1 if key.keycode == KEY_PERIOD else -1), GameClock.PAUSE, GameClock.WEEK))
+        get_viewport().set_input_as_handled()
+        return
     if key.keycode == KEY_F5:
         _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
         get_viewport().set_input_as_handled()
@@ -3505,7 +3535,7 @@ func _asic_frontier() -> float:
     return AsicCatalog.best_jth(_asic_models())
 
 func _asic_list_price(model: Dictionary) -> float:
-    return AsicCatalog.unit_price(model, _asic_frontier())
+    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price")
 
 func _asic_on_sale() -> Array:
     return AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0)))
@@ -3523,7 +3553,7 @@ func _asic_hashprice() -> float:
     return 144.0 * (block_subsidy_btc + average_fees_btc) * btc_price / maxf(1.0, network_hashrate_th)
 
 func _asic_rival_power() -> float:
-    return 0.055 * energy_market_index
+    return 0.055 * energy_market_index * _econ_effect("power_market") * _econ_effect("power_all")
 
 ## What a rival buys now follows its band: weak companies buy cheap air
 ## machines that still earn, stable ones the fastest payback, strong ones
@@ -4401,7 +4431,11 @@ func _founder_comeback(entry: Dictionary) -> void:
     mem["ally"] = false
     mem["offer"] = {}
     mem["grudge"] = 0.0
-    RivalFounders.wrong(mem, _founder_kind(rival), 70.0, "power")
+    rival.erase("acquired_by")
+    # Bought out by you: they come back for you. Taken over by a rival: they
+    # just come back.
+    if bool(entry.get("grudge", true)):
+        RivalFounders.wrong(mem, _founder_kind(rival), 70.0, "power")
     _founder_note(rival, "Came back as %s" % rival["name"])
     _v165_set_rival_relationship(idx, 10)
     var zones = get("town_zones")
@@ -4415,6 +4449,7 @@ func _founder_comeback(entry: Dictionary) -> void:
 # -- the founders' month ---------------------------------------------------------
 
 func _founders_month() -> void:
+    _econ_rivals_month()
     var returns: Array = player.get("founder_returns", [])
     var waiting: Array = []
     for raw in returns:
@@ -4456,6 +4491,7 @@ func _founders_month() -> void:
             if not made.is_empty():
                 mem["offer"] = made
                 _rgn_news("ALLY DEAL: %s offers %s %s for %s; see their rep. %s" % [_founder_tag(rival), _rgn_group(int(made["count"])), String(made["lot"]["name"]), _rgn_money(float(made["price"])), _founder_says(rival, "deal")])
+                _clock_alert("ALLY DEAL from %s: %s %s, 25%% under market. Visit their rep." % [_founder_tag(rival), _rgn_group(int(made["count"])), String(made["lot"]["name"])], "pause")
                 continue
         if (player.get("founder_power_tip", {}) as Dictionary).is_empty():
             var cut := 0.04 + 0.02 * float(RivalFounders.archetype(_founder_kind(rival))["deal_rate"]) * 4.0
@@ -4525,3 +4561,576 @@ func rgn_founder_lines() -> Array:
         var entry: Dictionary = raw
         lines.append("%s: cashed out, plotting a comeback" % String(_founder(rivals[int(entry["idx"])])["name"]))
     return lines
+
+# ---------------------------------------------------------------------------
+# Real time. One clock (systems/game_clock.gd) turns real seconds into game
+# minutes at the chosen speed. All time passes through one path: the clock's
+# settle_days() drives the same settlement END TURN runs (_end_quarter),
+# quietly, in chunks that end at each midnight or at the next scheduled event
+# (a delivery, a build going live, the halving, a contract expiry). The hours
+# inside a day (systems/intraday.gd) shape each chunk's settlement, and the
+# living economy (systems/world_events.gd) rolls shocks as time settles.
+# Clock state lives in `player` so it is saved with the campaign.
+# ---------------------------------------------------------------------------
+const GameClock = preload("res://systems/game_clock.gd")
+const Intraday = preload("res://systems/intraday.gd")
+const WorldEvents = preload("res://systems/world_events.gd")
+
+## A new campaign starts paused; P plays, < and > change speed.
+var clock_speed := 0
+var clock_resume_speed := 2
+var clock_settle_days := -1.0
+var clock_quiet := false
+var clock_last_save_day := 0.0
+var clock_day_rate := 0.0
+var clock_day_costs := 0.0
+var clock_rate_day := -1.0
+var clock_ui_timer := 0.0
+var clock_low_cash_warned := false
+var clock_layer: CanvasLayer
+var clock_panel: Panel
+var clock_time_label: Label
+var clock_info_label: Label
+var clock_speed_buttons: Array = []
+var clock_policy_button: Button
+var clock_modulate: CanvasModulate
+## Test hook: when >= 0, every living-economy roll returns this value.
+var econ_roll_override := -1.0
+
+## The clock's time in campaign days; never behind settled time.
+func clock_now() -> float:
+    var t := float(player.get("clock_day", -1.0))
+    if t < 0.0:
+        t = elapsed_campaign_days + (GameClock.START_HOUR / 24.0 if elapsed_campaign_days <= 0.0 else 0.0)
+    if t < elapsed_campaign_days:
+        t = elapsed_campaign_days
+    player["clock_day"] = t
+    return t
+
+func turn_length_days() -> float:
+    if clock_settle_days > 0.0:
+        return clock_settle_days
+    return super.turn_length_days()
+
+## Settle `days` of time now: the same settlement as a confirmed END TURN,
+## without its preview or popup.
+func settle_days(days: float) -> void:
+    if days <= 1e-6 or campaign_complete:
+        return
+    if live_quarter_confirmation_pending:
+        _cancel_live_quarter_confirmation()
+    clock_settle_days = days
+    clock_quiet = true
+    live_quarter_confirmation_pending = true
+    _end_quarter()
+    live_quarter_confirmation_pending = false
+    clock_quiet = false
+    clock_settle_days = -1.0
+
+func clock_set_speed(idx: int) -> void:
+    clock_speed = clampi(idx, GameClock.PAUSE, GameClock.WEEK)
+    if clock_speed != GameClock.PAUSE:
+        clock_resume_speed = clock_speed
+        if live_quarter_confirmation_pending:
+            _cancel_live_quarter_confirmation()
+    _clock_refresh_hud()
+
+## The clock waits while you talk, negotiate or confirm a skip.
+func _clock_can_run() -> bool:
+    if campaign_complete or live_quarter_confirmation_pending or _negotiation_is_active():
+        return false
+    if is_instance_valid(dialog_panel) and dialog_panel.visible:
+        return false
+    return true
+
+## The next settlement boundary after settled time.
+func _clock_next_boundary() -> float:
+    var b := GameClock.next_midnight(elapsed_campaign_days)
+    var nxt := _rgn_days_to_next_event()
+    if nxt > 0.0:
+        b = minf(b, elapsed_campaign_days + maxf(nxt, 1.0 / 1440.0))
+    return minf(b, float(campaign_years) * DAYS_PER_YEAR)
+
+## Advance the clock by real seconds; settle every boundary crossed.
+func clock_advance(real_seconds: float) -> void:
+    if clock_speed == GameClock.PAUSE or not _clock_can_run():
+        return
+    var target := clock_now() + GameClock.advance(clock_speed, real_seconds)
+    target = _clock_halving_guard(target)
+    var guard := 0
+    while guard < 16 and not campaign_complete:
+        guard += 1
+        var b := _clock_next_boundary()
+        if target < b - 1e-9:
+            break
+        player["clock_day"] = b
+        settle_days(b - elapsed_campaign_days)
+        if clock_speed == GameClock.PAUSE:
+            target = clock_now()
+            break
+    # Never build a backlog: a slow frame loses time instead of catching up.
+    player["clock_day"] = maxf(elapsed_campaign_days, minf(target, _clock_next_boundary()))
+
+## Halving night: slow to an hour a second the day before, then to LIVE for
+## the last 12 blocks so the countdown plays out block by block.
+func _clock_halving_guard(target: float) -> float:
+    var nh := rgn_next_halving_day()
+    if nh < 0.0:
+        return target
+    var stage := int(player.get("clock_halving_stage", 0))
+    if int(player.get("clock_halving_for", -1)) != int(nh):
+        player["clock_halving_for"] = int(nh)
+        stage = 0
+    if stage < 1 and clock_speed > GameClock.HOUR and target >= nh - 1.0:
+        stage = 1
+        clock_speed = GameClock.HOUR
+        _clock_alert("HALVING TOMORROW: slowing to an hour a second.", "notify")
+        target = minf(target, nh - 1.0)
+    if stage < 2 and clock_speed > GameClock.LIVE and target >= nh - 2.0 / 24.0:
+        stage = 2
+        clock_speed = GameClock.LIVE
+        _clock_alert("HALVING IN 12 BLOCKS: live speed, a block every 10 seconds.", "notify")
+        target = minf(target, nh - 2.0 / 24.0)
+    player["clock_halving_stage"] = stage
+    return target
+
+## Pause (or just notify) on events that need a decision.
+func _clock_alert(text: String, mode: String) -> void:
+    _rgn_toast(text)
+    if mode == "pause" and clock_speed != GameClock.PAUSE:
+        clock_speed = GameClock.PAUSE
+        _clock_refresh_hud()
+
+func _clock_after_settle() -> void:
+    # Keep the saved clock in step with settled time (a skip moves it).
+    clock_now()
+    # Today's running total and the runway watch use one day's projection.
+    var p := _scaled_financial_preview(1.0)
+    clock_day_rate = float(p["profit"])
+    clock_day_costs = float(p["power_cost"]) + float(p["ops_cost"]) + float(p["debt_cost"])
+    clock_rate_day = elapsed_campaign_days
+    var cash := float(player.get("cash", 0.0))
+    if clock_day_costs > 0.0 and cash < clock_day_costs * 30.0 and clock_day_rate < 0.0:
+        if not clock_low_cash_warned:
+            clock_low_cash_warned = true
+            _clock_alert("LOW RUNWAY: under 30 days of costs in cash and losing %s a day." % _rgn_money(-clock_day_rate), "pause")
+    elif cash > clock_day_costs * 60.0:
+        clock_low_cash_warned = false
+
+func _clock_process(delta: float) -> void:
+    if not run_ready:
+        return
+    clock_advance(delta)
+    clock_ui_timer -= delta
+    if clock_ui_timer <= 0.0:
+        clock_ui_timer = 0.1
+        _clock_refresh_hud()
+
+# -- hours inside a day ----------------------------------------------------------
+
+func clock_policy() -> String:
+    return String(player.get("run_policy", "always"))
+
+func clock_cycle_policy() -> void:
+    var i := Intraday.POLICIES.find(clock_policy())
+    player["run_policy"] = Intraday.POLICIES[(i + 1) % Intraday.POLICIES.size()]
+    _rgn_toast("Fleet runs: %s" % Intraday.POLICY_NAMES[clock_policy()])
+    _clock_refresh_hud()
+
+func _intraday_air_share() -> float:
+    var air := 0
+    var total := 0
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        total += int(lot["count"])
+        if String(lot.get("cooling", "air")) == "air":
+            air += int(lot["count"])
+    return 1.0 if total == 0 else float(air) / float(total)
+
+func _intraday_ctx(breakeven: float) -> Dictionary:
+    return {"policy": clock_policy(), "breakeven": breakeven, "cooling_level": int(player.get("cooling_level", 0)),
+        "air_share": _intraday_air_share(), "heat_bonus": _econ_effect("heat", 0.0),
+        "windows": player.get("econ_curtail", []), "dr_enrolled": rgn_dr_enrolled, "flat": rgn_fixed_price > 0.0}
+
+## Shape a settlement chunk by its hours: run policy, the price curve,
+## curtailment calls and afternoon heat.
+func _intraday_apply(p: Dictionary, days: float) -> void:
+    if days <= 0.0 or not p.has("mined_btc"):
+        return
+    var power := float(p["power_cost"])
+    var revenue_value := float(p["mined_btc"]) * btc_price
+    var breakeven := revenue_value / power if power > 0.0 else 99.0
+    var f := Intraday.window(elapsed_campaign_days, days, _intraday_ctx(breakeven))
+    var h := float(f["hash"])
+    var rev_before := float(p["mining_revenue"])
+    for key in ["mined_btc", "held_btc", "sold_btc", "mining_revenue"]:
+        if p.has(key):
+            p[key] = float(p[key]) * h
+    var power_after := power * float(f["power"])
+    p["power_cost"] = power_after
+    p["profit"] = float(p["profit"]) + (float(p["mining_revenue"]) - rev_before) - (power_after - power)
+    p["intraday"] = f
+
+# -- the living economy ----------------------------------------------------------
+
+func _econ_active() -> Array:
+    return player.get("econ_events", [])
+
+func _econ_effect(key: String, neutral: float = 1.0) -> float:
+    return WorldEvents.effect(_econ_active(), key, neutral)
+
+func _econ_roll() -> float:
+    return econ_roll_override if econ_roll_override >= 0.0 else randf()
+
+## Energy crises lift market power; a fixed contract shields you from them.
+## A carbon fee is a tax on every bill.
+func _effective_power_cost() -> float:
+    var base: float = super._effective_power_cost()
+    var m := _econ_effect("power_all")
+    if rgn_fixed_price <= 0.0:
+        m *= _econ_effect("power_market")
+    return base * m
+
+func _econ_rival_power(rival: Dictionary) -> float:
+    var fixed: Dictionary = rival.get("power_fixed", {})
+    if not fixed.is_empty() and elapsed_campaign_days < float(fixed.get("until", 0.0)):
+        return float(fixed["price"]) * _econ_effect("power_all")
+    return _asic_rival_power()
+
+func _econ_region_name(region_id: String) -> String:
+    return String(RGN_REGIONS.region(region_id).get("name", region_id.to_upper()))
+
+## Events end and start as time settles; curtailment calls are announced
+## for the coming day.
+func _econ_after_settle(days: float) -> void:
+    var active: Array = _econ_active().duplicate(true)
+    var still: Array = []
+    for raw in active:
+        var e: Dictionary = raw
+        if elapsed_campaign_days >= float(e["end"]):
+            var fx: Dictionary = WorldEvents.find(String(e["id"])).get("effects", {})
+            if fx.has("fees"):
+                average_fees_btc = average_fees_btc / float(fx["fees"])
+            _rgn_news("%s is over." % String(WorldEvents.find(String(e["id"]))["name"]))
+        else:
+            still.append(e)
+    var started := WorldEvents.roll_starts(elapsed_campaign_days, days, still, _econ_roll)
+    for raw in started:
+        var e: Dictionary = raw
+        var def := WorldEvents.find(String(e["id"]))
+        var fx: Dictionary = def["effects"]
+        var text := String(def["news"])
+        if fx.has("fees"):
+            average_fees_btc *= float(fx["fees"])
+        if fx.has("rate"):
+            federal_rate = clampf(federal_rate + float(fx["rate"]), 0.005, 0.12)
+        if fx.has("moratorium"):
+            var regions: Array = []
+            for i in range(RGN_REGIONS.site_count()):
+                var r := String(RGN_REGIONS.site_def(i).get("region", ""))
+                if r != "" and not regions.has(r):
+                    regions.append(r)
+            e["region"] = regions[int(_econ_roll() * regions.size()) % regions.size()] if not regions.is_empty() else "west"
+            text = text % _econ_region_name(String(e["region"]))
+        e["until_text"] = rgn_date_text(float(e["end"]))
+        still.append(e)
+        _v193_post(text)
+        _rgn_news("%s (until %s)" % [text, String(e["until_text"])])
+        _clock_alert("%s, until %s." % [text, String(e["until_text"])], String(def["alert"]))
+    player["econ_events"] = still
+    # Curtailment calls: drop finished windows, announce the next day's.
+    var windows: Array = []
+    for raw in player.get("econ_curtail", []):
+        if float((raw as Dictionary)["end"]) > elapsed_campaign_days:
+            windows.append(raw)
+    var rolled := float(player.get("econ_curtail_rolled", -1.0))
+    if days <= 3.0 and floorf(elapsed_campaign_days) > rolled:
+        player["econ_curtail_rolled"] = floorf(elapsed_campaign_days)
+        for w in WorldEvents.roll_curtailment(floorf(elapsed_campaign_days), 1.0, _econ_effect("curtail"), _econ_roll):
+            windows.append(w)
+            var off := "your fleet switches off (demand response)" if rgn_dr_enrolled else "power costs 3x unless your fleet stops"
+            _clock_alert("GRID CALL: curtailment %s 17:00-20:00; %s." % [rgn_date_text(float(w["start"])), off], "notify")
+    player["econ_curtail"] = windows
+    # Rival builds fill the interconnection queue; it clears over months.
+    player["grid_queue_mw"] = float(player.get("grid_queue_mw", 0.0)) * pow(0.9, days / 30.0)
+
+func _econ_moratorium_on(site_idx: int) -> Dictionary:
+    var region := String(RGN_REGIONS.site_def(site_idx).get("region", ""))
+    for raw in _econ_active():
+        var e: Dictionary = raw
+        if String(e["id"]) == "moratorium" and String(e.get("region", "")) == region:
+            return e
+    return {}
+
+func rgn_build_module(i: int, tier: int, style: String) -> String:
+    var m := _econ_moratorium_on(i)
+    if not m.is_empty():
+        return "Moratorium: %s allows no new mining loads until %s." % [_econ_region_name(String(m["region"])), String(m.get("until_text", ""))]
+    return super.rgn_build_module(i, tier, style)
+
+## Rivals' new megawatts queue ahead of yours at the utility: substations
+## cost more and take longer while the queue is long.
+func rgn_grid_queue_factor() -> float:
+    return clampf(1.0 + float(player.get("grid_queue_mw", 0.0)) / 200.0, 1.0, 1.5)
+
+func rgn_order_grid(i: int) -> String:
+    var cash_before := float(player["cash"])
+    var orders_before := rgn_orders.size()
+    var msg := super.rgn_order_grid(i)
+    if rgn_orders.size() <= orders_before:
+        return msg
+    var f := rgn_grid_queue_factor()
+    if f <= 1.001:
+        return msg
+    var paid := cash_before - float(player["cash"])
+    var extra := paid * (f - 1.0)
+    player["cash"] = float(player["cash"]) - extra
+    var order: Dictionary = rgn_orders.back()
+    var delay := roundf((f - 1.0) * 120.0)
+    order["days_left"] = float(order["days_left"]) + delay
+    _refresh_ui()
+    return msg + "\nGRID QUEUE: rivals added %s this year; +%s and %d more days." % [RGN_SITES.format_mw(float(player.get("grid_queue_mw", 0.0))), _rgn_money(extra), int(delay)]
+
+## Rival-owned land: claiming or leasing it means buying it from them first.
+## The first press quotes, the second pays.
+func _econ_site_owner(i: int) -> int:
+    var owner := int((rgn_sites[i] as Dictionary).get("rival_owner", -1))
+    if owner < 0 or owner >= rivals.size() or bool(rivals[owner].get("merged", false)):
+        return -1
+    return owner
+
+func rgn_site_buyout_price(i: int) -> float:
+    var owner := _econ_site_owner(i)
+    if owner < 0:
+        return 0.0
+    var mem := _founder_memory(rivals[owner])
+    var premium := 0.0 if bool(mem.get("ally", false)) else 0.6 * (1.0 + float(mem.get("grudge", 0.0)) / 100.0)
+    return rgn_claim_cost(i) * premium
+
+func _econ_buy_site_from_rival(i: int) -> String:
+    var owner := _econ_site_owner(i)
+    if owner < 0:
+        return ""
+    var rival: Dictionary = rivals[owner]
+    var price := rgn_site_buyout_price(i)
+    if int(player.get("econ_site_quote", -1)) != i:
+        player["econ_site_quote"] = i
+        return "%s owns %s. %s will sell for %s on top of the usual cost. Press again to buy." % [
+            String(rival["name"]), _rgn_site_name(i), String(_founder(rival)["name"]), _rgn_money(price)]
+    if float(player["cash"]) < price + rgn_claim_cost(i):
+        return "Need %s to buy %s from %s." % [_rgn_money(price + rgn_claim_cost(i)), _rgn_site_name(i), String(rival["name"])]
+    player["cash"] = float(player["cash"]) - price
+    rival["cash"] = float(rival.get("cash", 0.0)) + price + rgn_claim_cost(i) * 0.5
+    (rgn_sites[i] as Dictionary).erase("rival_owner")
+    player["econ_site_quote"] = -1
+    _founder_note(rival, "Sold you %s" % _rgn_site_name(i))
+    _v193_post("%s sells %s to %s" % [String(rival["name"]), _rgn_site_name(i), String(player.get("name", "a rival"))])
+    return ""
+
+func rgn_claim_site(i: int) -> String:
+    var blocked := _econ_buy_site_from_rival(i)
+    if blocked != "":
+        return blocked
+    return super.rgn_claim_site(i)
+
+func rgn_lease_site(i: int) -> String:
+    var blocked := _econ_buy_site_from_rival(i)
+    if blocked != "":
+        return blocked
+    return super.rgn_lease_site(i)
+
+## Each month rivals compete for land, lock power contracts, and strong ones
+## take over weak ones.
+func _econ_rivals_month() -> void:
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var band := String(_v193_rival_position(rival)["band"])
+        var kind := _founder_kind(rival)
+        # Power contracts: cautious founders hedge more often.
+        var fixed: Dictionary = rival.get("power_fixed", {})
+        if fixed.is_empty() or elapsed_campaign_days >= float(fixed.get("until", 0.0)):
+            var hedge := 0.15 if kind in ["engineer", "old_money"] else 0.05
+            if _econ_roll() < hedge:
+                var price := _asic_rival_power() / maxf(0.01, _econ_effect("power_all")) * 0.92
+                var years := 2 + int(_econ_roll() * 2.0)
+                rival["power_fixed"] = {"price": price, "until": elapsed_campaign_days + float(years) * DAYS_PER_YEAR}
+                _v193_post("%s locks %d-year power at $%.3f/kWh" % [String(rival["name"]), years, price])
+        # Land: strong companies claim open sites before you do.
+        if band in ["STABLE", "STRONG", "DOMINANT"] and _econ_roll() < 0.04:
+            var open: Array = []
+            for s in range(rgn_sites.size()):
+                var site: Dictionary = rgn_sites[s]
+                if not bool(site.get("claimed", false)) and int(site.get("rival_owner", -1)) < 0:
+                    open.append(s)
+            if not open.is_empty():
+                var pick: int = open[int(_econ_roll() * open.size()) % open.size()]
+                var cost := rgn_claim_cost(pick)
+                if float(rival.get("cash", 0.0)) > cost * 2.0:
+                    rival["cash"] = float(rival["cash"]) - cost
+                    (rgn_sites[pick] as Dictionary)["rival_owner"] = i
+                    _v193_post("%s claims %s" % [String(rival["name"]), _rgn_site_name(pick)])
+                    _rgn_news("%s claimed %s; buying it now goes through them." % [String(rival["name"]), _rgn_site_name(pick)])
+        # Hostile takeovers.
+        if band in ["STRONG", "DOMINANT"]:
+            _econ_try_takeover(i)
+
+func _econ_try_takeover(buyer_idx: int) -> void:
+    var buyer: Dictionary = rivals[buyer_idx]
+    for t in range(rivals.size()):
+        if t == buyer_idx:
+            continue
+        var target: Dictionary = rivals[t]
+        if bool(target.get("merged", false)):
+            continue
+        if not bool(target.get("receivership", false)) and String(_v193_rival_position(target)["band"]) != "DISTRESSED":
+            continue
+        var price := _v193_rival_sale_price(target)
+        if float(buyer.get("cash", 0.0)) < price * 1.2 or _econ_roll() >= 0.25:
+            continue
+        rgn_rival_takeover(buyer_idx, t)
+        return
+
+## One rival swallows another: fleet, power, land and cash, at the fire-sale
+## price. The target's founder cashes out and comes back later.
+func rgn_rival_takeover(buyer_idx: int, target_idx: int) -> void:
+    var buyer: Dictionary = rivals[buyer_idx]
+    var target: Dictionary = rivals[target_idx]
+    var price := _v193_rival_sale_price(target)
+    _asic_rival_sync(buyer)
+    _asic_rival_sync(target)
+    buyer["cash"] = float(buyer["cash"]) - price + float(target.get("cash", 0.0))
+    buyer["debt"] = float(buyer.get("debt", 0.0)) + float(target.get("debt", 0.0))
+    buyer["sats"] = float(buyer.get("sats", 0.0)) + float(target.get("sats", 0.0))
+    buyer["mw"] = float(buyer.get("mw", 0.0)) + float(target.get("mw", 0.0))
+    buyer["acres"] = float(buyer.get("acres", 0.0)) + float(target.get("acres", 0.0))
+    for raw in target.get("asic_lots", []):
+        var lot: Dictionary = raw
+        _asic_add(buyer["asic_lots"], lot, int(lot["count"]))
+    buyer["machines"] = int(buyer.get("machines", 0)) + int(target.get("machines", 0))
+    for s in range(rgn_sites.size()):
+        if int((rgn_sites[s] as Dictionary).get("rival_owner", -1)) == target_idx:
+            (rgn_sites[s] as Dictionary)["rival_owner"] = buyer_idx
+    var was_ally := bool(_founder_memory(target).get("ally", false))
+    target["merged"] = true
+    target["receivership"] = false
+    target["acquired_by"] = buyer_idx
+    _founder_note(target, "Taken over by %s" % String(buyer["name"]))
+    var returns: Array = player.get("founder_returns", [])
+    returns.append({"idx": target_idx, "day": elapsed_campaign_days + FOUNDER_RETURN_DAYS, "cash": maxf(250000.0, price * 0.3), "grudge": false})
+    player["founder_returns"] = returns
+    var text := "HOSTILE TAKEOVER: %s swallows %s for %s" % [String(buyer["name"]), String(target["name"]), _v193_short(price)]
+    _v193_post(text)
+    _rgn_news("%s. %s" % [text, _founder_says(buyer, "dominant")])
+    if was_ally:
+        _rgn_news("You lost an ally: %s is gone." % _founder_tag(target))
+    _clock_alert(text + ("; you lost an ally." if was_ally else "."), "pause")
+
+# -- the clock on screen ------------------------------------------------------------
+
+func _clock_build_hud() -> void:
+    clock_layer = CanvasLayer.new()
+    clock_layer.layer = 26
+    clock_layer.name = "CampaignClock"
+    add_child(clock_layer)
+    clock_panel = Panel.new()
+    clock_panel.position = Vector2(1040.0, 48.0)
+    clock_panel.size = Vector2(370.0, 128.0)
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color(0.03, 0.07, 0.09, 0.9)
+    style.border_color = Color("3ad6ff")
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(8)
+    clock_panel.add_theme_stylebox_override("panel", style)
+    clock_layer.add_child(clock_panel)
+    clock_time_label = Label.new()
+    clock_time_label.position = Vector2(10.0, 3.0)
+    clock_time_label.size = Vector2(350.0, 20.0)
+    clock_time_label.add_theme_font_size_override("font_size", 14)
+    clock_time_label.add_theme_color_override("font_color", Color("ffffff"))
+    clock_panel.add_child(clock_time_label)
+    for i in range(GameClock.SPEEDS.size()):
+        var b := Button.new()
+        b.text = String(GameClock.speed(i)["label"])
+        b.position = Vector2(10.0 + 50.0 * i, 25.0)
+        b.size = Vector2(46.0, 24.0)
+        b.focus_mode = Control.FOCUS_NONE
+        b.add_theme_font_size_override("font_size", 11)
+        b.tooltip_text = "%s  (P pause/play, < slower, > faster)" % String(GameClock.speed(i)["name"])
+        b.pressed.connect(clock_set_speed.bind(i))
+        clock_panel.add_child(b)
+        clock_speed_buttons.append(b)
+    clock_policy_button = Button.new()
+    clock_policy_button.position = Vector2(262.0, 25.0)
+    clock_policy_button.size = Vector2(98.0, 24.0)
+    clock_policy_button.focus_mode = Control.FOCUS_NONE
+    clock_policy_button.add_theme_font_size_override("font_size", 10)
+    clock_policy_button.tooltip_text = "Which hours the fleet mines: always, skip the 4-9 pm price peak, or only hours that pay."
+    clock_policy_button.pressed.connect(clock_cycle_policy)
+    clock_panel.add_child(clock_policy_button)
+    clock_info_label = Label.new()
+    clock_info_label.position = Vector2(10.0, 53.0)
+    clock_info_label.size = Vector2(350.0, 72.0)
+    clock_info_label.add_theme_font_size_override("font_size", 11)
+    clock_info_label.add_theme_color_override("font_color", Color("dffaff"))
+    clock_panel.add_child(clock_info_label)
+    clock_modulate = CanvasModulate.new()
+    clock_modulate.name = "DayNight"
+    add_child(clock_modulate)
+
+func _clock_refresh_hud() -> void:
+    if not is_inside_tree() or not run_ready:
+        return
+    if clock_layer == null:
+        _clock_build_hud()
+    var t := clock_now()
+    var hour := int(GameClock.hour_of(t))
+    clock_time_label.text = "%s %s  •  %s  •  %s" % [GameClock.weekday(t), GameClock.clock_text(t), rgn_date_text(t), String(GameClock.speed(clock_speed)["name"])]
+    for i in range(clock_speed_buttons.size()):
+        (clock_speed_buttons[i] as Button).modulate = Color("64ff8c") if i == clock_speed else Color(1, 1, 1)
+    var short := {"always": "RUN: ALWAYS", "skip_peak": "RUN: SKIP PEAK", "smart": "RUN: SMART"}
+    clock_policy_button.text = String(short.get(clock_policy(), "RUN"))
+    var share := 0.0
+    if network_hashrate_th > 0.0:
+        share = _hashrate_th() / network_hashrate_th * (block_subsidy_btc + average_fees_btc)
+    var next_block := GameClock.seconds_to_block(t, clock_speed)
+    var block_line := "BLOCK %s  •  %s  •  you +%s BTC/block" % [_rgn_group(rgn_block_height(t)),
+        ("next in %ds" % int(ceil(next_block))) if next_block < 3600.0 else "paused", _rgn_btc_text(share)]
+    var cm := Intraday.curtail_mult(t, player.get("econ_curtail", []))
+    var price_now := Intraday.price(hour) * cm
+    var tag := "GRID CALL" if cm > 1.0 else ("PEAK" if Intraday.is_peak(hour) else "")
+    var temp := Intraday.temperature(t, GameClock.hour_of(t), _econ_effect("heat", 0.0))
+    var power_line := "POWER $%.3f/kWh %s  •  %d C  •  SUN %d%%  WIND %d%%" % [
+        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, int(round(temp)),
+        int(round(Intraday.solar(GameClock.hour_of(t)) * 100.0)), int(round(Intraday.wind(GameClock.hour_of(t)) / 1.25 * 100.0))]
+    var today := clock_day_rate * maxf(0.0, t - elapsed_campaign_days)
+    var names: Array = []
+    for raw in _econ_active():
+        names.append(String(WorldEvents.find(String((raw as Dictionary)["id"]))["name"]))
+    var nh := rgn_next_halving_day()
+    var halving := ""
+    if nh >= 0.0 and nh - t < 1.0:
+        halving = "  •  HALVING IN %d BLOCKS" % GameClock.blocks_between(t, nh)
+    clock_info_label.text = "%s\n%s\nTODAY %s%s%s" % [block_line, power_line, ("+" if today >= 0.0 else "-") + _rgn_money(absf(today)),
+        halving, ("  •  " + ", ".join(PackedStringArray(names))) if not names.is_empty() else ""]
+    if is_instance_valid(rgn_calendar_label) and t > elapsed_campaign_days:
+        var lines := rgn_calendar_label.text.split("\n")
+        if lines.size() > 0:
+            lines[0] = "%s  •  BLOCK %s" % [rgn_date_text(t), _rgn_group(rgn_block_height(t))]
+            rgn_calendar_label.text = "\n".join(lines)
+    if is_instance_valid(clock_modulate):
+        var tint := GameClock.light(t, clock_speed if clock_speed != GameClock.PAUSE else clock_resume_speed)
+        clock_modulate.color = tint
+        # The terrain shader is unshaded, so it takes the tint as modulate.
+        if is_instance_valid(campus_terrain_layer):
+            campus_terrain_layer.modulate = tint
+
+## Deliveries, builds and contracts settle at their own moment under the
+## clock; announce each with the time it happened.
+func _rgn_advance(days: float) -> Array:
+    var notes: Array = super._rgn_advance(days)
+    if clock_quiet:
+        for n in notes:
+            _rgn_toast("%s  %s" % [GameClock.clock_text(elapsed_campaign_days), String(n)])
+    return notes

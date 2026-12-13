@@ -69,6 +69,13 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_live_rival_founders.gd 2>&1 | tee /tmp/hashrace-founders.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE FOUNDERS FAIL" /tmp/hashrace-founders.log; then exit 1; fi
           grep -q "LIVE FOUNDERS PASS" /tmp/hashrace-founders.log
+      - name: Validate real-time clock, hours of the day and living economy
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_live_clock_economy.gd 2>&1 | tee /tmp/hashrace-clock.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CLOCK FAIL" /tmp/hashrace-clock.log; then exit 1; fi
+          grep -q "LIVE CLOCK PASS" /tmp/hashrace-clock.log
       - name: Validate company standing from own books
         shell: bash
         run: |
@@ -219,6 +226,13 @@ jobs:
           timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_founders.gd 2>&1 | tee /tmp/hashrace-founders-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FOUNDERS PROOF FAIL" /tmp/hashrace-founders-proof.log; then exit 1; fi
           grep -q "FOUNDERS PROOF PASS" /tmp/hashrace-founders-proof.log
+      - name: Render real-time clock proof (day, evening peak, night)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_clock.gd 2>&1 | tee /tmp/hashrace-clock-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CLOCK PROOF FAIL" /tmp/hashrace-clock-proof.log; then exit 1; fi
+          grep -q "CLOCK PROOF PASS" /tmp/hashrace-clock-proof.log
       - name: Render and validate negotiation scene proof
         shell: bash
         run: |

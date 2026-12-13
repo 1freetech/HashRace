@@ -47,6 +47,8 @@ func _run() -> void:
         await process_frame
     var player: Dictionary = world.get("player")
     var rivals: Array = world.get("rivals")
+    # Keep the living economy (events, land grabs, takeovers) out of this test.
+    world.set("econ_roll_override", 0.99)
     player["cash"] = 50000000.0
     player["mw"] = 5.0
     player["machine_capacity"] = int(player.get("machine_capacity", 0)) + 3000
