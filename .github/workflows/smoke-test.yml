@@ -84,6 +84,13 @@ jobs:
           timeout 90s godot --headless --path Godot --script res://scripts/validate_overworld.gd 2>&1 | tee /tmp/hashrace-overworld.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-overworld.log; then exit 1; fi
           grep -q "HASH RACE WORLD OK" /tmp/hashrace-overworld.log
+      - name: Validate region maps, sites, calendar and open lots
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://scripts/validate_v193_regions.gd 2>&1 | tee /tmp/hashrace-regions.log
+          if grep -E "SCRIPT ERROR|Parse Error" /tmp/hashrace-regions.log; then exit 1; fi
+          grep -q "HASH RACE V193 REGIONS PASS" /tmp/hashrace-regions.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

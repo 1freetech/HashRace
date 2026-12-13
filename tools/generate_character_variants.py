@@ -5,8 +5,8 @@ Every character in the live game (the player, named rivals, campus staff, the
 utility field operator and every street representative) uses one chibi build:
 the approved 32-pose player sheet (art/characters/default_player_sheet.png).
 This tool splits the 20 runtime frames (idle + 4 walk poses x 4 facings) into
-parts, reshapes the hair/headwear inside each frame, cleans the result, and
-writes:
+parts (the side walk is rigged from the standing side pose: see SIDE_RIG),
+reshapes the hair/headwear inside each frame, cleans the result, and writes:
 
   art/characters/character_base_compact.png   800x960
       The approved frames relocated into a compact 5x4 grid of 160x240 cells
@@ -54,6 +54,8 @@ FOOT = (80, 232)
 FACINGS = ["down", "left", "right", "up"]
 # Same per-facing walk cycle as DefaultPlayerSheet.WALK_SOURCE_ORDER: idle,
 # then stride, pass, stride, pass picked from the seven authored walk poses.
+# The side facings are rigged instead (SIDE_RIG); their order here is only
+# what the legacy runtime sheet shows.
 WALK_ORDER = {
     "down": [1, 3, 2, 4],
     "left": [2, 3, 5, 4],
@@ -62,12 +64,6 @@ WALK_ORDER = {
 }
 POSES = 1 + len(WALK_ORDER["down"])
 HEAD_FRACTION = 0.40  # top of the figure taken from the idle pose
-# The side rows of the source art always lead with the same (near) leg and
-# shade both legs alike, so the legs never visibly swap. Each side cycle is
-# near leg forward, pass, far leg forward, pass: the far leg is shaded down
-# by this factor, alternating which leg it is.
-FAR_LEG_SHADE = 0.70
-SIDE_FACINGS = ("left", "right")
 COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
 FRAME_REGIONS = {
     "down": [(58, 41, 125, 216), (250, 40, 125, 219), (434, 41, 125, 217), (618, 40, 124, 218), (803, 41, 124, 217), (983, 40, 125, 218), (1167, 40, 124, 219), (1354, 40, 124, 218)],
@@ -265,76 +261,6 @@ def steady_head(walk: np.ndarray, idle: np.ndarray) -> np.ndarray:
     return out
 
 
-def _runs(row: np.ndarray, min_width: int = 2):
-    xs = np.nonzero(row)[0]
-    if len(xs) == 0:
-        return []
-    out, start, prev = [], xs[0], xs[0]
-    for x in xs[1:]:
-        if x - prev > 1:
-            out.append((start, prev))
-            start = x
-        prev = x
-    out.append((start, prev))
-    return [r for r in out if r[1] - r[0] >= min_width]
-
-
-def leg_masks(cell: np.ndarray, thighs: bool):
-    """(smaller-x leg, larger-x leg) pixel masks of a side-view cell, or None.
-
-    Below the crotch the legs are separate runs on each row. With thighs, the
-    merged hip region is split along a line from the crotch up to the neck
-    column (stride poses only; on passing poses the legs overlap there)."""
-    solid = cell[:, :, 3] > 100
-    rows = np.nonzero(solid.any(1))[0]
-    top, bottom = int(rows[0]), int(rows[-1])
-    height = bottom - top
-    first = np.zeros(solid.shape, bool)
-    second = first.copy()
-    y, split_top, top_runs = bottom, None, None
-    while y > top + height * 0.5:
-        runs = _runs(solid[y])
-        if len(runs) >= 2:
-            first[y, runs[0][0]:runs[0][1] + 1] = True
-            second[y, runs[-1][0]:runs[-1][1] + 1] = True
-            split_top, top_runs = y, (runs[0], runs[-1])
-        elif split_top is not None:
-            break
-        y -= 1
-    if split_top is None or split_top > bottom - height * 0.06:
-        return None
-    if thighs:
-        crotch_x = (top_runs[0][1] + top_runs[1][0]) / 2.0
-        neck_x = np.nonzero(solid[int(top + height * 0.38):int(top + height * 0.46)])[1].mean()
-        hip = int(split_top - height * 0.13)
-        lo, hi = top_runs[0][0], top_runs[1][1]
-        for yy in range(hip, split_top):
-            t = (split_top - yy) / max(1, split_top - hip)
-            x_split = crotch_x + (neck_x - crotch_x) * t
-            xs = np.nonzero(solid[yy, lo:hi + 1])[0] + lo
-            first[yy, xs[xs < x_split]] = True
-            second[yy, xs[xs >= x_split]] = True
-    return first, second
-
-
-def swap_legs(cell: np.ndarray, facing: str, pose: int) -> np.ndarray:
-    """Shade the far leg of side-view walk pose 1..4 so the legs alternate.
-
-    Pose 1 near leg forward, 2 far leg swinging through, 3 far leg forward,
-    4 near leg swinging through."""
-    if facing not in SIDE_FACINGS or pose == 0:
-        return cell
-    masks = leg_masks(cell, thighs=pose in (1, 3))
-    if masks is None:
-        return cell
-    front, back = (masks[0], masks[1]) if facing == "left" else (masks[1], masks[0])
-    far = back if pose in (1, 4) else front
-    far = far & (cell[:, :, 3] > 0) & (cell[:, :, :3].max(2) > 45)  # keep outlines black
-    out = cell.copy()
-    out[:, :, :3][far] = (out[:, :, :3][far].astype(np.float32) * FAR_LEG_SHADE).astype(np.uint8)
-    return out
-
-
 def compact_frames(sheet: np.ndarray):
     """Yield (facing, pose, cell RGBA 240x160) with feet at FOOT."""
     for facing in FACINGS:
@@ -343,8 +269,295 @@ def compact_frames(sheet: np.ndarray):
             return sheet[y:y + h, x:x + w]
         idle = place_crop(crop(0))
         yield facing, 0, idle
+        if facing in SIDE_RIG:
+            for pose, cell in enumerate(side_walk_frames(sheet, facing), start=1):
+                yield facing, pose, cell
+            continue
         for pose, idx in enumerate(WALK_ORDER[facing], start=1):
-            yield facing, pose, swap_legs(steady_head(place_crop(crop(idx)), idle), facing, pose)
+            yield facing, pose, steady_head(place_crop(crop(idx)), idle)
+
+
+# ---------------------------------------------------------------------------
+# side-view walk
+# ---------------------------------------------------------------------------
+# Every side walk pose in the approved sheet leads with the same (near) leg:
+# the legs never pass each other, so in any order the side walk read as a limp
+# or a shuffle. The side walk is rigged from the standing side pose instead:
+#   * the right-facing standing legs are split along the outline they share
+#     into a far and a near leg, each a thigh, a knee pad and a boot;
+#   * the thigh turns (and stretches a little) from the hip to the knee, and
+#     the knee pad and boot move with the knee as one piece, so a leg always
+#     stays whole from hip to toe;
+#   * the arm below the shoulder pad swings from the shoulder, against the legs.
+# The poses follow the classic cycle (contact, passing, contact, passing):
+#   pose 1  contact: near leg forward, far leg back, near arm back
+#   pose 2  passing: near foot planted, far foot lifted behind, toe down
+#           (the runtime lifts every passing pose one screen pixel:
+#           world_v165.gd _walker_rect, so WALK_BOB stays 0 here)
+#   pose 3  contact: far leg forward, near leg back, near arm forward
+#   pose 4  passing: far foot planted, near foot lifted behind
+# The left facing keeps its own head, body and arm and walks on the same legs
+# mirrored, because its standing pose hides most of the far boot.
+SIDE_RIG = {
+    # Cell coordinates in each facing's standing pose. hip: first row of the
+    # legs under the belt; arm: the near arm (x0, x1, y0, y1) from the shoulder
+    # pad down; pad: where to find the shoulder pad; far_hand: the dark far hand
+    # hanging below the belt, left out while walking (it is behind the body).
+    "right": dict(hip=166, arm=(38, 73, 120, 192), pad=(40, 90, 105, 145), far_hand=(104, 122, 138, 188)),
+    "left": dict(hip=168, arm=(84, 120, 120, 192), pad=(70, 120, 105, 145), far_hand=(40, 60, 138, 188)),
+}
+LEG_SEAM = (80, 98)  # columns the seam between the right-facing legs may use
+LEFT_LEG_SHIFT = 3  # mirrored legs sit this much right under the left body
+WALK_STRIDE = 26  # knee distance from the centre at contact (compact px)
+WALK_PLANT, WALK_TRAIL = 4, 22  # passing: planted knee ahead of, lifted knee behind the centre
+WALK_LIFT, WALK_TOE, WALK_BOB = 10, 20, 0  # lifted foot rise, its toe-down turn (deg), body rise
+ARM_SWING = 14  # degrees either way at contact
+HIP_FOLLOW = 0.35  # how far a hip follows its knee forward or back
+FAR_SHADE = 0.88  # the far leg a little darker, so crossing legs read apart
+CUT_OUTLINE = np.array([*OUTLINE_RGB, 255], np.uint8)
+
+
+def rig_idle(sheet: np.ndarray, facing: str):
+    """(standing pose, dx): the standing side pose placed the way SIDE_RIG's
+    coordinates were measured (centred on the 45%-80% torso band), and how far
+    the finished walk frames move so their neck lines up with the idle frame,
+    which place_crop() centres on the neck band."""
+    x, y, w, h = FRAME_REGIONS[facing][0]
+    crop = sheet[y:y + h, x:x + w]
+    xs = np.nonzero(crop[int(h * 0.45):int(h * 0.80), :, 3] > 140)[1]
+    torso = float(np.round(xs.mean())) if len(xs) else w * 0.5
+
+    def left(anchor: float) -> int:
+        return max(0, min(FRAME_W - w, int(round(FOOT[0] - anchor))))
+    cell = np.zeros((FRAME_H, FRAME_W, 4), np.uint8)
+    ox, oy = left(torso), FOOT[1] - h
+    cell[oy:oy + h, ox:ox + w] = crop
+    return cell, left(torso_anchor_x(crop)) - ox
+
+
+def box(x0: int, x1: int, y0: int, y1: int) -> np.ndarray:
+    m = np.zeros((FRAME_H, FRAME_W), bool)
+    m[y0:y1, x0:x1] = True
+    return m
+
+
+def orange(cell: np.ndarray) -> np.ndarray:
+    """The approved sheet's accent orange (knee and shoulder pads, boots)."""
+    r, g, b = (cell[..., i].astype(int) for i in range(3))
+    return (cell[..., 3] > 140) & (r > 150) & (r - g > 45) & (b < 110)
+
+
+def components(mask: np.ndarray) -> list:
+    out = []
+    left = mask.copy()
+    while left.any():
+        seed = np.zeros_like(mask)
+        y, x = np.argwhere(left)[0]
+        seed[y, x] = True
+        comp = flood(mask, seed)
+        out.append(comp)
+        left &= ~comp
+    return out
+
+
+def filled(mask: np.ndarray) -> np.ndarray:
+    """mask with its holes (such as a pad's highlight) filled in."""
+    ys, xs = np.nonzero(mask)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    inside = np.zeros_like(mask)
+    inside[y0:y1, x0:x1] = True
+    edge = inside & ~neighbours_all(inside)
+    outside = flood(inside & ~mask, edge)
+    return mask | (inside & ~outside)
+
+
+def keep(cell: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    return np.where(mask[..., None], cell, 0).astype(np.uint8)
+
+
+def shifted(a: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    out = np.zeros_like(a)
+    h, w = a.shape[:2]
+    ys0, ys1, xs0, xs1 = max(0, -dy), min(h, h - dy), max(0, -dx), min(w, w - dx)
+    out[ys0 + dy:ys1 + dy, xs0 + dx:xs1 + dx] = a[ys0:ys1, xs0:xs1]
+    return out
+
+
+def leg_seam(cell: np.ndarray, lo: int, hi: int, top: int) -> np.ndarray:
+    """Per row, the column of the darkest top-to-bottom path between the legs:
+    the outline the two legs share."""
+    cost = np.where(cell[..., 3] > 140, cell[..., :3].max(-1), 0).astype(float)
+    mid = (lo + hi) / 2
+    dp = np.full((FRAME_H, FRAME_W), 1e9)
+    back = np.zeros((FRAME_H, FRAME_W), int)
+    dp[top, lo:hi + 1] = cost[top, lo:hi + 1]
+    for y in range(top + 1, FRAME_H):
+        for x in range(lo, hi + 1):
+            px = min(range(max(lo, x - 1), min(hi, x + 1) + 1), key=lambda q: dp[y - 1, q])
+            dp[y, x] = dp[y - 1, px] + cost[y, x] + 0.5 * abs(x - mid)
+            back[y, x] = px
+    seam = np.zeros(FRAME_H, int)
+    x = int(np.argmin(dp[FRAME_H - 1, lo:hi + 1])) + lo
+    for y in range(FRAME_H - 1, top - 1, -1):
+        seam[y] = x
+        x = back[y, x]
+    seam[:top] = seam[top]
+    return seam
+
+
+def side_upper(idle: np.ndarray, spec: dict):
+    """(body, arm, shoulder pad, shoulder pivot) of a standing side pose; the
+    body leaves out the legs and the far hand."""
+    yy = np.mgrid[0:FRAME_H, 0:FRAME_W][0]
+    solid = idle[..., 3] > 0
+    dark = idle[..., :3].max(-1)
+    pad = filled(max(components(orange(idle) & box(*spec["pad"])), key=lambda c: int(c.sum())))
+    py, px = np.nonzero(pad)
+    pivot = np.array([px.mean(), py.mean()])
+    pad = pad | (neighbours_any(pad) & (dark < 60))
+    arm = box(*spec["arm"]) & solid & ~pad & ~(orange(idle) & (yy > 182))
+    arm_img = keep(idle, arm)
+    # Under the pad the arm goes on in its sleeve colour, so a turned arm
+    # never opens a gap below the shoulder.
+    x0, x1, _, y1 = spec["arm"]
+    sleeve = idle[arm & (yy > py.max()) & (yy <= py.max() + 8) & (idle[..., 3] > 200)][:, :3]
+    arm_img[box(x0 + 6, x1 - 2, int(pivot[1]) - 4, y1) & pad] = (*np.median(sleeve, 0).astype(np.uint8), 255)
+    legs = (yy >= spec["hip"]) & solid & ~arm
+    hand = box(*spec["far_hand"]) & (dark < 75) & ~orange(idle) & (yy >= spec["hip"] - 12)
+    return keep(idle, solid & ~arm & ~legs & ~hand), arm_img, keep(idle, pad), pivot
+
+
+def side_legs(sheet: np.ndarray) -> dict:
+    """The right-facing standing legs as far and near legs: thigh, knee pad and
+    boot images, with hip and knee points."""
+    idle = rig_idle(sheet, "right")[0]
+    spec = SIDE_RIG["right"]
+    yy, xx = np.mgrid[0:FRAME_H, 0:FRAME_W]
+    dark = idle[..., :3].max(-1)
+    top = spec["hip"] - 8
+    hand = box(*spec["far_hand"]) & (dark < 75) & ~orange(idle) & (yy >= spec["hip"] - 12)
+    arm = box(*spec["arm"]) & ~(orange(idle) & (yy > 182))
+    legs = (idle[..., 3] > 0) & (yy >= top) & ~arm & ~hand
+    seam = leg_seam(idle, LEG_SEAM[0], LEG_SEAM[1], top)
+    out = {}
+    for name, m in (("far", legs & (xx < seam[:, None])), ("near", legs & (xx >= seam[:, None]))):
+        pads = [c for c in components(orange(idle) & m & (yy >= 176) & (yy <= 200)) if c.sum() > 30]
+        pad = filled(min(pads, key=lambda c: abs(np.nonzero(c)[0].mean() - 189)))
+        py, px = np.nonzero(pad)
+        knee = np.array([px.mean(), py.mean()])
+        for _ in range(3):
+            pad = pad | (neighbours_any(pad) & m & (dark < 60) & (yy <= py.max() + 2))
+        white = m & (yy >= spec["hip"]) & (yy < spec["hip"] + 4) & (idle[..., :3].min(-1) > 150)
+        hip = np.array([np.nonzero(white)[1].mean(), spec["hip"] - 6.0])
+        thigh = m & ~pad & (yy < knee[1])
+        if name == "far":
+            # Its share of the outline along the seam would show as a dark
+            # slash once the near thigh swings off it; seal() redraws the edge.
+            thigh &= ~((xx >= seam[:, None] - 4) & (dark < 60))
+        out[name] = dict(thigh=keep(idle, thigh), boot=keep(idle, m & ~pad & (yy >= knee[1])),
+                         pad=keep(idle, pad), hip=hip, knee=knee)
+    return out
+
+
+def warp(src: np.ndarray, inverse) -> np.ndarray:
+    """Nearest-neighbour warp (keeps the sheet's own colours); inverse maps
+    output x, y grids to source x, y."""
+    yy, xx = np.mgrid[0:FRAME_H, 0:FRAME_W].astype(float)
+    sx, sy = inverse(xx, yy)
+    sx, sy = np.round(sx).astype(int), np.round(sy).astype(int)
+    ok = (sx >= 0) & (sx < FRAME_W) & (sy >= 0) & (sy < FRAME_H)
+    out = np.zeros_like(src)
+    out[ok] = src[sy[ok], sx[ok]]
+    return out
+
+
+def turned(src: np.ndarray, p0, p1, deg: float = 0.0) -> np.ndarray:
+    """src moved so p0 lands on p1, turned deg clockwise about it."""
+    c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    return warp(src, lambda x, y: (p0[0] + c * (x - p1[0]) + s * (y - p1[1]),
+                                   p0[1] - s * (x - p1[0]) + c * (y - p1[1])))
+
+
+def stretched(src: np.ndarray, a0, b0, a1, b1) -> np.ndarray:
+    """src with the segment a0-b0 laid on a1-b1: turned, and stretched along it."""
+    d0, d1 = np.subtract(b0, a0), np.subtract(b1, a1)
+    u0, u1 = d0 / np.hypot(*d0), d1 / np.hypot(*d1)
+    k = np.hypot(*d1) / np.hypot(*d0)
+
+    def inverse(x, y):
+        vx, vy = x - a1[0], y - a1[1]
+        along = (vx * u1[0] + vy * u1[1]) / k
+        across = -vx * u1[1] + vy * u1[0]
+        return a0[0] + along * u0[0] - across * u0[1], a0[1] + along * u0[1] + across * u0[0]
+    return warp(src, inverse)
+
+
+def over(dst: np.ndarray, src: np.ndarray) -> np.ndarray:
+    a = src[..., 3:4].astype(np.float32) / 255
+    out = dst.astype(np.float32)
+    out[..., :3] = src[..., :3] * a + out[..., :3] * (1 - a)
+    out[..., 3] = np.maximum(out[..., 3], src[..., 3])
+    return out.astype(np.uint8)
+
+
+def posed_leg(leg: dict, hip, knee_x: float, lift: float = 0.0, toe: float = 0.0) -> np.ndarray:
+    """A whole leg: knee pad and boot moved to knee_x (lifted, the boot turned
+    toe degrees toe-down about the knee), the thigh turned to reach it."""
+    k0 = leg["knee"]
+    k1 = np.array([knee_x, k0[1] - lift])
+    img = stretched(leg["thigh"], leg["hip"], k0, hip, k1)
+    img = over(img, turned(leg["boot"], k0, k1, toe))
+    return over(img, turned(leg["pad"], k0, k1))
+
+
+def seal(cell: np.ndarray) -> np.ndarray:
+    """Outline art left touching empty space; drop halo and lone pixels."""
+    out = cell.copy()
+    for _ in range(2):
+        solid = out[..., 3] >= 230
+        out[(out[..., 3] > 0) & ~solid & ~neighbours_any(solid)] = 0
+    bright = (out[..., 3] >= 230) & (out[..., :3].max(-1) > 45)
+    out[(out[..., 3] < 90) & neighbours_any(bright)] = CUT_OUTLINE
+    for _ in range(2):
+        filled = out[..., 3] > 0
+        count = sum(np.roll(np.roll(filled, dy, 0), dx, 1).astype(np.int32)
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        out[filled & (count < 2)] = 0
+    return out
+
+
+def side_walk_frames(sheet: np.ndarray, facing: str) -> list:
+    """The four walk poses for a side facing (see SIDE_RIG)."""
+    legs = side_legs(sheet)
+    near, far = legs["near"], legs["far"]
+    mid = (near["knee"][0] + far["knee"][0]) / 2
+    s, p, t = WALK_STRIDE, WALK_PLANT, WALK_TRAIL
+    poses = [
+        # (near knee x, lift, toe), (far ...), body rise, arm swing (+ = fist forward)
+        ((mid + s, 0, 0), (mid - s, 0, 0), 0, -ARM_SWING),
+        ((mid + p, 0, 0), (mid - t, WALK_LIFT, WALK_TOE), WALK_BOB, 0),
+        ((mid - s, 0, 0), (mid + s, 0, 0), 0, ARM_SWING),
+        ((mid - t, WALK_LIFT, WALK_TOE), (mid + p, 0, 0), WALK_BOB, 0),
+    ]
+    idle, dx = rig_idle(sheet, facing)
+    body, arm, pad, pivot = side_upper(idle, SIDE_RIG[facing])
+    d = 1 if facing == "right" else -1
+    frames = []
+    for (nx, nl, nt), (fx, fl, ft), up, swing in poses:
+        far_img = posed_leg(far, far["hip"] + [HIP_FOLLOW * (fx - far["knee"][0]), -up], fx, fl, ft)
+        far_img[..., :3] = (far_img[..., :3] * FAR_SHADE).astype(np.uint8)
+        near_img = posed_leg(near, near["hip"] + [HIP_FOLLOW * (nx - near["knee"][0]), -up], nx, nl, nt)
+        lower = over(far_img, near_img)
+        if d < 0:
+            lower = shifted(np.ascontiguousarray(lower[:, ::-1]), LEFT_LEG_SHIFT, 0)
+        cell = over(lower, shifted(body, 0, -up))
+        # The arm drawn half-way first fills the wedge it opens against the body.
+        shoulder = pivot - [0, up]
+        cell = over(cell, turned(arm, pivot, shoulder, -d * swing / 2))
+        cell = over(cell, turned(arm, pivot, shoulder, -d * swing))
+        cell = over(cell, shifted(pad, 0, -up))
+        frames.append(shifted(seal(cell), dx, 0))
+    return frames
 
 
 def crisp_fringe(cell: np.ndarray) -> np.ndarray:

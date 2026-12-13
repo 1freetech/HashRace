@@ -84,6 +84,7 @@ jobs:
           fi
           godot --headless --path Godot --script res://scripts/validate_overworld.gd
           godot --headless --path Godot --script res://scripts/validate_negotiation_scene.gd
+          godot --headless --path Godot --script res://scripts/validate_v193_regions.gd
 
       - name: Install virtual display for rendered release proof
         if: matrix.platform == 'linux-x64'
@@ -492,6 +493,8 @@ jobs:
           fi
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.198 puts the whole game in one build. The region maps, ownership, cargo and open-lot work (made alongside v0.193-v0.197 but missing from those releases) joins the walking and close-button work: a five-region world map around HQ City (press G, or walk through the green gates) with Frontier build sites from 1 MW to 10 GW and a calendar clock that runs to the last satoshi; land, pods and machines that can each belong to someone different, shown on every hover card; sea freight you can watch unload at the Supply Port; and open lots on every region map you can buy and build a business on. Walking sideways is now rigged from the standing pose: each leg stays whole, the legs pass each other and the arm swings against them. Region maps use the same new walker as HQ City.
 
           v0.195 makes walking feel solid: the camera and every walking character now sit on the same screen-pixel grid, so characters no longer shimmer a pixel against the ground while moving, and the passing steps lift the body one pixel for a natural walking bob.
 

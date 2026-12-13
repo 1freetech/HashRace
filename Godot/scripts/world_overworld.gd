@@ -9,7 +9,7 @@ const SATS_PER_BTC: float = 100000000.0
 const QUARTER_DAYS: float = 91.25
 const TURNS_PER_YEAR: int = 4
 const HALVING_TURNS: int = 16
-const MAX_CAMPAIGN_YEARS: int = 100
+const MAX_CAMPAIGN_YEARS: int = 10000
 
 const GREEN: Color = Color("64ff8c")
 const CYAN: Color = Color("52e7ff")

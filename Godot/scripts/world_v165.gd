@@ -1,4 +1,4 @@
-extends "res://scripts/world_v164.gd"
+extends "res://scripts/world_v197.gd"
 
 # v0.165: preserve the full proven gameplay inheritance chain while making the
 # existing validated diesel_generator atlas asset a deployable campus source.
@@ -186,7 +186,7 @@ func _ready() -> void:
             directions[facing] = _cast_frame_texture(person, facing, 0) if person >= 0 else CampusNpcArt.make_texture(role, facing)
             var poses: Array[Texture2D] = []
             for pose in range(4):
-                poses.append(_cast_frame_texture(person, facing, pose + 1) if person >= 0 else directions[facing])
+                poses.append(_cast_frame_texture(person, facing, CharacterVariants.walk_pose(facing, pose + 1)) if person >= 0 else directions[facing])
             walk_directions[facing] = poses
         campus_role_textures[role] = directions
         campus_walk_textures[role] = walk_directions
@@ -1642,7 +1642,9 @@ const PLAYER_DRAW_SCALE := 0.44
 func _draw_player_figure(pos: Vector2) -> void:
     _refresh_v144_player_texture()
     var moving := not rep_animation_state.ends_with("_idle")
-    var frame := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
+    var step := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
+    # Sheet column for this walk phase (see CharacterVariants.WALK_POSES).
+    var frame := CharacterVariants.walk_pose(rep_facing, step)
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
@@ -1656,7 +1658,7 @@ func _draw_player_figure(pos: Vector2) -> void:
         return
     if v144_player_texture == null:
         return
-    var region := DefaultPlayerSheetV144.frame_region(rep_facing, frame)
+    var region := DefaultPlayerSheetV144.frame_region(rep_facing, step)
     var anchor := Vector2(DefaultPlayerSheetV144.body_anchor_x(region), float(region.size.y))
     var dest := Rect2(VisualStack.snap_to_pixel(foot - anchor * PLAYER_DRAW_SCALE), Vector2(region.size) * PLAYER_DRAW_SCALE)
     draw_texture_rect_region(v144_player_texture, dest, Rect2(region))
@@ -1790,7 +1792,7 @@ func _walker_rect(foot: Vector2, pose: int) -> Rect2:
     return Rect2(top_left, Vector2(Palettes.CAST_CELL) * s)
 
 func _cast_pose(motion: CampusNpcMotion) -> int:
-    return 1 + motion.walk_pose() if motion.walking else 0
+    return CharacterVariants.walk_pose(motion.draw_facing, 1 + motion.walk_pose()) if motion.walking else 0
 
 func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))

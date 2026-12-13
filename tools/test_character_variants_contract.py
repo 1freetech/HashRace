@@ -34,10 +34,15 @@ def source_contract() -> None:
         assert (GODOT / "art/characters" / asset).exists(), asset
     assert not (GODOT / "art/characters/player_style_masks.png").exists(), "stale full-sheet masks"
 
-    # Side-view walks alternate the leading leg (near leg, then shaded far leg).
+    # Side-view walks are rigged from the standing pose (v0.198): whole far and
+    # near legs that pass each other, an arm swinging against them, lined up
+    # on the idle neck. Down/up keep the idle head on every walk pose.
     generator = (ROOT / "tools/generate_character_variants.py").read_text()
-    assert "def swap_legs(" in generator and "FAR_LEG_SHADE" in generator
-    assert "swap_legs(steady_head(place_crop(crop(idx)), idle), facing, pose)" in generator
+    for token in ["SIDE_RIG = {", "def side_walk_frames(", "def posed_leg(", "def rig_idle(",
+                  "frames.append(shifted(seal(cell), dx, 0))",
+                  "yield facing, pose, steady_head(place_crop(crop(idx)), idle)"]:
+        assert token in generator, token
+    assert "def swap_legs(" not in generator, "pasted/shaded side legs are retired"
 
     # Walk feel: camera and walkers share one screen-pixel grid; passing poses bob.
     world = read("scripts/world_v165.gd")

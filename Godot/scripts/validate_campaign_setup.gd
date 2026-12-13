@@ -27,12 +27,13 @@ func _run() -> void:
         _fail("CharacterPreview node is missing")
         return
 
-    var years := scene.get("years_option") as OptionButton
-    if years == null or years.item_count != 100:
-        _fail("campaign length selector must expose 100 yearly choices")
+    var years := scene.get("years_spin") as SpinBox
+    if years == null or int(years.min_value) != 1 or int(years.max_value) < 114:
+        _fail("campaign length entry must allow 1 year through at least 2140")
         return
-    if years.get_item_id(years.item_count - 1) != 100:
-        _fail("campaign length selector does not reach 100 years")
+    years.value = 114
+    if int(scene.call("_selected_years")) != 114:
+        _fail("campaign length entry did not accept the Until-2140 length")
         return
 
     var skin := scene.get("skin_tone_option") as OptionButton
@@ -66,5 +67,5 @@ func _run() -> void:
         _fail("preview did not follow edited scouter color/eye values")
         return
 
-    print("HASH RACE CAMPAIGN SETUP PASS: exact-sheet preview follows skin, suit, presentation and scouter choices; campaign length reaches 100 years.")
+    print("HASH RACE CAMPAIGN SETUP PASS: exact-sheet preview follows skin, suit, presentation and scouter choices; campaign length accepts any number of years through 2140 and beyond.")
     quit(0)

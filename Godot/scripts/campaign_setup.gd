@@ -7,10 +7,15 @@ const GREEN := Color("64ff8c")
 const CYAN := Color("52e7ff")
 const WHITE := Color("dffaff")
 const PANEL := Color("091119f2")
-const MAX_CAMPAIGN_YEARS: int = 100
+const MAX_CAMPAIGN_YEARS: int = 10000
+## The campaign calendar opens on 1 Jan of this year (see world_v193.gd).
+const CAMPAIGN_START_YEAR: int = 2027
+## Years from the start until the last block subsidy (31 Dec 2140).
+const YEARS_TO_LAST_SATOSHI: int = 2140 - CAMPAIGN_START_YEAR + 1
+const YEAR_PRESETS: Array = [1, 4, 10, 25, 50, 100]
 
 var company_option: OptionButton
-var years_option: OptionButton
+var years_spin: SpinBox
 var skin_tone_option: OptionButton
 var suit_color_option: OptionButton
 var gender_option: OptionButton
@@ -190,15 +195,40 @@ func build_menu() -> void:
     clock_label.add_theme_color_override("font_color", CYAN)
     panel.add_child(clock_label)
 
-    years_option = OptionButton.new()
-    years_option.position = Vector2(78, 666)
-    years_option.size = Vector2(432, 38)
-    years_option.add_theme_font_size_override("font_size", 14)
-    for years in range(1, MAX_CAMPAIGN_YEARS + 1):
-        years_option.add_item("%d year%s" % [years, "" if years == 1 else "s"], years)
-    years_option.select(3)
-    years_option.item_selected.connect(_on_clock_changed)
-    panel.add_child(years_option)
+    # Any whole number of years; quick picks fill the box.
+    years_spin = SpinBox.new()
+    years_spin.position = Vector2(78, 666)
+    years_spin.size = Vector2(110, 38)
+    years_spin.min_value = 1
+    years_spin.max_value = MAX_CAMPAIGN_YEARS
+    years_spin.step = 1
+    years_spin.rounded = true
+    years_spin.allow_greater = false
+    years_spin.value = 4
+    years_spin.suffix = " yrs"
+    years_spin.add_theme_font_size_override("font_size", 14)
+    years_spin.value_changed.connect(_on_clock_changed)
+    panel.add_child(years_spin)
+    var quick := HBoxContainer.new()
+    # The row must end before x 526, where the character preview starts.
+    quick.position = Vector2(194, 666)
+    quick.size = Vector2(326, 38)
+    quick.add_theme_constant_override("separation", 3)
+    panel.add_child(quick)
+    for preset in YEAR_PRESETS:
+        var b := Button.new()
+        b.text = str(preset)
+        b.custom_minimum_size = Vector2(36, 38)
+        b.add_theme_font_size_override("font_size", 12)
+        b.pressed.connect(func() -> void: years_spin.value = float(preset))
+        quick.add_child(b)
+    var last_sat := Button.new()
+    last_sat.text = "UNTIL 2140"
+    last_sat.tooltip_text = "Play until the last bitcoin block subsidy is mined (%d years)." % YEARS_TO_LAST_SATOSHI
+    last_sat.custom_minimum_size = Vector2(84, 38)
+    last_sat.add_theme_font_size_override("font_size", 11)
+    last_sat.pressed.connect(func() -> void: years_spin.value = float(YEARS_TO_LAST_SATOSHI))
+    quick.add_child(last_sat)
 
     summary_label = Label.new()
     summary_label.position = Vector2(78, 706)
@@ -228,7 +258,7 @@ func build_menu() -> void:
 
     _on_company_changed(0)
     _apply_preset(CharacterCustomization.DEFAULT_PRESET)
-    _on_clock_changed(years_option.selected)
+    _on_clock_changed(years_spin.value)
 
 func _small_label(parent: Control, text_value: String, pos: Vector2, width: float) -> void:
     var label := Label.new()
@@ -322,16 +352,31 @@ func _on_character_changed(_index: int) -> void:
             person_name
         )
 
-func _on_clock_changed(index: int) -> void:
-    var years := years_option.get_item_id(index)
-    var monthly_turns := years * 12
-    var halving_count := int(years / 4)
-    summary_label.text = "Selected campaign: %d year%s  •  Default month scale: about %d turns  •  Bitcoin halvings: %d  •  Turn length can change in game." % [
-        years, "" if years == 1 else "s", monthly_turns, halving_count
+func _selected_years() -> int:
+    return clampi(int(roundf(years_spin.value)), 1, MAX_CAMPAIGN_YEARS)
+
+func _on_clock_changed(_value: float) -> void:
+    var years := _selected_years()
+    var end_year := CAMPAIGN_START_YEAR + years - 1
+    # Halvings land in 2028, 2032, ... and stop after the subsidy reaches zero.
+    var halving_count := 0
+    var y := 2028
+    while y <= end_year and y <= 2136:
+        halving_count += 1
+        y += 4
+    var era := "halving era"
+    if end_year >= 2140:
+        era = "past the last satoshi: fees-only mining"
+    elif end_year >= 2090:
+        era = "into the fee era"
+    elif end_year >= 2050:
+        era = "into the transition era"
+    summary_label.text = "Campaign: Jan %d to Dec %d (%d year%s, %s)  •  about %d monthly turns  •  %d halving%s  •  Turn length can change any time: day, week, month, quarter, year or custom." % [
+        CAMPAIGN_START_YEAR, end_year, years, "" if years == 1 else "s", era, years * 12, halving_count, "" if halving_count == 1 else "s"
     ]
 
 func start_campaign() -> void:
-    var years := years_option.get_item_id(years_option.selected)
+    var years := _selected_years()
     get_tree().set_meta("hashrace_company_idx", company_option.get_item_id(company_option.selected))
     get_tree().set_meta("hashrace_campaign_years", years)
     get_tree().set_meta("hashrace_character_skin_tone", skin_tone_option.get_item_id(skin_tone_option.selected))
