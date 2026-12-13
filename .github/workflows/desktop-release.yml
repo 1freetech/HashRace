@@ -418,6 +418,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -491,8 +493,30 @@ jobs:
             fi
             exit 0
           fi
+          # A new release must not race independent exact-commit CI workflows.
+          # VERSION changes trigger all four workflows; missing/failed checks fail closed.
+          required='["Hash Race multi-language smoke test","Clean runtime gameplay proof","Archive sprite live proof","Exported diesel deployment proof"]'
+          ready=false
+          for attempt in $(seq 1 60); do
+            runs="$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
+            checks="$(jq -c --argjson required "$required" '[.workflow_runs | group_by(.name)[] | max_by(.id) | select(.name as $n | $required | index($n))]' <<<"$runs")"
+            jq -r '.[] | [.name,.status,(.conclusion // "pending")] | @tsv' <<<"$checks"
+            if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' <<<"$checks" >/dev/null; then
+              echo "Exact-head independent CI failed; refusing release."
+              exit 1
+            fi
+            if jq -e --argjson required "$required" 'length == ($required | length) and all(.[]; .status == "completed" and .conclusion == "success")' <<<"$checks" >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 10
+          done
+          test "$ready" = true
+          test "$(gh api "repos/${{ github.repository }}/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
+
+          v0.199 adds the halving campaign: choose a starting region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives modeled mining economics, distressed rivals and recovery-phase purchase prices. F5 saves locally, confirmed turns autosave, and LOAD SAVED CAMPAIGN restores the strategic state from setup. F6 reports phase, estimated operating margin, payback and break-even power cost. Save/load uses a backup slot and synchronizes equipment reliability dates before saving. The live regression exercises the first real subsidy cut and exact player/rival state restoration.
 
           v0.198 puts the whole game in one build. The region maps, ownership, cargo and open-lot work (made alongside v0.193-v0.197 but missing from those releases) joins the walking and close-button work: a five-region world map around HQ City (press G, or walk through the green gates) with Frontier build sites from 1 MW to 10 GW and a calendar clock that runs to the last satoshi; land, pods and machines that can each belong to someone different, shown on every hover card; sea freight you can watch unload at the Supply Port; and open lots on every region map you can buy and build a business on. Walking sideways is now rigged from the standing pose: each leg stays whole, the legs pass each other and the arm swings against them. Region maps use the same new walker as HQ City.
 

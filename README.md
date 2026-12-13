@@ -4,6 +4,8 @@ Hash Race is a 2D Bitcoin mining strategy simulation built with Godot. Players b
 
 ## Gameplay
 
+v0.199 adds the halving campaign: choose a starting region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives modeled mining economics, distressed rivals and recovery-phase purchase prices. F5 saves locally, confirmed turns autosave, and LOAD SAVED CAMPAIGN restores the strategic state from setup. F6 reports phase, estimated operating margin, payback and break-even power cost. Save/load uses a backup slot and synchronizes equipment reliability dates before saving. The live regression exercises the first real subsidy cut and exact player/rival state restoration.
+
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.
 
 Core systems include ASIC deployment, air/hydro/immersion cooling, energy generation and storage, electrical distribution, company finance, BTC treasury management, research, partnerships, negotiation, character customization, navigation, and an explorable top-down world.

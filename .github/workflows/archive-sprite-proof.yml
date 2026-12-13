@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'VERSION'
       - '.github/workflows/archive-sprite-proof.yml'
       - 'Godot/art/props/hr_sprite_sheets/**'
       - 'Godot/scripts/archive_sprite_props.gd'

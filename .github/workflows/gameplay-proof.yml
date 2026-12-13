@@ -1,7 +1,11 @@
 name: Clean runtime gameplay proof
 on:
   push:
-    branches: [automation/v164-wind-forward-port]
+    branches: [main, automation/v164-wind-forward-port]
+    paths:
+      - 'VERSION'
+      - 'Godot/**'
+      - '.github/workflows/gameplay-proof.yml'
   pull_request:
     branches: [main]
 jobs:
