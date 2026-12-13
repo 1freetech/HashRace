@@ -2541,6 +2541,8 @@ func _end_quarter() -> void:
             run_halvings += cuts
             run_last_halving = elapsed_campaign_days
             _rgn_news("HALVING: subsidy cut; liquidation pricing now active.")
+            for model in AsicCatalog.generation(run_halvings):
+                _rgn_news("NEW GENERATION: %s ships: %.0f TH/s at %.1f J/TH, %s." % [String(model["name"]), float(model["th"]), float(model["jth"]), _rgn_money(_asic_list_price(model))])
             if is_instance_valid(dialog_text):
                 dialog_text.text += "\nHALVING: cheaper ASICs and land; check your post-cut margin (F6)."
         _run_check_goal()
@@ -2915,7 +2917,9 @@ func _merge_rival(rival_idx: int) -> void:
     var factor := _v193_fire_sale_factor(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else 1.0
     var cash_before := float(player.get("cash", 0.0))
     v193_merge_target = rival_idx
+    _asic_begin_intake(_asic_rival_model(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else {})
     super._merge_rival(rival_idx)
+    _asic_end_intake()
     v193_merge_target = -1
     if not was_merged and rival_idx >= 0 and rival_idx < rivals.size() and bool(rivals[rival_idx].get("merged", false)):
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
@@ -2963,7 +2967,7 @@ func _run_rival_month(rival: Dictionary) -> void:
     if bool(rival.get("receivership", false)):
         return
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
-        var margin := RunEconomy.rival_margin(rival, MACHINES, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index)
+        var margin := RunEconomy.rival_margin(rival, [_asic_rival_model(rival)], btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index)
         rival["cash"] = float(rival["cash"]) + margin * 30.0
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
             var loan := float(rival["cash"]) * 0.15
@@ -3420,7 +3424,7 @@ func _run_check_goal() -> void:
         _rgn_toast("VICTORY! Objective achieved. You may continue playing.")
 
 func _run_report() -> void:
-    var m: Dictionary = MACHINES[int(player["machine_tier"])]
+    var m: Dictionary = _asic_buy_model()
     var fleet := maxf(1.0, float(player["machines"]))
     var th := _hashrate_th() / fleet if int(player["machines"]) > 0 else float(m["th"])
     var kw := _machine_load_kw() / fleet if int(player["machines"]) > 0 else float(m["kw"]) * 1.06
@@ -3430,12 +3434,16 @@ func _run_report() -> void:
     _open_message("HALVING CAMPAIGN", "%s | %s market | %s\n%s (%s)\nHalvings: %d/3 | Global share: %.5f%%\n%s | %.2f J/TH | $%.2f/day operating margin\nBreak-even power $%.4f/kWh | payback %s\nNext subsidy cut: $%.2f/day margin; break-even $%.4f/kWh.\nF5 save • load from campaign setup." % [
         _run_phase(), run_market.to_upper(), "COMPLETE" if run_won else "IN PROGRESS",
         String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
-        String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
+        "Fleet average" if int(player["machines"]) > 0 else String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
         "%.0f days" % float(q["payback_days"]) if float(q["payback_days"]) >= 0.0 else "unprofitable",
-        float(after["profit"]), float(after["breakeven"])])
+        float(after["profit"]), float(after["breakeven"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()))
 
 func _rgn_unit_price() -> float:
-    return super._rgn_unit_price() * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._rgn_unit_price()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var model_ratio := _asic_list_price(_asic_buy_model()) / maxf(1.0, float(legacy["price"]))
+    return super._rgn_unit_price() * model_ratio * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func rgn_claim_cost(i: int) -> float:
     return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
@@ -3451,3 +3459,268 @@ func _advance_market_scaled(days: float, halving_happened: bool) -> String:
             if shrink < 0.97:
                 _rgn_news("Miner capitulation: unprofitable machines switch off; network hashrate falls %.1f%%." % ((1.0 - shrink) * 100.0))
     return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]
+
+
+# ---------------------------------------------------------------------------
+# ASIC catalog and mixed fleet. Real machines plus a projected generation at
+# each halving (systems/asic_catalog.gd). The fleet is a list of lots, each
+# with its own model, so old machines stay old after a better one ships.
+# Legacy code still changes player["machines"]; _asic_sync() reconciles:
+# new machines join as the model being bought, and machines that leave are
+# the least efficient first. Legacy MACHINES tiers no longer decide specs.
+# ---------------------------------------------------------------------------
+const AsicCatalog = preload("res://systems/asic_catalog.gd")
+const ASIC_DEFAULT_MODEL := "s21"
+var asic_intake: Dictionary = {}
+
+func _asic_models() -> Array:
+    return AsicCatalog.released(run_halvings)
+
+func _asic_frontier() -> float:
+    return AsicCatalog.best_jth(_asic_models())
+
+func _asic_list_price(model: Dictionary) -> float:
+    return AsicCatalog.unit_price(model, _asic_frontier())
+
+func _asic_on_sale() -> Array:
+    return AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0)))
+
+func _asic_buy_model() -> Dictionary:
+    var sale := _asic_on_sale()
+    var chosen := AsicCatalog.find(sale, String(player.get("asic_model", ASIC_DEFAULT_MODEL)))
+    if chosen.is_empty():
+        chosen = AsicCatalog.find(sale, ASIC_DEFAULT_MODEL)
+    if chosen.is_empty() and not sale.is_empty():
+        chosen = sale[-1]
+    return chosen
+
+func _asic_rival_model(rival: Dictionary) -> Dictionary:
+    var m := AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0)))
+    m["price"] = _asic_list_price(m)
+    return m
+
+func _asic_lot_for(model: Dictionary, count: int) -> Dictionary:
+    return {"id": String(model["id"]), "name": String(model["name"]), "th": float(model["th"]),
+        "kw": float(model["kw"]), "jth": float(model["kw"]) * 1000.0 / maxf(1.0, float(model["th"])),
+        "cooling": String(model.get("cooling", "air")), "count": count}
+
+func _asic_add(lots: Array, model: Dictionary, count: int) -> void:
+    for lot in lots:
+        if String((lot as Dictionary)["id"]) == String(model["id"]):
+            lot["count"] = int(lot["count"]) + count
+            return
+    lots.append(_asic_lot_for(model, count))
+
+## Keep the lots in step with player["machines"], whoever changed it.
+func _asic_sync() -> void:
+    if player.is_empty():
+        return
+    var total := maxi(0, int(player.get("machines", 0)))
+    var lots: Array = player.get("asic_lots", [])
+    if not player.has("asic_lots"):
+        # Older saves and fresh companies: the fleet so far is the legacy tier.
+        var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+        lots = []
+        if total > 0:
+            _asic_add(lots, {"id": "legacy_%d" % int(player["machine_tier"]), "name": String(legacy["name"]),
+                "th": float(legacy["th"]), "kw": float(legacy["kw"]), "cooling": "air"}, total)
+        player["asic_lots"] = lots
+        return
+    var have := 0
+    for lot in lots:
+        have += int((lot as Dictionary)["count"])
+    if total > have:
+        var model: Dictionary = asic_intake if not asic_intake.is_empty() else _asic_buy_model()
+        if not model.is_empty():
+            _asic_add(lots, model, total - have)
+    elif total < have:
+        var drop := have - total
+        lots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+        for lot in lots:
+            var take := mini(drop, int(lot["count"]))
+            lot["count"] = int(lot["count"]) - take
+            drop -= take
+            if drop <= 0:
+                break
+        lots = lots.filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
+        player["asic_lots"] = lots
+
+func _asic_totals() -> Dictionary:
+    _asic_sync()
+    var th := 0.0
+    var kw := 0.0
+    var value := 0.0
+    var frontier := _asic_frontier()
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var n := float(lot["count"])
+        th += n * float(lot["th"])
+        kw += n * float(lot["kw"])
+        value += n * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+    return {"th": th, "kw": kw, "value": value}
+
+## Machines arriving from somewhere specific (a merger, a tagged order).
+func _asic_begin_intake(model: Dictionary) -> void:
+    _asic_sync()
+    asic_intake = model
+
+func _asic_end_intake() -> void:
+    _asic_sync()
+    asic_intake = {}
+
+## Legacy layers compute hashrate and load from the tier spec and then apply
+## perks, cooling and efficiency bonuses; swap the tier spec for the fleet's.
+func _hashrate_th() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._hashrate_th()
+    var legacy := float(player.get("machines", 0)) * float(MACHINES[int(player["machine_tier"])]["th"])
+    if legacy <= 0.0:
+        return super._hashrate_th()
+    return super._hashrate_th() * float(_asic_totals()["th"]) / legacy
+
+func _machine_load_kw() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._machine_load_kw()
+    var legacy := float(player.get("machines", 0)) * float(MACHINES[int(player["machine_tier"])]["kw"])
+    if legacy <= 0.0:
+        return super._machine_load_kw()
+    return super._machine_load_kw() * float(_asic_totals()["kw"]) / legacy
+
+func _rgn_unit_kw() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._rgn_unit_kw()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var model := _asic_buy_model()
+    return super._rgn_unit_kw() * float(model.get("kw", legacy["kw"])) / maxf(0.001, float(legacy["kw"]))
+
+## Machines are worth what the used market pays for their efficiency today.
+func _asset_value() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._asset_value()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var legacy_book := float(player.get("machines", 0)) * float(legacy["price"]) * 0.70
+    return super._asset_value() - legacy_book + float(_asic_totals()["value"]) * 0.70
+
+func rgn_asic_cycle(step: int) -> String:
+    _asic_sync()
+    var sale := _asic_on_sale()
+    if sale.is_empty():
+        return "No machines on sale."
+    var idx := maxi(0, sale.find(_asic_buy_model()))
+    var model: Dictionary = sale[posmod(idx + step, sale.size())]
+    player["asic_model"] = String(model["id"])
+    _refresh_ui()
+    return "Buying %s: %.0f TH/s, %.1f J/TH, %s each." % [String(model["name"]), float(model["th"]), float(model["jth"]), _rgn_money(_rgn_unit_price())]
+
+func rgn_asic_quote(model: Dictionary) -> Dictionary:
+    var reward := block_subsidy_btc + average_fees_btc
+    var kw := float(model["kw"]) * 1.06
+    var now := RunEconomy.machine_quote(float(model["th"]), kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime())
+    var cut := RunEconomy.machine_quote(float(model["th"]), kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
+    return {"now": now, "after_cut": cut}
+
+func rgn_asic_fleet_lines() -> Array:
+    _asic_sync()
+    var lines: Array = []
+    var reward := block_subsidy_btc + average_fees_btc
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var kw := float(lot["kw"]) * 1.06
+        var now := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime())
+        var cut := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
+        lines.append("%s × %s • %.1f J/TH • $%.2f → $%.2f" % [_rgn_group(int(lot["count"])), String(lot["name"]), float(lot["jth"]), float(now["profit"]), float(cut["profit"])])
+    if lines.is_empty():
+        lines.append("No machines yet.")
+    return lines
+
+func rgn_machine_info() -> Dictionary:
+    var m := super.rgn_machine_info()
+    var model := _asic_buy_model()
+    if model.is_empty():
+        return m
+    var sale := _asic_on_sale()
+    var q := rgn_asic_quote(model)
+    m.merge({"name": String(model["name"]), "th": float(model["th"]), "kw": float(model["kw"]),
+        "jth": float(model["jth"]), "cooling": String(model["cooling"]), "projected": bool(model["projected"]),
+        "maker": String(model["maker"]), "top": true, "model_idx": sale.find(model), "model_count": sale.size(),
+        "frontier_jth": _asic_frontier(), "profit_day": float(q["now"]["profit"]),
+        "profit_after_cut": float(q["after_cut"]["profit"]), "payback_days": float(q["now"]["payback_days"]),
+        "fleet_lines": rgn_asic_fleet_lines()}, true)
+    return m
+
+func _asic_named(msg: String) -> String:
+    var legacy := String(MACHINES[int(player["machine_tier"])]["name"])
+    var model := _asic_buy_model()
+    return msg.replace(legacy, String(model.get("name", legacy)))
+
+func rgn_buy_miners(count: int) -> String:
+    _asic_sync()
+    var msg := _asic_named(super.rgn_buy_miners(count))
+    _asic_sync()
+    return msg
+
+func rgn_lease_miners(count: int) -> String:
+    _asic_sync()
+    var msg := _asic_named(super.rgn_lease_miners(count))
+    _asic_sync()
+    return msg
+
+## Orders remember the model bought, so a later model change does not alter
+## what arrives.
+func _asic_tag_new_orders(before: int) -> void:
+    var model := _asic_buy_model()
+    var legacy := String(MACHINES[int(player["machine_tier"])]["name"])
+    for i in range(before, rgn_orders.size()):
+        var order: Dictionary = rgn_orders[i]
+        if String(order.get("kind", "")) in ["used_miners", "sea_miners"]:
+            order["asic_model"] = model.duplicate()
+            order["label"] = String(order.get("label", "")).replace(legacy, String(model["name"]))
+
+func rgn_order_sea_miners(count: int) -> String:
+    var before := rgn_orders.size()
+    var msg := _asic_named(super.rgn_order_sea_miners(count))
+    _asic_tag_new_orders(before)
+    return msg
+
+func rgn_order_used_miners(count: int) -> String:
+    var before := rgn_orders.size()
+    var msg := super.rgn_order_used_miners(count)
+    _asic_tag_new_orders(before)
+    return msg
+
+func _rgn_complete_order(order: Dictionary) -> String:
+    var model: Dictionary = order.get("asic_model", {})
+    if model.is_empty():
+        return super._rgn_complete_order(order)
+    _asic_begin_intake(model)
+    var msg := super._rgn_complete_order(order)
+    _asic_end_intake()
+    return msg
+
+## Scrap the least efficient machines first, at their used-market value.
+func rgn_scrap_miners(count: int) -> String:
+    _asic_sync()
+    var before: Array = (player.get("asic_lots", []) as Array).duplicate(true)
+    var machines_before := int(player["machines"])
+    var cash_before := float(player["cash"])
+    var msg := super.rgn_scrap_miners(count)
+    var removed := machines_before - int(player["machines"])
+    if removed <= 0:
+        return msg
+    _asic_sync()
+    var after := {}
+    for lot in player["asic_lots"]:
+        after[String(lot["id"])] = int(lot["count"])
+    var value := 0.0
+    var frontier := _asic_frontier()
+    for raw in before:
+        var lot: Dictionary = raw
+        var gone := int(lot["count"]) - int(after.get(String(lot["id"]), 0))
+        value += float(gone) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier) * RGN_SCRAP_SHARE
+    player["cash"] = cash_before + value
+    _refresh_ui()
+    return "Scrapped %s of your least efficient miners for %s." % [_rgn_group(removed), _rgn_money(value)]
+
+## Platforms are no longer unlocked: each model is bought at the Supply Port.
+func _upgrade_machine_tier() -> void:
+    _feedback("Machines are bought by model now: pick one at the Supply Port. Hydro and immersion models need top-level cooling.")

@@ -41,6 +41,20 @@ jobs:
           timeout 120s godot --headless --path Godot --script res://tests/test_live_halving_campaign.gd 2>&1 | tee /tmp/hashrace-live-halving.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CAMPAIGN FAIL" /tmp/hashrace-live-halving.log; then exit 1; fi
           grep -q "LIVE CAMPAIGN PASS" /tmp/hashrace-live-halving.log
+      - name: Validate ASIC catalog and projected generations
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path Godot --script res://tests/test_asic_catalog.gd 2>&1 | tee /tmp/hashrace-asic-catalog.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|ASIC CATALOG TEST: FAIL" /tmp/hashrace-asic-catalog.log; then exit 1; fi
+          grep -q "ASIC CATALOG TEST: PASS" /tmp/hashrace-asic-catalog.log
+      - name: Validate live mixed ASIC fleet
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_fleet.gd 2>&1 | tee /tmp/hashrace-asic-fleet.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC FAIL" /tmp/hashrace-asic-fleet.log; then exit 1; fi
+          grep -q "LIVE ASIC FLEET PASS" /tmp/hashrace-asic-fleet.log
       - name: Validate live walking distance, animation cadence and four-way idle
         shell: bash
         run: |

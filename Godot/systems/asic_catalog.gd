@@ -1,0 +1,140 @@
+extends RefCounted
+## ASIC catalog: real machines on sale when the campaign opens (2027), plus a
+## projected generation that ships at every halving. Pure data and maths: no
+## scene, UI or save dependencies.
+##
+## Real specs are manufacturers' published nominal figures (approximate).
+## Future machines are projections, not announced products, so they carry
+## neutral epoch names ("E5 Hydro" = the machine of halving epoch 5, 2028-32).
+
+## The 2026 efficiency frontier (Antminer S23 Hyd class), in J/TH.
+const FRONTIER_JTH_2026 := 9.5
+## Network fleet efficiency improves about 10% a year (halving_economy uses the
+## same metric), so each 4-year epoch multiplies the gap to the physical floor
+## by 0.9^4. Improvement slows as chips approach the floor.
+const EPOCH_GAIN := 0.6561
+const FLOOR_JTH := 2.0
+## Halving epoch in force when the campaign opens (2024-2028).
+const START_EPOCH := 4
+## Hashrate per unit grows about 40% a generation (S19 Pro to S21 to S21 XP).
+const TH_GROWTH := 1.4
+
+const REAL_MODELS: Array = [
+    {"id": "s19j_pro", "name": "Antminer S19j Pro", "maker": "Bitmain", "year": 2021, "cooling": "air", "th": 104.0, "kw": 3.068},
+    {"id": "m50s", "name": "WhatsMiner M50S", "maker": "MicroBT", "year": 2022, "cooling": "air", "th": 126.0, "kw": 3.276},
+    {"id": "s19_xp", "name": "Antminer S19 XP", "maker": "Bitmain", "year": 2022, "cooling": "air", "th": 140.0, "kw": 3.010},
+    {"id": "s19_xp_hyd", "name": "Antminer S19 XP Hyd", "maker": "Bitmain", "year": 2022, "cooling": "hydro", "th": 255.0, "kw": 5.304},
+    {"id": "a1366", "name": "Avalon A1366", "maker": "Canaan", "year": 2023, "cooling": "air", "th": 130.0, "kw": 3.250},
+    {"id": "s21", "name": "Antminer S21", "maker": "Bitmain", "year": 2023, "cooling": "air", "th": 200.0, "kw": 3.500},
+    {"id": "s21_hyd", "name": "Antminer S21 Hyd", "maker": "Bitmain", "year": 2023, "cooling": "hydro", "th": 335.0, "kw": 5.360},
+    {"id": "m60s", "name": "WhatsMiner M60S", "maker": "MicroBT", "year": 2023, "cooling": "air", "th": 186.0, "kw": 3.441},
+    {"id": "m63s", "name": "WhatsMiner M63S", "maker": "MicroBT", "year": 2023, "cooling": "hydro", "th": 390.0, "kw": 7.215},
+    {"id": "m66s", "name": "WhatsMiner M66S", "maker": "MicroBT", "year": 2023, "cooling": "immersion", "th": 298.0, "kw": 5.513},
+    {"id": "a1466", "name": "Avalon A1466", "maker": "Canaan", "year": 2024, "cooling": "air", "th": 150.0, "kw": 3.230},
+    {"id": "a1566", "name": "Avalon A1566", "maker": "Canaan", "year": 2024, "cooling": "air", "th": 185.0, "kw": 3.420},
+    {"id": "s21_pro", "name": "Antminer S21 Pro", "maker": "Bitmain", "year": 2024, "cooling": "air", "th": 234.0, "kw": 3.510},
+    {"id": "s21_xp", "name": "Antminer S21 XP", "maker": "Bitmain", "year": 2024, "cooling": "air", "th": 270.0, "kw": 3.645},
+    {"id": "s21_xp_imm", "name": "Antminer S21 XP Imm", "maker": "Bitmain", "year": 2024, "cooling": "immersion", "th": 300.0, "kw": 4.050},
+    {"id": "s21_xp_hyd", "name": "Antminer S21 XP Hyd", "maker": "Bitmain", "year": 2024, "cooling": "hydro", "th": 473.0, "kw": 5.676},
+    {"id": "s23_hyd", "name": "Antminer S23 Hyd", "maker": "Bitmain", "year": 2025, "cooling": "hydro", "th": 580.0, "kw": 5.510},
+]
+
+## Best real unit per cooling type: the base each projected generation grows from.
+const GEN_BASE := {"air": 270.0, "immersion": 300.0, "hydro": 580.0}
+## Cooling penalty against the hydro frontier (S21 XP air vs hydro, S23 air vs hydro).
+const COOLING_JTH := {"hydro": 1.0, "immersion": 1.05, "air": 1.15}
+
+## Used-market price per TH/s by efficiency relative to the current frontier.
+## Anchored to the Luxor Hashrate Index tiers (Nov 15 2026) against a 9.5 J/TH
+## frontier: <14 J/TH $18.28, 14-19 $6.03, 19-25 $2.74, 25-38 $1.60 per TH.
+const PRICE_POINTS: Array = [[1.0, 22.0], [1.24, 18.28], [1.74, 6.03], [2.32, 2.74], [3.32, 1.60], [4.5, 0.50], [8.0, 0.15]]
+
+static func frontier_jth(halvings: int) -> float:
+    return FLOOR_JTH + (FRONTIER_JTH_2026 - FLOOR_JTH) * pow(EPOCH_GAIN, maxi(0, halvings))
+
+static func _with_jth(model: Dictionary) -> Dictionary:
+    var m := model.duplicate()
+    m["jth"] = float(m["kw"]) * 1000.0 / maxf(1.0, float(m["th"]))
+    m["projected"] = bool(m.get("projected", false))
+    return m
+
+## The projected machines released at the halving that opens epoch
+## START_EPOCH + gen (gen 1 = the 2028 halving).
+static func generation(gen: int) -> Array:
+    var out: Array = []
+    if gen < 1:
+        return out
+    var epoch := START_EPOCH + gen
+    var frontier := frontier_jth(gen)
+    for cooling in ["air", "immersion", "hydro"]:
+        var th := float(GEN_BASE[cooling]) * pow(TH_GROWTH, gen)
+        var jth := frontier * float(COOLING_JTH[cooling])
+        out.append(_with_jth({
+            "id": "e%d_%s" % [epoch, cooling],
+            "name": "E%d %s" % [epoch, String(cooling).capitalize()],
+            "maker": "Projected", "year": 2024 + 4 * epoch - 16, "cooling": cooling,
+            "th": snappedf(th, 1.0), "kw": snappedf(th * jth / 1000.0, 0.001),
+            "projected": true, "gen": gen,
+        }))
+    return out
+
+## Every model released by the time `halvings` subsidy cuts have happened.
+static func released(halvings: int) -> Array:
+    var out: Array = []
+    for m in REAL_MODELS:
+        out.append(_with_jth(m))
+    for gen in range(1, maxi(0, halvings) + 1):
+        out.append_array(generation(gen))
+    return out
+
+static func best_jth(models: Array) -> float:
+    var best := INF
+    for m in models:
+        best = minf(best, float((m as Dictionary)["jth"]))
+    return best if best < INF else FRONTIER_JTH_2026
+
+static func find(models: Array, id: String) -> Dictionary:
+    for m in models:
+        if String((m as Dictionary)["id"]) == id:
+            return m
+    return {}
+
+## Price per TH/s for a machine `jth` when the frontier is `frontier`. A TH/s
+## gets cheaper as the whole industry gets more efficient.
+static func price_per_th(jth: float, frontier: float) -> float:
+    var r := maxf(1.0, jth / maxf(0.1, frontier))
+    var value := float((PRICE_POINTS[-1] as Array)[1])
+    for i in range(PRICE_POINTS.size() - 1):
+        var a: Array = PRICE_POINTS[i]
+        var b: Array = PRICE_POINTS[i + 1]
+        if r <= float(b[0]):
+            var t := (r - float(a[0])) / (float(b[0]) - float(a[0]))
+            value = exp(lerpf(log(float(a[1])), log(float(b[1])), t))
+            break
+    return value * frontier / FRONTIER_JTH_2026
+
+static func unit_price(model: Dictionary, frontier: float) -> float:
+    return float(model["th"]) * price_per_th(float(model["jth"]), frontier)
+
+## Hydro and immersion machines need the top cooling level.
+static func cooling_ok(model: Dictionary, cooling_level: int) -> bool:
+    return String(model["cooling"]) == "air" or cooling_level >= 2
+
+## Machines still worth selling new: within 3.5x of the frontier's J/TH.
+static func on_sale(models: Array, cooling_level: int) -> Array:
+    var frontier := best_jth(models)
+    var out: Array = []
+    for m in models:
+        var model: Dictionary = m
+        if float(model["jth"]) <= frontier * 3.5 and cooling_ok(model, cooling_level):
+            out.append(model)
+    out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+    return out
+
+## Rivals run the model their research level reaches; the list grows at each
+## halving, so a rival that stops researching falls behind the frontier.
+static func rival_model(models: Array, tech_level: int) -> Dictionary:
+    var ladder: Array = models.duplicate()
+    ladder.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+    var idx := clampi(tech_level / 6, 0, ladder.size() - 1)
+    return ladder[idx]
