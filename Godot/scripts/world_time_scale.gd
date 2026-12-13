@@ -205,10 +205,10 @@ func _advance_market_scaled(days:float,halving_happened:bool)->String:
     federal_rate=clampf(federal_rate+randf_range(-0.0035,0.0035)*scale,0.005,0.085)
     # Trends grow with elapsed days; only random swings use the square-root
     # scale. Otherwise shorter turns compound the trend far faster per year.
-    btc_price=maxf(8000,btc_price*maxf(0.72,_market_step(0.03,0.15,days,scale)))
+    btc_price=maxf(8000,btc_price*maxf(0.72,_market_step(0.02,0.15,days,scale)))
     land_price_per_acre=maxf(1800,land_price_per_acre*maxf(0.80,_market_step(0.0075,0.0325,days,scale)))
     energy_market_index=clampf(energy_market_index*_market_step(0.005,0.065,days,scale),0.72,1.45)
-    network_hashrate_th*=maxf(0.90,_market_step(0.03,0.045,days,scale))
+    network_hashrate_th*=maxf(0.90,_market_step(0.01,0.045,days,scale))
     average_fees_btc=clampf(average_fees_btc*maxf(0.50,_market_step(0.05,0.33,days,scale)),0.04,0.85)
     return "Fed %.2f%% • BTC $%d • land $%d/acre."%[federal_rate*100,int(btc_price),int(land_price_per_acre)]
 

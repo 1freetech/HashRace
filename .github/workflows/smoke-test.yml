@@ -62,6 +62,20 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_sites_sales.gd 2>&1 | tee /tmp/hashrace-asic-sites.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC SITES FAIL" /tmp/hashrace-asic-sites.log; then exit 1; fi
           grep -q "LIVE ASIC SITES PASS" /tmp/hashrace-asic-sites.log
+      - name: Validate company standing from own books
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path Godot --script res://tests/test_company_standing.gd 2>&1 | tee /tmp/hashrace-standing.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|COMPANY STANDING TEST: FAIL" /tmp/hashrace-standing.log; then exit 1; fi
+          grep -q "COMPANY STANDING TEST: PASS" /tmp/hashrace-standing.log
+      - name: Run a short balance simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://scripts/balance_sim.gd -- --runs 1 --years 4 2>&1 | tee /tmp/hashrace-balance.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-balance.log; then exit 1; fi
+          grep -q "# Hash Race balance report" /tmp/hashrace-balance.log
       - name: Validate live walking distance, animation cadence and four-way idle
         shell: bash
         run: |

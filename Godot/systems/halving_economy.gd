@@ -105,3 +105,15 @@ static func lots_margin(lots: Array, capacity_kw: float, debt: float, btc: float
         var margin := float(lot["th"]) * hashprice - unit_kw * 24.0 * power
         total += float(running) * maxf(0.0, margin) - float(count) * 0.38
     return total - maxf(0.0, debt) * 0.08 / 365.0
+
+## Expansion: when the typical machine earns well over its power cost,
+## miners deploy more hardware and network hashrate grows faster, pulling
+## revenue per TH/s back toward a sustainable margin. With capitulation this
+## keeps hashprice in a band instead of letting BTC price run away with it.
+const EXPANSION_RATIO := 2.0
+const EXPANSION_RATE := 0.9
+
+static func expansion_factor(ratio: float, days: float) -> float:
+    if ratio <= EXPANSION_RATIO:
+        return 1.0
+    return minf(1.25, exp(EXPANSION_RATE * log(ratio / EXPANSION_RATIO) * maxf(days, 0.0) / 365.0))

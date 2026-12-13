@@ -91,16 +91,18 @@ func _run() -> void:
     world.set("btc_price", 118000.0)
     var rivals: Array = world.get("rivals")
     var weak: Dictionary = rivals[0]
-    weak["v193_start_cash"] = 10000000.0
-    weak["cash"] = 2000000.0
+    # Weak on its own books: little cash, heavy debt, cash falling.
+    weak["cash"] = 20000.0
+    weak["debt"] = 3000000.0
+    Dictionary(weak["personality"])["last_cash"] = 200000.0
     var band := String(world.call("_v193_rival_position", weak)["band"])
     var wants: Dictionary = world.call("_asic_rival_model", weak)
     if not band in ["DISTRESSED", "STRETCHED"] or String(wants["strategy"]) != "survival" or String(wants["cooling"]) != "air":
         _fail("weak rival should buy cheap air (%s, %s)" % [band, str(wants.get("name"))])
         return
     var q: Dictionary = world.call("rgn_asic_sale_quote", "s19j_pro", 20)
-    if int(q.get("rival", -1)) < 0 or String(q.get("strategy", "")) != "survival":
-        _fail("old air machines should sell to a weak rival buying cheap air: %s" % str(q))
+    if int(q.get("rival", -1)) < 0 or not String(q.get("strategy", "")) in ["survival", "payback"]:
+        _fail("old air machines should sell to a weak or stable rival buying cheap air: %s" % str(q))
         return
     var unit_value := float(q["unit"])
     var broker := float(world.call("_asic_used_value", player["asic_lots"][0])) * 0.5
@@ -128,5 +130,5 @@ func _run() -> void:
     if not str(world.get("rgn_news")).contains("buys 20 used Antminer S19j Pro"):
         _fail("no sale news")
         return
-    print("LIVE ASIC SITES PASS: cheap site pool, AUTO placement, pinned switch-off, power bill follows placement, weak rival buys cheap air, used sale to rival")
+    print("LIVE ASIC SITES PASS: cheap site pool, AUTO placement, pinned switch-off, power bill follows placement, weak rival buys cheap air, used sale to a cheap-air buyer")
     quit(0)

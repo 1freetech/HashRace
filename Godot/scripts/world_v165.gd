@@ -2528,6 +2528,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
 func _end_quarter() -> void:
     var previous_days := elapsed_campaign_days
     var previous_epoch := rgn_halving_number(rgn_block_height())
+    var cash_before := float(player.get("cash", 0.0))
     var days := minf(turn_length_days(), maxf(0.0, float(campaign_years) * DAYS_PER_YEAR - elapsed_campaign_days))
     var spent := float(_period_dispatch(days)["fuel_draw_mwh"]) if live_quarter_confirmation_pending and not campaign_complete else 0.0
     super._end_quarter()
@@ -2536,6 +2537,8 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
+    if elapsed_campaign_days > previous_days:
+        player["standing_last_cash"] = cash_before
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -2840,27 +2843,35 @@ func _v193_rival_position(rival: Dictionary) -> Dictionary:
     var cash := float(rival.get("cash", 0.0))
     if not rival.has("v193_start_cash"):
         rival["v193_start_cash"] = maxf(cash, 50000.0)
-    var start := float(rival["v193_start_cash"])
-    var cash_term := clampf(log(maxf(cash, 1000.0) / start) / log(2.0), -1.5, 1.0)
+    # Standing comes from the rival's own books (systems/company_standing.gd),
+    # not from comparing it with the player.
+    _asic_rival_sync(rival)
+    var lots: Array = rival.get("asic_lots", [])
+    var power := _asic_rival_power()
+    var debt := float(rival.get("debt", 0.0))
+    var margin := RunEconomy.lots_margin(lots, float(rival.get("mw", 0.0)) * 1000.0, debt, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, power)
+    var opex := 0.0
+    var fleet_value := 0.0
+    var frontier := _asic_frontier()
+    for raw in lots:
+        var lot: Dictionary = raw
+        opex += float(lot["count"]) * (0.38 + float(lot["kw"]) * 1.06 * 24.0 * power)
+        fleet_value += float(lot["count"]) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+    var assets := maxf(0.0, cash) + fleet_value + float(rival.get("mw", 0.0)) * 90000.0
     var personality: Dictionary = rival.get("personality", {}) if rival.get("personality", {}) is Dictionary else {}
     var last := float(personality.get("last_cash", cash))
-    var trend := clampf((cash - last) / maxf(last, 1000.0) * 4.0, -1.0, 1.0)
-    var rival_assets := cash + float(rival.get("machines", 0)) * 700.0 + float(rival.get("mw", 0.0)) * 90000.0
-    var size_term := clampf(log(maxf(rival_assets, 1000.0) / maxf(_asset_value(), 1000.0)) / log(2.0), -1.0, 1.0)
-    var score := clampf(0.5 * cash_term + 0.2 * trend + 0.3 * size_term, -1.0, 1.0)
-    var reasons: Array[String] = []
-    var change := cash / start - 1.0
-    if absf(change) >= 0.15:
-        reasons.append("cash %s %d%% since launch" % ["down" if change < 0.0 else "up", int(absf(change) * 100.0)])
-    if trend <= -0.3:
-        reasons.append("losing money this month")
-    elif trend >= 0.3:
-        reasons.append("strong month")
-    if size_term >= 0.4:
-        reasons.append("bigger than you")
-    elif size_term <= -0.4:
-        reasons.append("smaller than you")
-    return {"score": score, "band": _v193_band(score), "reason": ", ".join(reasons) if not reasons.is_empty() else "steady books"}
+    return CompanyStanding.evaluate(cash, debt, margin, opex, assets, CompanyStanding.fleet_jth(lots), frontier, last)
+
+## The player's standing, on the same books-only rule as every rival.
+func rgn_company_standing() -> Dictionary:
+    if player.is_empty():
+        return {"score": 0.0, "band": "STABLE", "reason": ""}
+    _asic_sync()
+    var daily := float(_scaled_financial_preview(1.0).get("profit", 0.0))
+    var opex := float(player.get("machines", 0)) * 0.38 + _machine_load_kw() * 24.0 * _effective_power_cost()
+    var last := float(player.get("standing_last_cash", player.get("cash", 0.0)))
+    return CompanyStanding.evaluate(float(player.get("cash", 0.0)), float(player.get("debt", 0.0)), daily, opex,
+        _asset_value(), CompanyStanding.fleet_jth(player.get("asic_lots", [])), _asic_frontier(), last)
 
 func _v193_band(score: float) -> String:
     if score <= -0.45:
@@ -2980,6 +2991,7 @@ func _run_rival_month(rival: Dictionary) -> void:
             rival["cash"] = 0.0
             _rgn_news("%s enters receivership; assets available through fire-sale acquisition." % String(rival["name"]))
             return
+        _asic_rival_operate(rival)
     var before := {
         "cash": float(rival.get("cash", 0.0)), "machines": int(rival.get("machines", 0)),
         "mw": float(rival.get("mw", 0.0)), "acres": float(rival.get("acres", 0.0)),
@@ -3439,7 +3451,7 @@ func _run_report() -> void:
         String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
         "Fleet average" if int(player["machines"]) > 0 else String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
         "%.0f days" % float(q["payback_days"]) if float(q["payback_days"]) >= 0.0 else "unprofitable",
-        float(after["profit"]), float(after["breakeven"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()))
+        float(after["profit"]), float(after["breakeven"])] + "\nYOUR STANDING: %s (%+.2f): %s" % [String(rgn_company_standing()["band"]), float(rgn_company_standing()["score"]), String(rgn_company_standing()["reason"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()))
 
 func _rgn_unit_price() -> float:
     if player.is_empty() or not player.has("machine_tier"):
@@ -3457,6 +3469,7 @@ func _advance_market_scaled(days: float, halving_happened: bool) -> String:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days, elapsed_campaign_days - days))
         var ratio := RunEconomy.network_margin_ratio(btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index, elapsed_campaign_days)
         var shrink := RunEconomy.capitulation_factor(ratio, days)
+        network_hashrate_th *= RunEconomy.expansion_factor(ratio, days)
         if shrink < 1.0:
             network_hashrate_th *= shrink
             if shrink < 0.97:
@@ -3473,6 +3486,7 @@ func _advance_market_scaled(days: float, halving_happened: bool) -> String:
 # the least efficient first. Legacy MACHINES tiers no longer decide specs.
 # ---------------------------------------------------------------------------
 const AsicCatalog = preload("res://systems/asic_catalog.gd")
+const CompanyStanding = preload("res://systems/company_standing.gd")
 const ASIC_DEFAULT_MODEL := "s21"
 var asic_intake: Dictionary = {}
 
@@ -3526,7 +3540,13 @@ func _asic_rival_main_lot(rival: Dictionary) -> Dictionary:
 ## Rival fleets are lots too. A fleet starts on the machine its research
 ## reached; machines added later are what its strategy buys; machines it
 ## loses are its least efficient.
+var asic_rival_syncing := false
+
 func _asic_rival_sync(rival: Dictionary) -> void:
+    # Choosing a model reads the rival's standing, which reads its fleet:
+    # never re-enter while a sync is choosing.
+    if asic_rival_syncing:
+        return
     var total := maxi(0, int(rival.get("machines", 0)))
     if not rival.has("asic_lots"):
         var lots: Array = []
@@ -3534,7 +3554,9 @@ func _asic_rival_sync(rival: Dictionary) -> void:
             _asic_add(lots, AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0))), total)
         rival["asic_lots"] = lots
         return
+    asic_rival_syncing = true
     _asic_reconcile(rival["asic_lots"], total, func() -> Dictionary: return _asic_rival_model(rival))
+    asic_rival_syncing = false
     rival["asic_lots"] = (rival["asic_lots"] as Array).filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
 
 func _asic_lot_for(model: Dictionary, count: int) -> Dictionary:
@@ -4003,3 +4025,73 @@ func rgn_asic_sell(lot_id: String, count: int) -> String:
         _rgn_news("%s buys %s used %s from %s." % [String(rival["name"]), _rgn_group(n), String(lot["name"]), String(player.get("name", "you"))])
     _refresh_ui()
     return "Sold %s × %s to %s for %s (%s each)." % [_rgn_group(n), String(lot["name"]), String(q["buyer"]), _rgn_money(float(q["total"])), _rgn_money(float(q["unit"]))]
+
+
+# ---------------------------------------------------------------------------
+# Rivals run their businesses each month, by standing:
+#   retire: machines that cannot cover their power and are over twice the
+#           frontier's J/TH are scrapped for 10% of their used value;
+#   repay:  outside the halving build-up, any rival not stretched pays down
+#           5% of its cash against debt;
+#   grow:   cash beyond 180 days of running costs is a surplus. Stable and
+#           better rivals spend a fifth of it a month: machines into free
+#           power first, and strong ones also build new MW for more.
+# ---------------------------------------------------------------------------
+const RIVAL_MW_COST := 350000.0
+
+func _asic_rival_operate(rival: Dictionary) -> void:
+    _asic_rival_sync(rival)
+    var lots: Array = rival["asic_lots"]
+    var power := _asic_rival_power()
+    var hashprice := _asic_hashprice() * 0.955
+    var frontier := _asic_frontier()
+    var retired := 0
+    for raw in lots:
+        var lot: Dictionary = raw
+        if float(lot["jth"]) > frontier * 2.0 and AsicCatalog.power_margin(lot, hashprice, power) <= 0.0:
+            var n := int(lot["count"])
+            rival["cash"] = float(rival["cash"]) + float(n) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier) * 0.10
+            lot["count"] = 0
+            retired += n
+    if retired > 0:
+        rival["asic_lots"] = lots.filter(func(l: Dictionary) -> bool: return int(l["count"]) > 0)
+        rival["machines"] = maxi(0, int(rival["machines"]) - retired)
+        _rgn_news("%s retires %s obsolete miners." % [String(rival["name"]), _rgn_group(retired)])
+    var band := String(_v193_rival_position(rival)["band"])
+    var debt := float(rival.get("debt", 0.0))
+    if debt > 0.0 and band in ["STABLE", "STRONG", "DOMINANT"] and _run_phase() != "BUILDUP":
+        var pay := minf(debt, float(rival["cash"]) * 0.05)
+        rival["debt"] = debt - pay
+        rival["cash"] = float(rival["cash"]) - pay
+    if not band in ["STABLE", "STRONG", "DOMINANT"]:
+        return
+    var opex := 0.0
+    var installed_kw := 0.0
+    for raw in rival["asic_lots"]:
+        var lot: Dictionary = raw
+        opex += float(lot["count"]) * (0.38 + float(lot["kw"]) * 1.06 * 24.0 * power)
+        installed_kw += float(lot["count"]) * float(lot["kw"]) * 1.06
+    var surplus := float(rival["cash"]) - opex * 180.0
+    if surplus <= 0.0:
+        return
+    var budget := surplus * 0.2
+    var model := _asic_rival_model(rival)
+    if model.is_empty():
+        return
+    var unit_kw := float(model["kw"]) * 1.06
+    var unit_price := float(model["price"])
+    var free_kw := maxf(0.0, float(rival.get("mw", 0.0)) * 1000.0 - installed_kw)
+    if free_kw < unit_kw * 10.0 and band in ["STRONG", "DOMINANT"]:
+        # Build power: a MW plus the machines to fill it.
+        var per_mw := RIVAL_MW_COST + 1000.0 / unit_kw * unit_price
+        var mw := floorf(budget / per_mw * 4.0) / 4.0
+        if mw >= 0.25:
+            rival["mw"] = float(rival.get("mw", 0.0)) + mw
+            rival["cash"] = float(rival["cash"]) - mw * RIVAL_MW_COST
+            budget -= mw * RIVAL_MW_COST
+            free_kw += mw * 1000.0
+    var n := mini(int(floor(free_kw / unit_kw)), int(floor(budget / maxf(1.0, unit_price))))
+    if n > 0:
+        rival["cash"] = float(rival["cash"]) - float(n) * unit_price
+        rival["machines"] = int(rival["machines"]) + n
+        _asic_add(rival["asic_lots"], model, n)
