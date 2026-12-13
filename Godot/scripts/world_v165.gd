@@ -203,6 +203,7 @@ func _ready() -> void:
     set_meta("hashrace_v165_field_operator_sheet", V165_FIELD_OPERATOR_SHEET != null)
     _build_campus_terrain_layer()
     call_deferred("_build_campus_terrain_layer")
+    _run_setup()
 
 # The shader terrain reads the same logical tile map as navigation. It is built
 # after every inherited layer has finished authoring art_cells.
@@ -2525,6 +2526,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
 
 func _end_quarter() -> void:
     var previous_days := elapsed_campaign_days
+    var previous_epoch := rgn_halving_number(rgn_block_height())
     var days := minf(turn_length_days(), maxf(0.0, float(campaign_years) * DAYS_PER_YEAR - elapsed_campaign_days))
     var spent := float(_period_dispatch(days)["fuel_draw_mwh"]) if live_quarter_confirmation_pending and not campaign_complete else 0.0
     super._end_quarter()
@@ -2533,6 +2535,16 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
+    if run_ready and elapsed_campaign_days > previous_days:
+        var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
+        if cuts > 0:
+            run_halvings += cuts
+            run_last_halving = elapsed_campaign_days
+            _rgn_news("HALVING: subsidy cut; liquidation pricing now active.")
+            if is_instance_valid(dialog_text):
+                dialog_text.text += "\nHALVING: cheaper ASICs and land; check your post-cut margin (F6)."
+        _run_check_goal()
+        _run_save()
 
 # ---------------------------------------------------------------------------
 # v0.191 polish: speaker portraits in the dialog box, and readable amounts.
@@ -2820,6 +2832,8 @@ func _v193_short(value: float) -> String:
 ## score runs from -1 (distressed) to +1 (dominant), from the rival's real books:
 ## cash against where it started, last month's trend, and size against you.
 func _v193_rival_position(rival: Dictionary) -> Dictionary:
+    if bool(rival.get("receivership", false)):
+        return {"score": -1.0, "band": "DISTRESSED", "reason": "In receivership: liquidation sale"}
     var cash := float(rival.get("cash", 0.0))
     if not rival.has("v193_start_cash"):
         rival["v193_start_cash"] = maxf(cash, 50000.0)
@@ -2907,6 +2921,7 @@ func _merge_rival(rival_idx: int) -> void:
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
         var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
         _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+        _run_check_goal()
 
 func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
     var rival: Dictionary = rivals[rival_idx]
@@ -2945,6 +2960,20 @@ func _simulate_rivals_scaled(days: float) -> void:
         _v193_market_month()
 
 func _run_rival_month(rival: Dictionary) -> void:
+    if bool(rival.get("receivership", false)):
+        return
+    if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
+        var margin := RunEconomy.rival_margin(rival, MACHINES, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index)
+        rival["cash"] = float(rival["cash"]) + margin * 30.0
+        if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
+            var loan := float(rival["cash"]) * 0.15
+            rival["debt"] = float(rival.get("debt", 0.0)) + loan
+            rival["cash"] = float(rival["cash"]) + loan
+        if float(rival["cash"]) <= 0.0:
+            rival["receivership"] = true
+            rival["cash"] = 0.0
+            _rgn_news("%s enters receivership; assets available through fire-sale acquisition." % String(rival["name"]))
+            return
     var before := {
         "cash": float(rival.get("cash", 0.0)), "machines": int(rival.get("machines", 0)),
         "mw": float(rival.get("mw", 0.0)), "acres": float(rival.get("acres", 0.0)),
@@ -3256,9 +3285,154 @@ func _input(event: InputEvent) -> void:
     if not (event is InputEventKey):
         return
     var key := event as InputEventKey
-    if not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+    if not key.pressed or key.echo:
+        return
+    if key.keycode == KEY_F5:
+        _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
+        get_viewport().set_input_as_handled()
+        return
+    if key.keycode == KEY_F6 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active():
+        _run_report()
+        get_viewport().set_input_as_handled()
+        return
+    if key.keycode != KEY_ESCAPE:
         return
     if _negotiation_is_active() or live_quarter_confirmation_pending or pending_interaction_idx >= 0:
         return
     if close_top_screen():
         get_viewport().set_input_as_handled()
+
+
+# v0.199: campaign systems are composed here, not another inherited world.
+const RunEconomy = preload("res://systems/halving_economy.gd")
+const RunSave = preload("res://systems/campaign_save.gd")
+const RUN_FIELDS := ["company_idx", "campaign_years", "campaign_complete", "turn", "elapsed_campaign_days",
+    "player", "rivals", "signed_partners", "merger_used", "btc_price", "network_hashrate_th",
+    "average_fees_btc", "federal_rate", "land_price_per_acre", "energy_market_index",
+    "halvings_since_crash", "last_market_event", "turn_length_idx", "custom_days",
+    "player_personality", "player_culture_days", "company_news", "rgn_sites", "rgn_orders",
+    "rgn_dr_enrolled", "rgn_fixed_price", "rgn_fixed_until_day", "rgn_event_mode", "rgn_news",
+    "rgn_deals", "rgn_tech", "rgn_leased_miners", "rgn_lots", "rgn_order_seq",
+    "v193_news", "v193_market", "v193_days", "rep_pos"]
+var run_goal := "survive"
+var run_market := "bull"
+var run_region := "center"
+var run_power := "market"
+var run_halvings := 0
+var run_last_halving := -1.0
+var run_top_rival := -1
+var run_won := false
+var run_ready := false
+
+func _run_phase() -> String:
+    return RunEconomy.phase(elapsed_campaign_days, next_halving_day, run_halvings, run_last_halving)
+
+func _run_setup() -> void:
+    var tree := get_tree()
+    var saved: Dictionary = tree.get_meta("hashrace_resume_state", {})
+    if tree.has_meta("hashrace_resume_state"):
+        tree.remove_meta("hashrace_resume_state")
+    if not saved.is_empty():
+        for key in RUN_FIELDS:
+            if saved.has(key):
+                set(key, saved[key])
+        run_goal = String(saved.get("run_goal", "survive"))
+        run_market = String(saved.get("run_market", "bull"))
+        run_region = String(saved.get("run_region", "center"))
+        run_power = String(saved.get("run_power", "market"))
+        run_halvings = int(saved.get("run_halvings", 0))
+        run_last_halving = float(saved.get("run_last_halving", -1.0))
+        run_top_rival = int(saved.get("run_top_rival", -1))
+        run_won = bool(saved.get("run_won", false))
+        infrastructure_inventory.owned = saved.get("inventory_owned", {})
+        infrastructure_inventory.deployed = saved.get("inventory_deployed", {})
+        v193_rng.state = int(saved.get("market_rng", v193_rng.state))
+        _v165_on_deployment_changed()
+        _rgn_sync_chain()
+        _recalculate_campaign_turns()
+        camera.position = rep_pos
+        camera.reset_smoothing()
+        quarter_button.disabled = campaign_complete
+        _refresh_ui()
+        _rgn_toast("Campaign restored. F5 saves; F6 shows goals and economics.")
+    else:
+        run_goal = String(tree.get_meta("hashrace_run_goal", "survive"))
+        run_market = String(tree.get_meta("hashrace_run_market", "bull"))
+        run_region = String(tree.get_meta("hashrace_run_region", "center"))
+        run_power = String(tree.get_meta("hashrace_run_power", "market"))
+        if tree.has_meta("hashrace_run_goal"):
+            if run_market == "bear":
+                btc_price *= 0.75
+            elif run_market == "crash":
+                btc_price *= 0.50
+            if run_power == "fixed":
+                rgn_fixed_price = 0.045
+                rgn_fixed_until_day = 365.0 * 4.0
+            elif run_power == "premium":
+                rgn_fixed_price = 0.065
+                rgn_fixed_until_day = 365.0 * 2.0
+            for i in range(rivals.size()):
+                var rival: Dictionary = rivals[i]
+                rival["debt"] = float(rival["cash"]) * (0.35 + float(i % 3) * 0.65)
+                if run_top_rival < 0 or int(rival["machines"]) > int(rivals[run_top_rival]["machines"]):
+                    run_top_rival = i
+            if run_region != "center":
+                call_deferred("rgn_travel_to", run_region)
+            _refresh_ui()
+    run_ready = true
+
+func _run_save() -> bool:
+    if not run_ready or live_quarter_confirmation_pending or _negotiation_is_active():
+        return false
+    var state := {}
+    for key in RUN_FIELDS:
+        state[key] = get(key)
+    state.merge({"run_goal": run_goal, "run_market": run_market, "run_region": run_region,
+        "run_power": run_power, "run_halvings": run_halvings, "run_last_halving": run_last_halving,
+        "run_top_rival": run_top_rival, "run_won": run_won, "inventory_owned": infrastructure_inventory.owned,
+        "inventory_deployed": infrastructure_inventory.deployed, "market_rng": v193_rng.state})
+    for key in ["hashrace_character_skin_tone", "hashrace_character_suit_color", "hashrace_character_gender",
+        "hashrace_character_outfit", "hashrace_character_scouter_color", "hashrace_character_scouter_eye",
+        "hashrace_character_hair_style", "hashrace_character_hair_color"]:
+        if get_tree().has_meta(key):
+            state[key] = get_tree().get_meta(key)
+    return RunSave.write(state)
+
+func _run_share() -> float:
+    return _hashrate_th() / maxf(network_hashrate_th, 1.0)
+
+func _run_check_goal() -> void:
+    if run_won or float(player["cash"]) < 0.0:
+        return
+    var bought := run_top_rival >= 0 and run_top_rival < rivals.size() and bool(rivals[run_top_rival]["merged"])
+    if RunEconomy.goal_met(run_goal, _run_share(), run_halvings, bought):
+        run_won = true
+        _rgn_news("VICTORY: campaign objective achieved.")
+        _rgn_toast("VICTORY! Objective achieved. You may continue playing.")
+
+func _run_report() -> void:
+    var m: Dictionary = MACHINES[int(player["machine_tier"])]
+    var fleet := maxf(1.0, float(player["machines"]))
+    var th := _hashrate_th() / fleet if int(player["machines"]) > 0 else float(m["th"])
+    var kw := _machine_load_kw() / fleet if int(player["machines"]) > 0 else float(m["kw"]) * 1.06
+    var q := RunEconomy.machine_quote(th, kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _uptime())
+    var after := RunEconomy.machine_quote(th, kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
+    var goal := {"survive": "Survive 3 halvings", "share": "Reach 0.01% of global hashrate", "acquire": "Acquire the starting hashrate leader"}
+    _open_message("HALVING CAMPAIGN", "%s | %s market | %s\n%s (%s)\nHalvings: %d/3 | Global share: %.5f%%\n%s | %.2f J/TH | $%.2f/day operating margin\nBreak-even power $%.4f/kWh | payback %s\nNext subsidy cut: $%.2f/day margin; break-even $%.4f/kWh.\nF5 save • load from campaign setup." % [
+        _run_phase(), run_market.to_upper(), "COMPLETE" if run_won else "IN PROGRESS",
+        String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
+        String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
+        "%.0f days" % float(q["payback_days"]) if float(q["payback_days"]) >= 0.0 else "unprofitable",
+        float(after["profit"]), float(after["breakeven"])])
+
+func _rgn_unit_price() -> float:
+    return super._rgn_unit_price() * RunEconomy.purchase_factor(_run_phase())
+
+func rgn_claim_cost(i: int) -> float:
+    return super.rgn_claim_cost(i) * RunEconomy.purchase_factor(_run_phase())
+
+func _advance_market_scaled(days: float, halving_happened: bool) -> String:
+    var note: String = super._advance_market_scaled(days, halving_happened)
+    if run_ready:
+        btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
+    return note + " | " + _run_phase()
