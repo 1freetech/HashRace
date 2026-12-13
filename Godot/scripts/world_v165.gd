@@ -4810,7 +4810,7 @@ func _econ_after_settle(days: float) -> void:
         if elapsed_campaign_days >= float(e["end"]):
             var fx: Dictionary = WorldEvents.find(String(e["id"])).get("effects", {})
             if fx.has("fees"):
-                average_fees_btc = average_fees_btc / float(fx["fees"])
+                average_fees_btc = average_fees_btc / float(e.get("fee_mult", fx["fees"]))
             _rgn_news("%s is over." % String(WorldEvents.find(String(e["id"]))["name"]))
         else:
             still.append(e)
@@ -4821,7 +4821,11 @@ func _econ_after_settle(days: float) -> void:
         var fx: Dictionary = def["effects"]
         var text := String(def["news"])
         if fx.has("fees"):
-            average_fees_btc *= float(fx["fees"])
+            # A frenzy lifts fees to at most 1.2 BTC a block; remember the
+            # multiplier actually applied so the end undoes it exactly.
+            var mult := clampf(1.2 / maxf(average_fees_btc, 0.001), 1.0, float(fx["fees"]))
+            e["fee_mult"] = mult
+            average_fees_btc *= mult
         if fx.has("rate"):
             federal_rate = clampf(federal_rate + float(fx["rate"]), 0.005, 0.12)
         if fx.has("moratorium"):

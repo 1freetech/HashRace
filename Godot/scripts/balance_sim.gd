@@ -134,6 +134,10 @@ func _snapshot(world: Node, start_cash: Dictionary) -> Dictionary:
     var runway: Array = []
     var power := 0.055 * float(world.get("energy_market_index"))
     for rival in world.get("rivals"):
+        # A company swallowed in a hostile takeover failed too.
+        if bool(rival.get("merged", false)) and int(rival.get("acquired_by", -1)) >= 0:
+            receiverships += 1
+            continue
         if bool(rival.get("merged", false)):
             continue
         if bool(rival.get("receivership", false)):
@@ -141,7 +145,10 @@ func _snapshot(world: Node, start_cash: Dictionary) -> Dictionary:
             continue
         var band := String(world.call("_v193_rival_position", rival)["band"])
         bands[band] = int(bands.get(band, 0)) + 1
-        var x := float(rival["cash"]) / float(start_cash.get(String(rival["name"]), 1.0))
+        # A founder's comeback company starts its own baseline.
+        if not start_cash.has(String(rival["name"])):
+            start_cash[String(rival["name"])] = maxf(float(rival["cash"]), 1.0)
+        var x := float(rival["cash"]) / float(start_cash[String(rival["name"])])
         cash_x.append(x)
         max_cash_x = maxf(max_cash_x, x)
         debt += float(rival.get("debt", 0.0))
