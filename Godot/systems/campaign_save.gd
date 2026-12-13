@@ -38,6 +38,11 @@ static func read_file(path: String) -> Dictionary:
         return {}
     return state
 
-static func read() -> Dictionary:
-    var state := read_file(PATH)
-    return read_file(BACKUP) if state.is_empty() else state
+static func read(path: String = PATH) -> Dictionary:
+    var state := read_file(path)
+    return read_file(path + ".bak") if state.is_empty() else state
+
+static func slot(tree: SceneTree) -> String:
+    if DisplayServer.get_name() == "headless" and bool(tree.get_meta("hashrace_campaign_regression", false)):
+        return "user://hashrace_campaign_live_regression.save"
+    return PATH

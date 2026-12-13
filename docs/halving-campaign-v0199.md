@@ -10,3 +10,5 @@
 - Run test: godot --headless --path Godot --script res://tests/test_halving_economy.gd
 
 The existing smoke workflow runs the standalone economy and isolated save-file round-trip regression. The regression never writes the player's campaign slot.
+
+Live integration probe drives a confirmed turn across the real first halving, saves, reloads through the campaign menu and checks the restored player/rivals/calendar. It uses an isolated headless-only save slot. Edge proof explicitly releases the scene and asserts the camera moves on both axes; no error filters are relaxed.

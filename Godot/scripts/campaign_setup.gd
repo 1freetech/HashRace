@@ -446,7 +446,7 @@ func _run_menu() -> void:
     _run_option(box, "region", "Starting region", ["Central campus", "North", "South", "West", "East"], ["center", "north", "south", "west", "east"])
     var load_button := Button.new()
     load_button.text = "LOAD SAVED CAMPAIGN"
-    load_button.disabled = RunSave.read().is_empty()
+    load_button.disabled = RunSave.read(RunSave.slot(get_tree())).is_empty()
     load_button.pressed.connect(_run_load)
     box.add_child(load_button)
     var hint := Label.new()
@@ -455,7 +455,7 @@ func _run_menu() -> void:
     box.add_child(hint)
 
 func _run_load() -> void:
-    var state := RunSave.read()
+    var state := RunSave.read(RunSave.slot(get_tree()))
     if state.is_empty():
         return
     var tree := get_tree()

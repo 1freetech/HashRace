@@ -2535,7 +2535,7 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
-    if run_ready and elapsed_campaign_days > previous_days:
+    if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
             run_halvings += cuts
@@ -3323,6 +3323,7 @@ var run_last_halving := -1.0
 var run_top_rival := -1
 var run_won := false
 var run_ready := false
+var run_active := false
 
 func _run_phase() -> String:
     return RunEconomy.phase(elapsed_campaign_days, next_halving_day, run_halvings, run_last_halving)
@@ -3330,6 +3331,7 @@ func _run_phase() -> String:
 func _run_setup() -> void:
     var tree := get_tree()
     var saved: Dictionary = tree.get_meta("hashrace_resume_state", {})
+    run_active = not saved.is_empty() or tree.has_meta("hashrace_run_goal")
     if tree.has_meta("hashrace_resume_state"):
         tree.remove_meta("hashrace_resume_state")
     if not saved.is_empty():
@@ -3350,6 +3352,8 @@ func _run_setup() -> void:
         _v165_on_deployment_changed()
         _rgn_sync_chain()
         _recalculate_campaign_turns()
+        run_ready = true
+        _refresh_turn_scale_button()
         camera.position = rep_pos
         camera.reset_smoothing()
         quarter_button.disabled = campaign_complete
@@ -3396,7 +3400,7 @@ func _run_save() -> bool:
         "hashrace_character_hair_style", "hashrace_character_hair_color"]:
         if get_tree().has_meta(key):
             state[key] = get_tree().get_meta(key)
-    return RunSave.write(state)
+    return RunSave.write(state, RunSave.slot(get_tree()))
 
 func _run_share() -> float:
     return _hashrate_th() / maxf(network_hashrate_th, 1.0)
@@ -3426,13 +3430,13 @@ func _run_report() -> void:
         float(after["profit"]), float(after["breakeven"])])
 
 func _rgn_unit_price() -> float:
-    return super._rgn_unit_price() * (RunEconomy.purchase_factor(_run_phase()) if run_ready else 1.0)
+    return super._rgn_unit_price() * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func rgn_claim_cost(i: int) -> float:
-    return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready else 1.0)
+    return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
     var note: String = super._advance_market_scaled(days, halving_happened)
-    if run_ready:
+    if run_ready and run_active:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
     return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]
