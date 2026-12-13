@@ -32,6 +32,8 @@ func _capture() -> void:
     if camera == null:
         _fail("camera missing")
         return
+    # Keep the camera in the HQ scene instead of triggering the real travel gates.
+    scene.set("rgn_gate_cooldown", 3600.0)
     camera.make_current()
     camera.zoom = Vector2.ONE
     var centers := {}

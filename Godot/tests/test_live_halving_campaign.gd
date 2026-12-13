@@ -69,6 +69,8 @@ func _run() -> void:
     for i in range(8):
         await process_frame
     if world.get("player") != expected_player or world.get("rivals") != expected_rivals:
+        _print_diff("player", expected_player, world.get("player"))
+        _print_diff("rivals", expected_rivals, world.get("rivals"))
         _fail("player or rival state changed during restore")
         return
     if int(world.get("run_halvings")) != 1 or String(world.call("_run_phase")) != "RECOVERY" or not is_equal_approx(float(world.get("elapsed_campaign_days")), float(state["elapsed_campaign_days"])):
@@ -87,3 +89,21 @@ func _run() -> void:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(slot + suffix))
     print("LIVE CAMPAIGN PASS: setup, preview, settlement, halving, autosave, manual save, menu load, restored state")
     quit(0)
+
+func _print_diff(path: String, expected: Variant, actual: Variant) -> void:
+    if expected is Dictionary and actual is Dictionary:
+        for key in expected:
+            if not actual.has(key):
+                print("RESTORE DIFF ", path, ".", key, " missing")
+            else:
+                _print_diff(path + "." + str(key), expected[key], actual[key])
+        for key in actual:
+            if not expected.has(key):
+                print("RESTORE DIFF ", path, ".", key, " unexpected ", str(actual[key]))
+    elif expected is Array and actual is Array:
+        if expected.size() != actual.size():
+            print("RESTORE DIFF ", path, " size ", expected.size(), " -> ", actual.size())
+        for i in range(mini(expected.size(), actual.size())):
+            _print_diff(path + "[" + str(i) + "]", expected[i], actual[i])
+    elif expected != actual:
+        print("RESTORE DIFF ", path, " expected ", str(expected), " actual ", str(actual))
