@@ -5,8 +5,10 @@ const TEMP := PATH + ".tmp"
 const BACKUP := PATH + ".bak"
 const SCHEMA := 1
 
-static func write(snapshot: Dictionary) -> bool:
-    var file := FileAccess.open(TEMP, FileAccess.WRITE)
+static func write(snapshot: Dictionary, path: String = PATH) -> bool:
+    var temp := path + ".tmp"
+    var backup := path + ".bak"
+    var file := FileAccess.open(temp, FileAccess.WRITE)
     if file == null:
         return false
     file.store_var({"schema": SCHEMA, "state": snapshot}, false)
@@ -15,10 +17,10 @@ static func write(snapshot: Dictionary) -> bool:
     file.close()
     if not ok:
         return false
-    if FileAccess.file_exists(PATH):
-        if DirAccess.copy_absolute(ProjectSettings.globalize_path(PATH), ProjectSettings.globalize_path(BACKUP)) != OK:
+    if FileAccess.file_exists(path) and not read_file(path).is_empty():
+        if DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(backup)) != OK:
             return false
-    return DirAccess.rename_absolute(ProjectSettings.globalize_path(TEMP), ProjectSettings.globalize_path(PATH)) == OK
+    return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(path)) == OK
 
 static func read_file(path: String) -> Dictionary:
     if not FileAccess.file_exists(path):

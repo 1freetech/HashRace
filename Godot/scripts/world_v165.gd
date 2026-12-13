@@ -3426,13 +3426,13 @@ func _run_report() -> void:
         float(after["profit"]), float(after["breakeven"])])
 
 func _rgn_unit_price() -> float:
-    return super._rgn_unit_price() * RunEconomy.purchase_factor(_run_phase())
+    return super._rgn_unit_price() * (RunEconomy.purchase_factor(_run_phase()) if run_ready else 1.0)
 
 func rgn_claim_cost(i: int) -> float:
-    return super.rgn_claim_cost(i) * RunEconomy.purchase_factor(_run_phase())
+    return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready else 1.0)
 
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
     var note: String = super._advance_market_scaled(days, halving_happened)
     if run_ready:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
-    return note + " | " + _run_phase()
+    return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]

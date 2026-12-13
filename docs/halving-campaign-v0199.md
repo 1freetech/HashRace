@@ -8,3 +8,5 @@
 - The existing machine catalog uses class-based specs, not a restored v0.198 manufacturer-specific catalog.
 - No new world inheritance layer. Full legacy consolidation, individual asset liquidation, polished camera/audio/payout animation, and full-state regression testing remain follow-up work.
 - Run test: godot --headless --path Godot --script res://tests/test_halving_economy.gd
+
+The existing smoke workflow runs the standalone economy and isolated save-file round-trip regression. The regression never writes the player's campaign slot.
