@@ -85,3 +85,23 @@ static func goal_met(goal: String, share: float, halvings: int, acquired_top: bo
         "survive": return halvings >= 3
         "acquire": return acquired_top
     return false
+
+## Daily margin of a fleet held as model lots on `capacity_kw` of power: the
+## most efficient machines get the power first, machines that cannot cover
+## their power switch off, and every installed machine pays its 0.38 $/day
+## operating cost. Debt interest comes off the top.
+static func lots_margin(lots: Array, capacity_kw: float, debt: float, btc: float, network: float, reward: float, power: float) -> float:
+    var hashprice := 144.0 * maxf(0.0, reward) * maxf(0.0, btc) / maxf(1.0, network) * 0.955
+    var ordered := lots.duplicate()
+    ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) < float(b["jth"]))
+    var room := maxf(0.0, capacity_kw)
+    var total := 0.0
+    for raw in ordered:
+        var lot: Dictionary = raw
+        var count := int(lot["count"])
+        var unit_kw := float(lot["kw"]) * 1.06
+        var running := mini(count, int(floor(room / maxf(0.001, unit_kw))))
+        room -= float(running) * unit_kw
+        var margin := float(lot["th"]) * hashprice - unit_kw * 24.0 * power
+        total += float(running) * maxf(0.0, margin) - float(count) * 0.38
+    return total - maxf(0.0, debt) * 0.08 / 365.0

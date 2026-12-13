@@ -1051,6 +1051,10 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "FILL ALL ROOM", "call": _wa("rgn_fill_miners")})
             if not bool(m["top"]):
                 actions.append({"label": "UNLOCK NEXT PLATFORM", "call": _world_action("_upgrade_machine_tier")})
+            if world.has_method("rgn_asic_lots_info"):
+                for row in _w("rgn_asic_lots_info"):
+                    var lot: Dictionary = row
+                    actions.append({"label": "PLACE %s\n%s" % [String(lot["name"]), String(lot["site_name"]).left(26)], "call": _wa("rgn_asic_place_cycle", [String(lot["id"])])})
             if world.has_method("rgn_order_sea_miners"):
                 for n2 in [1000, 10000, 100000]:
                     var boxes := int(ceil(float(n2) / 400.0))
@@ -1059,6 +1063,19 @@ func _open(b: Dictionary) -> void:
             panel_body.text = "Used miner auction: the model picked at the ASIC Market, 35% off. Shipped in 30 days; about 5% arrive dead."
             for n in [100, 1000, 10000]:
                 actions.append({"label": "BID ON %s USED" % _group(n), "call": _wa("rgn_order_used_miners", [n])})
+            if world.has_method("rgn_asic_lots_info"):
+                var sale_lines: Array = []
+                for row in _w("rgn_asic_lots_info"):
+                    var lot: Dictionary = row
+                    var q: Dictionary = lot["sale"]
+                    if q.is_empty() or int(q["count"]) <= 0:
+                        continue
+                    sale_lines.append("%s × %s: %s each from %s" % [_group(int(lot["count"])), String(lot["name"]), money.call(float(q["unit"])), String(q["buyer"])])
+                    var half := maxi(1, int(lot["count"]) / 2)
+                    actions.append({"label": "SELL %s %s" % [_group(half), String(lot["name"])], "call": _wa("rgn_asic_sell", [String(lot["id"]), half])})
+                    actions.append({"label": "SELL ALL %s" % String(lot["name"]), "call": _wa("rgn_asic_sell", [String(lot["id"]), int(lot["count"])])})
+                if not sale_lines.is_empty():
+                    panel_body.text += "\nSELL: rivals buy machines their strategy would buy (weak companies take cheap air, strong ones only efficient); otherwise a broker pays half. Prices run +20% before a halving, -30% after.\n" + "\n".join(sale_lines)
         "transformer_yard":
             panel_body.text = "Transformer yard: big power transformers have long lead times. A site can only build up to its grid limit; order the next substation early."
             for i in range(Catalog.site_count()):

@@ -54,7 +54,10 @@ const SUIT_COLORS: Array = [
     {"id":"electric_blue", "name":"Electric Blue", "color":Color("4b7cff")},
     {"id":"cyan", "name":"Cyan", "color":Color("52e7ff")},
     {"id":"violet", "name":"Violet", "color":Color("bd8cff")},
-    {"id":"red", "name":"Red", "color":Color("ff5c68")}
+    {"id":"red", "name":"Red", "color":Color("ff5c68")},
+    # Charcoal base: the suit tint darkens shadows toward black and keeps a
+    # light highlight, so the suit reads black without losing its shading.
+    {"id":"black", "name":"Black", "color":Color("33373e")}
 ]
 
 # Skin tone, gender/presentation and scouter settings are free identity choices.

@@ -32,6 +32,14 @@ func _initialize() -> void:
     var rival := {"tech_level": 0, "mw": 2.0, "machines": 500, "debt": 0.0}
     ok = ok and E.rival_margin(rival, catalog, 118000, 850000000, 3.165, 0.055) > 0.0
     ok = ok and E.rival_margin(rival, catalog, 118000, 850000000, 1.6025, 0.055) < 0.0
+    # Fleet margin: efficient lots get the power first; idle machines still pay ops.
+    var old_lot := {"th": 104.0, "kw": 3.068, "jth": 29.5, "count": 100}
+    var new_lot := {"th": 270.0, "kw": 3.645, "jth": 13.5, "count": 100}
+    var full := E.lots_margin([old_lot, new_lot], 1000000.0, 0.0, 118000, 850000000, 3.165, 0.055)
+    var tight := E.lots_margin([old_lot, new_lot], 100.0 * 3.645 * 1.06 + 1.0, 0.0, 118000, 850000000, 3.165, 0.055)
+    var new_only := E.lots_margin([new_lot], 1000000.0, 0.0, 118000, 850000000, 3.165, 0.055)
+    ok = ok and full > tight and is_equal_approx(tight, new_only - 100.0 * 0.38)
+    ok = ok and E.lots_margin([old_lot], 1000000.0, 0.0, 118000, 850000000, 1.6025, 0.09) == -100.0 * 0.38
     var path := "user://hashrace_halving_regression.save"
     var snapshot := {"company_idx": 2, "elapsed_campaign_days": 44.0, "player": {"cash": 80000.0}, "rivals": [], "rep_pos": Vector2(20, 40)}
     ok = Save.write(snapshot, path) and ok

@@ -55,6 +55,13 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_fleet.gd 2>&1 | tee /tmp/hashrace-asic-fleet.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC FAIL" /tmp/hashrace-asic-fleet.log; then exit 1; fi
           grep -q "LIVE ASIC FLEET PASS" /tmp/hashrace-asic-fleet.log
+      - name: Validate live ASIC site placement and used sales
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_sites_sales.gd 2>&1 | tee /tmp/hashrace-asic-sites.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC SITES FAIL" /tmp/hashrace-asic-sites.log; then exit 1; fi
+          grep -q "LIVE ASIC SITES PASS" /tmp/hashrace-asic-sites.log
       - name: Validate live walking distance, animation cadence and four-way idle
         shell: bash
         run: |

@@ -152,3 +152,55 @@ static func rival_model(models: Array, tech_level: int) -> Dictionary:
     ladder.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
     var idx := clampi(tech_level / 6, 0, ladder.size() - 1)
     return ladder[idx]
+
+## Daily profit of one machine on power at `power` $/kWh, before its fixed
+## operating cost. A machine that cannot cover its power is switched off.
+static func power_margin(model: Dictionary, hashprice: float, power: float) -> float:
+    return float(model["th"]) * hashprice - float(model["kw"]) * 1.06 * 24.0 * power
+
+## What a company buys depends on its standing (the rival bands):
+##   DISTRESSED / STRETCHED: survival, the cheapest air machine that earns;
+##   STABLE: payback, the air machine that pays for itself fastest;
+##   STRONG: efficiency, the most efficient air machine it can afford;
+##   DOMINANT: frontier, the most efficient machine of any cooling.
+## Everyone keeps a reserve: a model costing more than cash / 50 is out of
+## reach, so small companies stay on cheap air whatever their band.
+const BAND_STRATEGY := {"DISTRESSED": "survival", "STRETCHED": "survival", "STABLE": "payback", "STRONG": "efficiency", "DOMINANT": "frontier"}
+
+static func strategy_model(models: Array, band: String, cash: float, hashprice: float, power: float) -> Dictionary:
+    var strategy := String(BAND_STRATEGY.get(band, "payback"))
+    var frontier := best_jth(models)
+    var pool := on_sale(models, 2 if strategy == "frontier" else 0)
+    var priced: Array = []
+    for m in pool:
+        var model: Dictionary = (m as Dictionary).duplicate()
+        model["price"] = unit_price(model, frontier)
+        model["daily"] = power_margin(model, hashprice, power) - 0.38
+        priced.append(model)
+    if priced.is_empty():
+        return {}
+    var affordable := priced.filter(func(m: Dictionary) -> bool: return float(m["price"]) * 50.0 <= cash)
+    if affordable.is_empty():
+        # Nothing fits the reserve: the cheapest machine on sale.
+        affordable = [priced.reduce(func(a: Dictionary, b: Dictionary) -> Dictionary: return a if float(a["price"]) <= float(b["price"]) else b)]
+    var earning := affordable.filter(func(m: Dictionary) -> bool: return float(m["daily"]) > 0.0)
+    if earning.is_empty():
+        earning = affordable
+    var best: Dictionary = earning[0]
+    for m in earning:
+        var model: Dictionary = m
+        match strategy:
+            "survival":
+                if float(model["price"]) < float(best["price"]):
+                    best = model
+            "payback":
+                if _payback(model) < _payback(best):
+                    best = model
+            _:
+                if float(model["jth"]) < float(best["jth"]):
+                    best = model
+    best["strategy"] = strategy
+    return best
+
+static func _payback(model: Dictionary) -> float:
+    return float(model["price"]) / float(model["daily"]) if float(model["daily"]) > 0.0 else INF

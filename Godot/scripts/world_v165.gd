@@ -2503,6 +2503,7 @@ func _period_dispatch(days: float) -> Dictionary:
 
 func _scaled_financial_preview(days: float) -> Dictionary:
     var preview := super._scaled_financial_preview(days)
+    _asic_apply_power_placement(preview)
     var tank_active := infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0
     var feeder_active := infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID) > 0
     var dispatch := _period_dispatch(days) if tank_active or feeder_active else {}
@@ -2917,7 +2918,7 @@ func _merge_rival(rival_idx: int) -> void:
     var factor := _v193_fire_sale_factor(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else 1.0
     var cash_before := float(player.get("cash", 0.0))
     v193_merge_target = rival_idx
-    _asic_begin_intake(_asic_rival_model(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else {})
+    _asic_begin_intake(_asic_rival_main_lot(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else {})
     super._merge_rival(rival_idx)
     _asic_end_intake()
     v193_merge_target = -1
@@ -2967,7 +2968,8 @@ func _run_rival_month(rival: Dictionary) -> void:
     if bool(rival.get("receivership", false)):
         return
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
-        var margin := RunEconomy.rival_margin(rival, [_asic_rival_model(rival)], btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index)
+        _asic_rival_sync(rival)
+        var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _asic_rival_power())
         rival["cash"] = float(rival["cash"]) + margin * 30.0
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
             var loan := float(rival["cash"]) * 0.15
@@ -2987,6 +2989,7 @@ func _run_rival_month(rival: Dictionary) -> void:
     super._run_rival_month(rival)
     if bool(rival.get("merged", false)):
         return
+    _asic_rival_sync(rival)
     _v193_report_rival_month(rival, before)
     _v193_ai_deal(rival)
     var band := String(_v193_rival_position(rival)["band"])
@@ -3494,10 +3497,45 @@ func _asic_buy_model() -> Dictionary:
         chosen = sale[-1]
     return chosen
 
+func _asic_hashprice() -> float:
+    return 144.0 * (block_subsidy_btc + average_fees_btc) * btc_price / maxf(1.0, network_hashrate_th)
+
+func _asic_rival_power() -> float:
+    return 0.055 * energy_market_index
+
+## What a rival buys now follows its band: weak companies buy cheap air
+## machines that still earn, stable ones the fastest payback, strong ones
+## efficient air, dominant ones the frontier. Cash caps the price.
 func _asic_rival_model(rival: Dictionary) -> Dictionary:
-    var m := AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0)))
-    m["price"] = _asic_list_price(m)
+    var band := String(_v193_rival_position(rival).get("band", "STABLE"))
+    var m := AsicCatalog.strategy_model(_asic_models(), band, float(rival.get("cash", 0.0)), _asic_hashprice(), _asic_rival_power())
+    if m.is_empty():
+        m = AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0)))
+        m["price"] = _asic_list_price(m)
     return m
+
+func _asic_rival_main_lot(rival: Dictionary) -> Dictionary:
+    _asic_rival_sync(rival)
+    var best: Dictionary = {}
+    for raw in rival.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if best.is_empty() or int(lot["count"]) > int(best["count"]):
+            best = lot
+    return best
+
+## Rival fleets are lots too. A fleet starts on the machine its research
+## reached; machines added later are what its strategy buys; machines it
+## loses are its least efficient.
+func _asic_rival_sync(rival: Dictionary) -> void:
+    var total := maxi(0, int(rival.get("machines", 0)))
+    if not rival.has("asic_lots"):
+        var lots: Array = []
+        if total > 0:
+            _asic_add(lots, AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0))), total)
+        rival["asic_lots"] = lots
+        return
+    _asic_reconcile(rival["asic_lots"], total, func() -> Dictionary: return _asic_rival_model(rival))
+    rival["asic_lots"] = (rival["asic_lots"] as Array).filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
 
 func _asic_lot_for(model: Dictionary, count: int) -> Dictionary:
     return {"id": String(model["id"]), "name": String(model["name"]), "th": float(model["th"]),
@@ -3526,38 +3564,56 @@ func _asic_sync() -> void:
                 "th": float(legacy["th"]), "kw": float(legacy["kw"]), "cooling": "air"}, total)
         player["asic_lots"] = lots
         return
+    if _asic_reconcile(lots, total, func() -> Dictionary: return asic_intake if not asic_intake.is_empty() else _asic_buy_model()):
+        player["asic_lots"] = lots.filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
+
+## Grow or shrink lots to `total` machines. New machines are `next_model`;
+## removed machines are the least efficient. True when anything changed.
+func _asic_reconcile(lots: Array, total: int, next_model: Callable) -> bool:
     var have := 0
     for lot in lots:
         have += int((lot as Dictionary)["count"])
     if total > have:
-        var model: Dictionary = asic_intake if not asic_intake.is_empty() else _asic_buy_model()
-        if not model.is_empty():
-            _asic_add(lots, model, total - have)
-    elif total < have:
+        var model: Dictionary = next_model.call()
+        if model.is_empty():
+            return false
+        _asic_add(lots, model, total - have)
+        return true
+    if total < have:
         var drop := have - total
-        lots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
-        for lot in lots:
+        var order := lots.duplicate()
+        order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+        for lot in order:
             var take := mini(drop, int(lot["count"]))
             lot["count"] = int(lot["count"]) - take
             drop -= take
             if drop <= 0:
                 break
-        lots = lots.filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
-        player["asic_lots"] = lots
+        return true
+    return false
 
+## Installed totals (capacity, book value) and running totals (hashrate,
+## power bill) after placement and switch-off.
 func _asic_totals() -> Dictionary:
     _asic_sync()
-    var th := 0.0
     var kw := 0.0
     var value := 0.0
     var frontier := _asic_frontier()
     for raw in player.get("asic_lots", []):
         var lot: Dictionary = raw
         var n := float(lot["count"])
-        th += n * float(lot["th"])
         kw += n * float(lot["kw"])
         value += n * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
-    return {"th": th, "kw": kw, "value": value}
+    var running_th := 0.0
+    var running_kw := 0.0
+    var weighted_kw := 0.0
+    for raw in _asic_placement():
+        var chunk: Dictionary = raw
+        if bool(chunk["running"]):
+            running_th += float(chunk["count"]) * float(chunk["th"])
+            running_kw += float(chunk["count"]) * float(chunk["kw"])
+            weighted_kw += float(chunk["count"]) * float(chunk["kw"]) * float(chunk["mult"])
+    return {"kw": kw, "value": value, "th": running_th, "running_kw": running_kw, "weighted_kw": weighted_kw}
 
 ## Machines arriving from somewhere specific (a merger, a tagged order).
 func _asic_begin_intake(model: Dictionary) -> void:
@@ -3576,6 +3632,7 @@ func _hashrate_th() -> float:
     var legacy := float(player.get("machines", 0)) * float(MACHINES[int(player["machine_tier"])]["th"])
     if legacy <= 0.0:
         return super._hashrate_th()
+    # Machines switched off for losing money on their site's power add nothing.
     return super._hashrate_th() * float(_asic_totals()["th"]) / legacy
 
 func _machine_load_kw() -> float:
@@ -3628,7 +3685,11 @@ func rgn_asic_fleet_lines() -> Array:
         var kw := float(lot["kw"]) * 1.06
         var now := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime())
         var cut := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
-        lines.append("%s × %s • %.1f J/TH • $%.2f → $%.2f" % [_rgn_group(int(lot["count"])), String(lot["name"]), float(lot["jth"]), float(now["profit"]), float(cut["profit"])])
+        var info := {}
+        for row in rgn_asic_lots_info():
+            if String(row["id"]) == String(lot["id"]):
+                info = row
+        lines.append("%s × %s • %.1f J/TH • $%.2f → $%.2f • %s running at %s" % [_rgn_group(int(lot["count"])), String(lot["name"]), float(lot["jth"]), float(now["profit"]), float(cut["profit"]), _rgn_group(int(info.get("running", 0))), String(info.get("site_name", "?"))])
     if lines.is_empty():
         lines.append("No machines yet.")
     return lines
@@ -3724,3 +3785,221 @@ func rgn_scrap_miners(count: int) -> String:
 ## Platforms are no longer unlocked: each model is bought at the Supply Port.
 func _upgrade_machine_tier() -> void:
     _feedback("Machines are bought by model now: pick one at the Supply Port. Hydro and immersion models need top-level cooling.")
+
+
+# ---------------------------------------------------------------------------
+# Placing models at sites. Every site with mining modules, HQ City's grid and
+# rented capacity is a power pool with its own price. A lot is pinned to a
+# pool or left on AUTO, which fills the cheapest power with the least
+# efficient machines first (they need it most). A machine whose pool's power
+# costs more than it earns is switched off: it adds no hashrate and no power
+# bill but still pays its operating cost.
+# ---------------------------------------------------------------------------
+func rgn_power_pools() -> Array:
+    var base := _rgn_market_power()
+    var pools: Array = []
+    var site_mw := 0.0
+    for i in range(rgn_sites.size()):
+        var mw := 0.0
+        var weighted := 0.0
+        for m in (rgn_sites[i] as Dictionary).get("modules", []):
+            var module: Dictionary = m
+            if not _rgn_module_mining(module):
+                continue
+            mw += float(module["mw"])
+            weighted += float(module["mw"]) * _rgn_site_power(i) * float(RGN_SITES.STYLE_POWER_FACTOR[String(module["style"])])
+        if mw > 0.0:
+            site_mw += mw
+            pools.append({"id": "site_%d" % i, "name": _rgn_site_name(i), "mw": mw, "mult": weighted / mw})
+    var deals := _rgn_deal_power_terms(base)
+    if float(deals[0]) > 0.0:
+        site_mw += float(deals[0])
+        pools.append({"id": "rented", "name": "Rented capacity", "mw": float(deals[0]), "mult": float(deals[1]) / float(deals[0])})
+    var hq := maxf(0.0, float(player.get("mw", 0.0)) - site_mw)
+    if hq > 0.0 or pools.is_empty():
+        pools.append({"id": "hq", "name": "HQ City grid", "mw": hq, "mult": 1.0})
+    pools.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mult"]) < float(b["mult"]))
+    for pool in pools:
+        pool["price"] = _asic_pool_price(float(pool["mult"]))
+    return pools
+
+## $/kWh of a pool: the blended price the rest of the game charges, scaled
+## from the fleet-wide blend to this pool's multiplier.
+func _asic_pool_price(mult: float) -> float:
+    var base := _rgn_market_power()
+    return _effective_power_cost() * mult / maxf(0.001, _rgn_power_blend(base))
+
+func _asic_placement() -> Array:
+    var pools := rgn_power_pools()
+    var room: Array = []
+    for pool in pools:
+        room.append(float(pool["mw"]) * 1000.0)
+    var hashprice := _asic_hashprice()
+    var chunks: Array = []
+    var waiting: Array = []
+    var lots: Array = player.get("asic_lots", [])
+    # Pinned lots first, into their own pool.
+    for raw in lots:
+        var lot: Dictionary = raw
+        var want := String(lot.get("site", "auto"))
+        var idx := -1
+        for p in range(pools.size()):
+            if String(pools[p]["id"]) == want:
+                idx = p
+        if idx < 0:
+            waiting.append([lot, int(lot["count"])])
+            continue
+        var fit := mini(int(lot["count"]), int(floor(float(room[idx]) / maxf(0.001, float(lot["kw"]) * 1.06))))
+        if fit > 0:
+            room[idx] = float(room[idx]) - float(fit) * float(lot["kw"]) * 1.06
+            chunks.append(_asic_chunk(lot, fit, pools[idx], hashprice))
+        if int(lot["count"]) > fit:
+            waiting.append([lot, int(lot["count"]) - fit])
+    # AUTO: least efficient machines take the cheapest power.
+    waiting.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]["jth"]) > float(b[0]["jth"]))
+    for entry in waiting:
+        var lot: Dictionary = entry[0]
+        var left := int(entry[1])
+        for p in range(pools.size()):
+            if left <= 0:
+                break
+            var fit := mini(left, int(floor(float(room[p]) / maxf(0.001, float(lot["kw"]) * 1.06))))
+            if fit <= 0:
+                continue
+            room[p] = float(room[p]) - float(fit) * float(lot["kw"]) * 1.06
+            chunks.append(_asic_chunk(lot, fit, pools[p], hashprice))
+            left -= fit
+        if left > 0 and not pools.is_empty():
+            # Rounding overflow lands on the dearest pool.
+            chunks.append(_asic_chunk(lot, left, pools[-1], hashprice))
+    return chunks
+
+func _asic_chunk(lot: Dictionary, count: int, pool: Dictionary, hashprice: float) -> Dictionary:
+    return {"id": String(lot["id"]), "name": String(lot["name"]), "count": count, "th": float(lot["th"]),
+        "kw": float(lot["kw"]), "pool": String(pool["id"]), "pool_name": String(pool["name"]),
+        "mult": float(pool["mult"]), "price": float(pool["price"]),
+        "running": AsicCatalog.power_margin(lot, hashprice, float(pool["price"])) > 0.0}
+
+## The base game bills installed load at the blended price; bill only what
+## runs, at its pool's price.
+func _asic_apply_power_placement(preview: Dictionary) -> void:
+    if player.is_empty() or not player.has("asic_lots"):
+        return
+    var totals := _asic_totals()
+    var billed := float(totals["kw"]) * _rgn_power_blend(_rgn_market_power())
+    if billed <= 0.0:
+        return
+    var factor := float(totals["weighted_kw"]) / billed
+    var before := float(preview.get("power_cost", 0.0))
+    preview["power_cost"] = before * factor
+    preview["profit"] = float(preview["profit"]) + before - before * factor
+
+func rgn_asic_place_cycle(lot_id: String) -> String:
+    _asic_sync()
+    var ids: Array = ["auto"]
+    var names: Dictionary = {"auto": "AUTO (cheapest power to the least efficient)"}
+    for pool in rgn_power_pools():
+        ids.append(String(pool["id"]))
+        names[String(pool["id"])] = "%s ($%.3f/kWh)" % [String(pool["name"]), float(pool["price"])]
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if String(lot["id"]) == lot_id:
+            var next: String = ids[(maxi(0, ids.find(String(lot.get("site", "auto")))) + 1) % ids.size()]
+            lot["site"] = next
+            _refresh_ui()
+            return "%s placed at %s." % [String(lot["name"]), String(names[next])]
+    return "No such machines in the fleet."
+
+## One row per lot for screens and the F6 report.
+func rgn_asic_lots_info() -> Array:
+    _asic_sync()
+    var out: Array = []
+    var chunks := _asic_placement()
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var running := 0
+        var where: Array = []
+        for c in chunks:
+            var chunk: Dictionary = c
+            if String(chunk["id"]) != String(lot["id"]):
+                continue
+            if bool(chunk["running"]):
+                running += int(chunk["count"])
+            if not where.has(String(chunk["pool_name"])):
+                where.append(String(chunk["pool_name"]))
+        var site := String(lot.get("site", "auto"))
+        out.append({"id": String(lot["id"]), "name": String(lot["name"]), "count": int(lot["count"]),
+            "jth": float(lot["jth"]), "running": running, "site": site,
+            "site_name": ("AUTO: " if site == "auto" else "") + ", ".join(where),
+            "sale": rgn_asic_sale_quote(String(lot["id"]), int(lot["count"]))})
+    return out
+
+# ---------------------------------------------------------------------------
+# Selling used machines. Buyers are rivals whose own strategy would buy a
+# machine this good: weak companies take cheap, older air machines; strong
+# ones only want efficient machines. Prices follow the used market (lower
+# after every new generation), +20% in the year before a halving and -30% in
+# the months after. With no rival buyer a broker pays half.
+# ---------------------------------------------------------------------------
+const ASIC_BROKER_SHARE := 0.5
+
+func _asic_used_value(lot: Dictionary) -> float:
+    var phase := RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0
+    return float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), _asic_frontier()) * phase
+
+func _asic_owned_machines() -> int:
+    return maxi(0, int(player.get("machines", 0)) - int(get("rgn_leased_miners") if get("rgn_leased_miners") != null else 0))
+
+func rgn_asic_sale_quote(lot_id: String, count: int) -> Dictionary:
+    var lot: Dictionary = {}
+    for raw in player.get("asic_lots", []):
+        if String((raw as Dictionary)["id"]) == lot_id:
+            lot = raw
+    if lot.is_empty():
+        return {}
+    var n := mini(count, mini(int(lot["count"]), _asic_owned_machines()))
+    var unit := _asic_used_value(lot)
+    var best := {"buyer": "Used-equipment broker", "rival": -1, "unit": unit * ASIC_BROKER_SHARE, "count": n}
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)) or bool(rival.get("receivership", false)):
+            continue
+        var wants := _asic_rival_model(rival)
+        if wants.is_empty() or float(lot["jth"]) > float(wants["jth"]) * 1.15:
+            continue
+        if AsicCatalog.power_margin(lot, _asic_hashprice(), _asic_rival_power()) <= 0.0:
+            continue
+        var score := float(_v193_rival_position(rival).get("score", 0.0))
+        var offer := unit * (0.85 + 0.075 * (score + 1.0))
+        if offer * float(n) > float(rival.get("cash", 0.0)) * 0.5:
+            continue
+        if offer > float(best["unit"]):
+            best = {"buyer": String(rival["name"]), "rival": i, "unit": offer, "count": n,
+                "strategy": String(wants.get("strategy", ""))}
+    best["total"] = float(best["unit"]) * float(n)
+    return best
+
+func rgn_asic_sell(lot_id: String, count: int) -> String:
+    _asic_sync()
+    var q := rgn_asic_sale_quote(lot_id, count)
+    if q.is_empty() or int(q["count"]) <= 0:
+        return "Nothing to sell: those machines are gone or leased."
+    var n := int(q["count"])
+    var lot: Dictionary = {}
+    for raw in player["asic_lots"]:
+        if String((raw as Dictionary)["id"]) == lot_id:
+            lot = raw
+    lot["count"] = int(lot["count"]) - n
+    player["asic_lots"] = (player["asic_lots"] as Array).filter(func(l: Dictionary) -> bool: return int(l["count"]) > 0)
+    player["machines"] = int(player["machines"]) - n
+    player["cash"] = float(player["cash"]) + float(q["total"])
+    var idx := int(q["rival"])
+    if idx >= 0:
+        var rival: Dictionary = rivals[idx]
+        _asic_rival_sync(rival)
+        rival["cash"] = float(rival["cash"]) - float(q["total"])
+        rival["machines"] = int(rival["machines"]) + n
+        _asic_add(rival["asic_lots"], lot, n)
+        _rgn_news("%s buys %s used %s from %s." % [String(rival["name"]), _rgn_group(n), String(lot["name"]), String(player.get("name", "you"))])
+    _refresh_ui()
+    return "Sold %s × %s to %s for %s (%s each)." % [_rgn_group(n), String(lot["name"]), String(q["buyer"]), _rgn_money(float(q["total"])), _rgn_money(float(q["unit"]))]

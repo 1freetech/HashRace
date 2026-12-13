@@ -43,6 +43,19 @@ func _initialize() -> void:
     for m in C.on_sale(start, 0):
         ok = _check(String((m as Dictionary)["cooling"]) == "air", "air-only cooling sells air machines", notes) and ok
     ok = _check(float((C.rival_model(start, 0))["jth"]) > float((C.rival_model(start, 200))["jth"]), "rival research reaches better machines", notes) and ok
+    # Company standing decides what it buys; cash caps the price.
+    var hp := 0.065
+    var weak := C.strategy_model(start, "DISTRESSED", 2000000.0, hp, 0.055)
+    var steady := C.strategy_model(start, "STABLE", 2000000.0, hp, 0.055)
+    var strong := C.strategy_model(start, "STRONG", 2000000.0, hp, 0.055)
+    var top := C.strategy_model(start, "DOMINANT", 5000000.0, hp, 0.055)
+    var poor_top := C.strategy_model(start, "DOMINANT", 100000.0, hp, 0.055)
+    ok = _check(String(weak["cooling"]) == "air" and String(steady["cooling"]) == "air" and String(strong["cooling"]) == "air", "weak, stable and strong companies buy air", notes) and ok
+    ok = _check(float(weak["price"]) <= float(steady["price"]) and float(steady["price"]) <= float(strong["price"]), "weaker companies buy cheaper machines", notes) and ok
+    ok = _check(float(strong["jth"]) < float(weak["jth"]), "strong companies buy more efficient air", notes) and ok
+    ok = _check(String(top["id"]) == "s23_hyd_3u", "dominant companies buy the frontier", notes) and ok
+    ok = _check(float(poor_top["price"]) * 50.0 <= 100000.0, "cash caps a dominant company's purchase", notes) and ok
+    ok = _check(float(weak["daily"]) > 0.0, "survival buys still earn", notes) and ok
     for n in notes:
         print("  FAIL: ", n)
     print("ASIC CATALOG TEST: ", "PASS" if ok else "FAIL")

@@ -35,3 +35,26 @@ Price per TH/s depends on a machine's J/TH relative to the current frontier, anc
 - Platform unlocks are retired: the old UPGRADE PLATFORM action now points players to the ASIC Market.
 - Rivals run the catalog model their research level reaches. The list grows every halving, so a rival that stops researching falls behind.
 - F6 lists each lot's daily margin now and after the next halving.
+
+## Placing models at sites
+- Every site with mining modules, HQ City's grid and rented capacity is a power pool with its own $/kWh.
+- Each lot is pinned to a pool or left on AUTO (the ASIC Market's PLACE buttons cycle through them). AUTO fills the cheapest power with the least efficient machines first, because they need it most.
+- A machine whose pool's power costs more than it earns is switched off: no hashrate and no power bill, but it still pays its 0.38 $/day operating cost. Old machines on cheap power keep earning after a halving; the same machines on city power go dark.
+- F6 shows how many machines of each lot run and where.
+
+## Selling used machines
+- The Used Miner Auction lists every lot with its best offer: SELL HALF or SELL ALL.
+- The price is the lot's used-market value (lower after each new generation), +20% in the year before a halving and -30% in the months after.
+- Rivals buy only machines their own strategy would buy (within 15% of the J/TH they are shopping for), that still earn on their power, and that cost at most half their cash. Stronger buyers pay up to 15% more. With no rival buyer, a broker pays half.
+
+## Rival strategy by standing
+Rivals buy by band (the standing shown on their profiles), and nothing costing more than 1/50 of their cash:
+
+| Band | Strategy | Buys |
+| --- | --- | --- |
+| Distressed, Stretched | Survival | Cheapest air machine that still earns |
+| Stable | Payback | Air machine that pays for itself fastest |
+| Strong | Efficiency | Most efficient air machine it can afford |
+| Dominant | Frontier | Most efficient machine of any cooling |
+
+Rival fleets are lots too: their margin runs the most efficient machines on their MW first, and switches off machines that cannot cover their power.
