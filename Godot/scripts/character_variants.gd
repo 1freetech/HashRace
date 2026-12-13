@@ -82,6 +82,30 @@ static func display_region(facing: String, pose: int, block_origin: Vector2 = Ve
 	var cell := Vector2(Palettes.CAST_CELL)
 	return Rect2(block_origin + Vector2(float(clampi(pose, 0, Palettes.POSES - 1)) * cell.x, float(_facing_row(facing)) * cell.y), cell)
 
+## Walk cycle as sheet columns. The generator bakes stride, pass, stride, pass
+## into columns 1-4 for every facing (down/up from the authored poses with the
+## idle head, DefaultPlayerSheet.WALK_SOURCE_ORDER), so the runtime plays them
+## in order. The side views are a rigged cycle (tools/generate_character_variants.py,
+## SIDE_RIG): 1 contact, near leg forward, arm back; 2 passing, far foot lifted
+## behind; 3 contact, far leg forward, arm forward; 4 passing, near foot lifted
+## behind. Each leg stays whole from hip to boot (the old side poses all led with
+## the same leg: a limp). Passing columns 2 and 4 are lifted one screen pixel when
+## drawn (world_v165.gd _walker_rect).
+const WALK_POSES := {
+	"down": [1, 2, 3, 4],
+	"up": [1, 2, 3, 4],
+	"left": [1, 2, 3, 4],
+	"right": [1, 2, 3, 4],
+}
+
+## Sheet column for a walk frame (0 = idle, 1..4 = walk phase from
+## DefaultPlayerSheet.walk_frame or CampusNpcMotion.walk_pose() + 1).
+static func walk_pose(facing: String, walk_frame: int) -> int:
+	if walk_frame <= 0:
+		return 0
+	var order: Array = WALK_POSES.get(facing, WALK_POSES["down"])
+	return int(order[(walk_frame - 1) % order.size()])
+
 ## Destination rect in world space for a display frame standing at foot.
 static func world_rect(foot: Vector2, scale: float = 1.0) -> Rect2:
 	var s := WORLD_SCALE * scale

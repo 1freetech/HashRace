@@ -127,6 +127,10 @@ static func skin_tone(index: int) -> Dictionary:
 static func gender(index: int) -> Dictionary:
     return GENDERS[clampi(index, 0, GENDERS.size() - 1)]
 
+## "woman" or "man": compare by id, not by index.
+static func gender_id(index: int) -> String:
+    return String(gender(index)["id"])
+
 static func outfit(index: int) -> Dictionary:
     return OUTFITS[clampi(index, 0, OUTFITS.size() - 1)]
 

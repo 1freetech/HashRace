@@ -1,12 +1,14 @@
 extends "res://scripts/world_rpg_strategy.gd"
 
 const TURN_LENGTHS: Array = [
-    {"name": "DAY", "days": 1.0}, {"name": "MONTH", "days": 30.4375}, {"name": "QUARTER", "days": 91.3125}, {"name": "YEAR", "days": 365.25}, {"name": "CUSTOM", "days": 14.0}
+    {"name": "DAY", "days": 1.0}, {"name": "WEEK", "days": 7.0}, {"name": "MONTH", "days": 30.4375}, {"name": "QUARTER", "days": 91.3125}, {"name": "YEAR", "days": 365.25}, {"name": "CUSTOM", "days": 14.0}
 ]
+const CUSTOM_TURN_IDX := 5
+const MAX_CUSTOM_TURN_DAYS := 36525.0
 const DAYS_PER_YEAR := 365.25
 const DAYS_PER_QUARTER := 91.3125
 const HALVING_DAYS := 1461.0
-var turn_length_idx := 1
+var turn_length_idx := 2
 var elapsed_campaign_days := 0.0
 var next_halving_day := HALVING_DAYS
 var turn_scale_button: Button
@@ -34,14 +36,14 @@ func _install_turn_scale_control() -> void:
     turn_scale_button.position = Vector2(1040,88)
     turn_scale_button.size = Vector2(370,42)
     turn_scale_button.add_theme_font_size_override("font_size",12)
-    turn_scale_button.tooltip_text = "Hotkeys: 1 Day, 2 Month, 3 Quarter, 4 Year, 5 Custom."
+    turn_scale_button.tooltip_text = "Hotkeys: 1 Day, 2 Week, 3 Month, 4 Quarter, 5 Year, 6 Custom."
     turn_scale_button.pressed.connect(_cycle_turn_length)
     layer.add_child(turn_scale_button)
     custom_days_spin = SpinBox.new()
     custom_days_spin.position = Vector2(1210,134)
     custom_days_spin.size = Vector2(200,38)
     custom_days_spin.min_value = 1
-    custom_days_spin.max_value = 3650
+    custom_days_spin.max_value = MAX_CUSTOM_TURN_DAYS
     custom_days_spin.step = 1
     custom_days_spin.value = custom_days
     custom_days_spin.suffix = " days / turn"
@@ -67,6 +69,8 @@ func _unhandled_input(event: InputEvent) -> void:
                 idx = 3
             KEY_5:
                 idx = 4
+            KEY_6:
+                idx = 5
         if idx >= 0:
             _set_turn_length(idx)
             get_viewport().set_input_as_handled()
@@ -86,7 +90,7 @@ func _set_turn_length(idx:int)->void:
     _refresh_ui()
 
 func _on_custom_days_changed(days:float)->void:
-    custom_days=clampf(days,1,3650)
+    custom_days=clampf(days,1,MAX_CUSTOM_TURN_DAYS)
     if turn_length_name()=="CUSTOM":
         if live_quarter_confirmation_pending:
             _invalidate_quarter_preview("Turn preview cancelled because the custom turn length changed.")
@@ -98,17 +102,17 @@ func _recalculate_campaign_turns()->void:
     campaign_turns=(turn-1)+int(ceil(maxf(0,float(campaign_years)*DAYS_PER_YEAR-elapsed_campaign_days)/turn_length_days()))
 
 func set_custom_turn_days(days:float)->void:
-    custom_days=clampf(days,1,3650)
+    custom_days=clampf(days,1,MAX_CUSTOM_TURN_DAYS)
     if is_instance_valid(custom_days_spin):
         custom_days_spin.set_value_no_signal(custom_days)
-    _set_turn_length(4)
+    _set_turn_length(CUSTOM_TURN_IDX)
 
 func custom_turn_days()->float:
     return custom_days
 
 func _refresh_turn_scale_button()->void:
     if is_instance_valid(turn_scale_button):
-        turn_scale_button.text="TURN: %s  [1 D • 2 M • 3 Q • 4 Y • 5 CUSTOM • C]" % (("CUSTOM %.0f DAYS"%custom_days) if turn_length_name()=="CUSTOM" else turn_length_name())
+        turn_scale_button.text="TURN: %s  [1 D • 2 W • 3 M • 4 Q • 5 Y • 6 CUSTOM • C]" % (("CUSTOM %.0f DAYS"%custom_days) if turn_length_name()=="CUSTOM" else turn_length_name())
     if is_instance_valid(custom_days_spin):
         custom_days_spin.visible=turn_length_name()=="CUSTOM"
     if is_instance_valid(quarter_button) and not live_quarter_confirmation_pending and not campaign_complete:

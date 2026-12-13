@@ -337,11 +337,9 @@ func _draw_hashrace_player(pos: Vector2) -> void:
     _part(o, 1, 8 + right_leg, 4, 2, neon)
 
     # Presentation changes silhouette and hair while keeping identical gameplay.
-    var torso_left: int = -7
-    var torso_width: int = 14
-    if gender_idx == 0:
-        torso_left = -6
-        torso_width = 12
+    var woman: bool = CharacterCustomization.gender_id(gender_idx) == "woman"
+    var torso_left: int = -6 if woman else -7
+    var torso_width: int = 12 if woman else 14
     _part(o, torso_left, -3, torso_width, 9, black)
     _part(o, torso_left + 1, -2, torso_width - 2, 7, armor)
     _part(o, -5, 2, 10, 3, armor_hi)
@@ -365,7 +363,7 @@ func _draw_hashrace_player(pos: Vector2) -> void:
     _part(o, 2, -7, 1, 1, black)
     _part(o, -1, -5, 2, 1, black)
 
-    if gender_idx == 0:
+    if woman:
         # Longer side/back hair presentation.
         _part(o, -5, -15, 10, 4, hair)
         _part(o, -6, -13, 2, 8, hair)

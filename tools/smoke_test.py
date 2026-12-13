@@ -71,7 +71,7 @@ def main():
     assert 'extends "res://scripts/world_customization.gd"' in character_detail
     assert "validate_overworld.gd" in workflow
 
-    require(setup, ["MINING COMPANY", "YOUR CHARACTER", "SKIN TONE", "GENDER / PRESENTATION", "CharacterPreview", "CAMPAIGN LENGTH", "MAX_CAMPAIGN_YEARS: int = 100", "hashrace_company_idx", "hashrace_character_skin_tone", "hashrace_character_gender", "hashrace_character_outfit", "START MINING RACE", "BACKGROUND:", "CONTROVERSY:", "AGG %d", "RISK %d", "Turn length can change"], "Campaign setup")
+    require(setup, ["MINING COMPANY", "YOUR CHARACTER", "SKIN TONE", "GENDER / PRESENTATION", "CharacterPreview", "CAMPAIGN LENGTH", "MAX_CAMPAIGN_YEARS: int = 10000", "UNTIL 2140", "hashrace_company_idx", "hashrace_character_skin_tone", "hashrace_character_gender", "hashrace_character_outfit", "START MINING RACE", "BACKGROUND:", "CONTROVERSY:", "AGG %d", "RISK %d", "Turn length can change"], "Campaign setup")
 
     companies = ["Vantablock", "Neon Halo", "Arclight", "Iron Comet", "Zerohour", "Bluefire", "Signal Peak", "Parallax", "Hexforge", "Epoch Prime"]
     require(profiles, companies, "Mining-company profile")
@@ -84,7 +84,7 @@ def main():
     require(gbc_world, ["GBPaint", "TileOps", "ART_TILE_SIZE", "_build_art_tilemap", "_draw_pixel_tile_world", "debug_gbc_map_ready"], "Pixel renderer")
     require(rpg_world, ["_on_player_walked", "SCANNER_RANGE_CELLS", "SCANNER GRID", "_draw_scanner_overlay", "debug_rpg_collision_ready", "debug_scanner_reachable_count"], "RPG strategy layer")
 
-    require(time_scale, ['"DAY", "days": 1.0', '"MONTH", "days": 30.4375', '"QUARTER", "days": 91.3125', '"YEAR", "days": 365.25', '"CUSTOM", "days": 14.0', "turn_length_days", "turn_length_name", "_cycle_turn_length", "_project_scaled_profit", "_simulate_rivals_scaled", "_advance_market_scaled", "HALVING_DAYS", "elapsed_campaign_days", "recurring_income", "CONFIRM %s TURN", "days / turn", "set_custom_turn_days", "_elapsed_probability"], "Flexible season clock")
+    require(time_scale, ['"DAY", "days": 1.0', '"WEEK", "days": 7.0', '"MONTH", "days": 30.4375', '"QUARTER", "days": 91.3125', '"YEAR", "days": 365.25', '"CUSTOM", "days": 14.0', "turn_length_days", "turn_length_name", "_cycle_turn_length", "_project_scaled_profit", "_simulate_rivals_scaled", "_advance_market_scaled", "HALVING_DAYS", "elapsed_campaign_days", "recurring_income", "CONFIRM %s TURN", "days / turn", "set_custom_turn_days", "_elapsed_probability"], "Flexible season clock")
     require(time_scale, ["_btc_per_day()*days", "24*days*_effective_power_cost()", "0.38*days", "days/365.0", "days/DAYS_PER_QUARTER"], "Elapsed-time financial scaling")
     assert "days / 365.0" in time_scale or "days/365.0" in time_scale
     assert "days / DAYS_PER_QUARTER" in time_scale or "days/DAYS_PER_QUARTER" in time_scale

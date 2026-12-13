@@ -30,8 +30,10 @@ assert "func set_character(" in preview
 assert "CharacterCustomization.skin_tone" in preview
 assert "DefaultPlayerSheet.build_customized_texture" in preview
 assert "suit_color_idx" in preview and "SUIT_COLORS" in setup
-assert "MAX_CAMPAIGN_YEARS: int = 100" in setup
-assert "range(1, MAX_CAMPAIGN_YEARS + 1)" in setup
+# v0.193: any number of years (free entry + quick picks + Until 2140).
+assert "MAX_CAMPAIGN_YEARS: int = 10000" in setup
+assert "years_spin.max_value = MAX_CAMPAIGN_YEARS" in setup
+assert "UNTIL 2140" in setup
 
 assert 'const BASE_SIZE := Vector2(528.0, 248.0)' in widget
 assert 'const MIN_SIZE := Vector2(420.0, 208.0)' in widget
@@ -41,7 +43,7 @@ assert "overworld_header_panel" in compact
 assert "overworld_header_panel.visible = false" in compact
 assert "debug_overworld_header_removed" in compact
 assert "debug_v093_ready" in release
-assert "MAX_CAMPAIGN_YEARS: int = 100" in overworld
+assert "MAX_CAMPAIGN_YEARS: int = 10000" in overworld
 assert "MAX_CAMPAIGN_YEARS := 100" in campaign
 
-print("v0.093 start-menu preview / thin dashboard / overworld-header / 100-year campaign contract PASS")
+print("v0.093 start-menu preview / thin dashboard / overworld-header / any-length campaign contract PASS")
