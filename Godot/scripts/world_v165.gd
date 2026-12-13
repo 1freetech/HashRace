@@ -4821,9 +4821,10 @@ func _econ_after_settle(days: float) -> void:
         var fx: Dictionary = def["effects"]
         var text := String(def["news"])
         if fx.has("fees"):
-            # A frenzy lifts fees to at most 1.2 BTC a block; remember the
+            # A frenzy lifts fees to at most 0.85 BTC a block (the ceiling
+            # ordinary fees already have); remember the
             # multiplier actually applied so the end undoes it exactly.
-            var mult := clampf(1.2 / maxf(average_fees_btc, 0.001), 1.0, float(fx["fees"]))
+            var mult := clampf(0.85 / maxf(average_fees_btc, 0.001), 1.0, float(fx["fees"]))
             e["fee_mult"] = mult
             average_fees_btc *= mult
         if fx.has("rate"):

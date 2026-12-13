@@ -104,7 +104,7 @@ including during skips.
 | Mining moratorium | 9% | 6–12 months | No new mining builds in one region. |
 | Chip breakthrough | 14% | 5–7 months | New ASIC prices ×0.85. |
 | Fab shortage | 14% | 4–8 months | New ASIC prices ×1.25. |
-| Fee spike | 45% | 1–4 weeks | Transaction fees ×3, removed when it ends. |
+| Fee spike | 45% | 1–4 weeks | Transaction fees ×3 (at most 0.85 BTC a block), removed when it ends. |
 | Heatwave (summer only) | 70% | 1–2 weeks | +8 °C, and 3× the chance of a curtailment call. |
 | Grid emergency | 25% | 2–4 weeks | 4× the chance of a curtailment call. |
 | Rate shock | 12% | — | Federal rate +1.5 points. |
