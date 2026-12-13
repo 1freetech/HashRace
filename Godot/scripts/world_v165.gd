@@ -5089,6 +5089,8 @@ func _clock_refresh_hud() -> void:
         return
     if clock_layer == null:
         _clock_build_hud()
+    # The whole-map overview proof frames the map only.
+    clock_layer.visible = not bool(get_meta("hashrace_whole_map_capture_camera", false))
     var t := clock_now()
     var hour := int(GameClock.hour_of(t))
     clock_time_label.text = "%s %s  •  %s  •  %s" % [GameClock.weekday(t), GameClock.clock_text(t), rgn_date_text(t), String(GameClock.speed(clock_speed)["name"])]
