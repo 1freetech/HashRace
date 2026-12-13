@@ -2025,18 +2025,19 @@ func _open_rival_rep(entity: Dictionary) -> void:
     var relationship := _v165_rival_relationship(rival_idx)
     super._open_rival_rep(entity)
     var contract_count := _v165_rival_contract_count(rival_idx)
-    dialog_text.text += "\n\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d\nBetter history improves deal leverage and merger positioning. Choose the resource you actually need." % [relationship, contract_count]
+    dialog_text.text += "\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d (better history, better deal leverage)" % [relationship, contract_count]
+    # The four deal types sit behind MAKE A DEAL so the row fits the box.
     var actions: Array = [
-        {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
-        {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
-        {"label":"BUY ASIC LOT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
-        {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        {"label":"MAKE A DEAL", "call":Callable(self, "_founder_deal_menu").bind(rival_idx)},
         {"label":"VIEW COMPANY", "call":Callable(self, "_open_rival").bind(entity)}
     ]
     if not merger_used:
         actions.append({"label":"PROPOSE MERGER", "call":Callable(self, "_merge_rival").bind(rival_idx)})
     _v193_decorate_rival_rep(rival_idx, actions)
+    _founder_decorate_rep(rival_idx, actions)
+    founder_rep_actions = actions
     _set_actions(actions)
+    _fit_energy_action_row()
 
 func _v165_rival_contract_count(rival_idx: int) -> int:
     var count := 0
@@ -2117,7 +2118,8 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
             context["reward_mw"] = mw
             context["deal_label"] = "CAPACITY SWAP"
             context["target_asset_label"] = "%.2f MW FLEX CAPACITY" % mw
-    company_news = "%s opened %s talks. Relationship %d/100." % [String(rival.get("name", "Rival")), String(context["deal_label"]), relationship]
+    var founder_note := _founder_adjust_deal(rival_idx, deal_type, context)
+    company_news = "%s opened %s talks. Relationship %d/100.%s" % [String(rival.get("name", "Rival")), String(context["deal_label"]), relationship, founder_note]
     _feedback(company_news)
     return negotiation_manager.call("launch", self, context) as Node
 
@@ -2572,6 +2574,8 @@ func _open_entity(idx: int) -> void:
         if kind == "rival_rep" or kind == "partner_rep":
             person = _npc_cast_index(e)
     _v191_set_portrait(person)
+    if person >= 0 and String((entities[idx] as Dictionary).get("kind", "")) == "rival_rep":
+        _founder_tall_dialog()
     if person >= 0 and is_instance_valid(dialog_text):
         var e2: Dictionary = entities[idx]
         var pitch := _v192_pitch_for(e2)
@@ -2937,6 +2941,7 @@ func _merge_rival(rival_idx: int) -> void:
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
         var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
         _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+        _founder_on_buyout(rival_idx, paid)
         _run_check_goal()
 
 func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
@@ -2974,6 +2979,7 @@ func _simulate_rivals_scaled(days: float) -> void:
     while v193_days >= 30.0:
         v193_days -= 30.0
         _v193_market_month()
+        _founders_month()
 
 func _run_rival_month(rival: Dictionary) -> void:
     if bool(rival.get("receivership", false)):
@@ -2983,7 +2989,8 @@ func _run_rival_month(rival: Dictionary) -> void:
         var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _asic_rival_power())
         rival["cash"] = float(rival["cash"]) + margin * 30.0
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
-            var loan := float(rival["cash"]) * 0.15
+            # How much a founder borrows into the boom is their temper.
+            var loan := float(rival["cash"]) * float(RivalFounders.archetype(_founder_kind(rival))["leverage"])
             rival["debt"] = float(rival.get("debt", 0.0)) + loan
             rival["cash"] = float(rival["cash"]) + loan
         if float(rival["cash"]) <= 0.0:
@@ -3009,6 +3016,7 @@ func _run_rival_month(rival: Dictionary) -> void:
         _v193_post("%s explores strategic alternatives amid cash crunch" % String(rival["name"]))
     elif band == "DOMINANT" and String(rival.get("v193_band", "")) != "DOMINANT":
         _v193_post("%s now the one to beat; analysts call it the hashrate leader" % String(rival["name"]))
+        _rgn_news(_founder_says(rival, "dominant"))
     rival["v193_band"] = band
 
 func _v193_report_rival_month(rival: Dictionary, before: Dictionary) -> void:
@@ -3451,7 +3459,7 @@ func _run_report() -> void:
         String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
         "Fleet average" if int(player["machines"]) > 0 else String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
         "%.0f days" % float(q["payback_days"]) if float(q["payback_days"]) >= 0.0 else "unprofitable",
-        float(after["profit"]), float(after["breakeven"])] + "\nYOUR STANDING: %s (%+.2f): %s" % [String(rgn_company_standing()["band"]), float(rgn_company_standing()["score"]), String(rgn_company_standing()["reason"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()))
+        float(after["profit"]), float(after["breakeven"])] + "\nYOUR STANDING: %s (%+.2f): %s" % [String(rgn_company_standing()["band"]), float(rgn_company_standing()["score"]), String(rgn_company_standing()["reason"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()) + "\n\nRIVAL FOUNDERS\n" + "\n".join(rgn_founder_lines()))
 
 func _rgn_unit_price() -> float:
     if player.is_empty() or not player.has("machine_tier"):
@@ -3762,12 +3770,6 @@ func _asic_tag_new_orders(before: int) -> void:
 func rgn_order_sea_miners(count: int) -> String:
     var before := rgn_orders.size()
     var msg := _asic_named(super.rgn_order_sea_miners(count))
-    _asic_tag_new_orders(before)
-    return msg
-
-func rgn_order_used_miners(count: int) -> String:
-    var before := rgn_orders.size()
-    var msg := super.rgn_order_used_miners(count)
     _asic_tag_new_orders(before)
     return msg
 
@@ -4095,3 +4097,431 @@ func _asic_rival_operate(rival: Dictionary) -> void:
         rival["cash"] = float(rival["cash"]) - float(n) * unit_price
         rival["machines"] = int(rival["machines"]) + n
         _asic_add(rival["asic_lots"], model, n)
+
+# ---------------------------------------------------------------------------
+# Rival founders who remember you (systems/rival_founders.gd). Outbid one at a
+# used auction and they undercut your next power deal; rescue one from
+# receivership and they become an ally who sends you deals; buy one out and
+# the founder comes back with a new company and a grudge.
+# ---------------------------------------------------------------------------
+const RivalFounders = preload("res://systems/rival_founders.gd")
+## Days from a buyout until the founder comes back with a new company.
+const FOUNDER_RETURN_DAYS := 365.0
+## Test hooks: a value >= 0 replaces the random roll.
+var founder_auction_roll := -1.0
+var founder_ally_roll := -1.0
+
+func _founder(rival: Dictionary) -> Dictionary:
+    if not rival.has("founder"):
+        rival["founder"] = RivalFounders.founder_for(int(rival.get("profile_idx", 0)))
+    if not rival.has("founder_memory"):
+        rival["founder_memory"] = RivalFounders.new_memory()
+    return rival["founder"]
+
+func _founder_memory(rival: Dictionary) -> Dictionary:
+    _founder(rival)
+    return rival["founder_memory"]
+
+func _founder_kind(rival: Dictionary) -> String:
+    return String(_founder(rival)["archetype"])
+
+func _founder_tag(rival: Dictionary) -> String:
+    return "%s (%s)" % [String(_founder(rival)["name"]), String(rival.get("name", "Rival"))]
+
+func _founder_says(rival: Dictionary, mood: String) -> String:
+    return "%s: \"%s\"" % [String(_founder(rival)["name"]), RivalFounders.line(_founder_kind(rival), mood)]
+
+func _founder_active(rival: Dictionary) -> bool:
+    return not bool(rival.get("merged", false)) and not bool(rival.get("receivership", false))
+
+func _founder_note(rival: Dictionary, entry: String) -> void:
+    RivalFounders.remember(_founder_memory(rival), "%s  %s" % [rgn_date_text(elapsed_campaign_days), entry])
+
+func _founder_shift(rival_idx: int, delta: int) -> void:
+    _v165_set_rival_relationship(rival_idx, _v165_rival_relationship(rival_idx) + delta)
+
+## A rival's monthly running cost: power for its fleet plus operations.
+func _founder_monthly_opex(rival: Dictionary) -> float:
+    _asic_rival_sync(rival)
+    var kw := 0.0
+    var n := 0
+    for raw in rival.get("asic_lots", []):
+        kw += float((raw as Dictionary)["kw"]) * float((raw as Dictionary)["count"])
+        n += int((raw as Dictionary)["count"])
+    return kw * 1.06 * 24.0 * 30.0 * _asic_rival_power() + float(n) * 0.38 * 30.0
+
+func rgn_founder_rescue_cost(rival_idx: int) -> float:
+    var rival: Dictionary = rivals[rival_idx]
+    return RivalFounders.rescue_cost(_founder_monthly_opex(rival), float(rival.get("debt", 0.0)))
+
+func _founder_needs_rescue(rival: Dictionary) -> bool:
+    if bool(rival.get("merged", false)) or bool(_founder_memory(rival).get("ally", false)):
+        return false
+    return bool(rival.get("receivership", false)) or String(_v193_rival_position(rival)["band"]) == "DISTRESSED"
+
+# -- used auctions -------------------------------------------------------------
+
+## The rival founder who bids against you for a used lot costing need, if any.
+func _founder_auction_contest(need: float) -> Dictionary:
+    var candidates: Array = []
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        candidates.append({"idx": i, "archetype": _founder_kind(rival), "cash": float(rival.get("cash", 0.0)),
+            "score": float(_v193_rival_position(rival)["score"]), "ally": bool(mem.get("ally", false)),
+            "grudge": float(mem.get("grudge", 0.0))})
+    var best := RivalFounders.auction_bidder(candidates, need)
+    if int(best["idx"]) < 0:
+        return {}
+    var roll := founder_auction_roll if founder_auction_roll >= 0.0 else randf()
+    if roll >= clampf(float(best["appetite"]) * 0.6, 0.0, 0.75):
+        return {}
+    return {"idx": int(best["idx"]), "premium": RivalFounders.auction_premium(float(best["appetite"]))}
+
+func rgn_order_used_miners(count: int) -> String:
+    var n := mini(count, rgn_miner_room() - _rgn_queued_miners())
+    var cost := _rgn_unit_price() * (1.0 - RGN_USED_DISCOUNT) * float(n)
+    var contest := {}
+    if n > 0 and float(player["cash"]) >= cost:
+        contest = _founder_auction_contest(cost)
+    if not contest.is_empty():
+        var winner: Dictionary = rivals[int(contest["idx"])]
+        var premium := cost * float(contest["premium"])
+        if float(player["cash"]) < cost + premium:
+            # They win: the lot goes to their fleet.
+            winner["cash"] = float(winner["cash"]) - cost - premium * 0.5
+            winner["machines"] = int(winner.get("machines", 0)) + n
+            _asic_rival_sync(winner)
+            _founder_note(winner, "Beat you to a used lot of %s" % _rgn_group(n))
+            _v193_post("%s outbids %s for used lot of %s miners" % [String(winner["name"]), String(player.get("name", "you")), _rgn_group(n)])
+            _refresh_ui()
+            return "OUTBID: %s bid %s over reserve and took the lot of %s used miners.\n%s" % [
+                _founder_tag(winner), _rgn_money(premium), _rgn_group(n), _founder_says(winner, "won")]
+    var before := rgn_orders.size()
+    var msg := super.rgn_order_used_miners(count)
+    _asic_tag_new_orders(before)
+    if contest.is_empty() or rgn_orders.size() <= before:
+        return msg
+    var rival: Dictionary = rivals[int(contest["idx"])]
+    var paid := cost * float(contest["premium"])
+    player["cash"] = float(player["cash"]) - paid
+    var mem := _founder_memory(rival)
+    RivalFounders.wrong(mem, _founder_kind(rival), 35.0, "power")
+    _founder_note(rival, "You outbid them for a used lot")
+    _founder_shift(int(contest["idx"]), -10)
+    _v193_post("%s outbids %s for used miners; %s vows payback" % [String(player.get("name", "You")), String(rival["name"]), String(_founder(rival)["name"])])
+    _rgn_news("Outbid %s at the used auction (+%s)" % [_founder_tag(rival), _rgn_money(paid)])
+    _refresh_ui()
+    return msg + "\nCONTESTED: %s bid you up %d%% (+%s). %s\nExpect them to come after your next power deal." % [
+        _founder_tag(rival), int(round(float(contest["premium"]) * 100.0)), _rgn_money(paid), _founder_says(rival, "outbid")]
+
+# -- power deals: grudges undercut, allies tip ---------------------------------
+
+## The rival founder waiting to undercut your next power deal, or -1.
+func _founder_avenger(except_idx: int = -1) -> int:
+    var best := -1
+    var grudge := 0.0
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if i == except_idx or not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        if String(mem.get("revenge", "")) == "power" and float(mem.get("grudge", 0.0)) > grudge:
+            best = i
+            grudge = float(mem["grudge"])
+    return best
+
+func _founder_take_revenge(idx: int) -> float:
+    var rival: Dictionary = rivals[idx]
+    var mem := _founder_memory(rival)
+    var pct := RivalFounders.revenge_pct(mem, _founder_kind(rival))
+    mem["revenge"] = ""
+    mem["grudge"] = float(mem.get("grudge", 0.0)) * 0.5
+    _founder_note(rival, "Undercut your power deal")
+    _v193_post("%s undercuts %s on power deal" % [String(rival["name"]), String(player.get("name", "rival"))])
+    _rgn_news("%s undercut your power deal (+%d%%)" % [_founder_tag(rival), int(round(pct * 100.0))])
+    return pct
+
+func rgn_sign_fixed(years: int) -> String:
+    var had := rgn_fixed_price > 0.0
+    var msg := super.rgn_sign_fixed(years)
+    if had or rgn_fixed_price <= 0.0:
+        return msg
+    var who := _founder_avenger()
+    if who >= 0:
+        var pct := _founder_take_revenge(who)
+        rgn_fixed_price *= 1.0 + pct
+        msg += "\nUNDERCUT: %s got to the utility first. Your rate is %d%% higher: $%.4f/kWh.\n%s" % [
+            _founder_tag(rivals[who]), int(round(pct * 100.0)), rgn_fixed_price, _founder_says(rivals[who], "revenge")]
+    else:
+        var tip: Dictionary = player.get("founder_power_tip", {})
+        if not tip.is_empty():
+            var cut := float(tip.get("pct", 0.0))
+            rgn_fixed_price = maxf(0.012, rgn_fixed_price * (1.0 - cut))
+            player["founder_power_tip"] = {}
+            msg += "\nALLY TIP from %s: %d%% off, now $%.4f/kWh." % [String(tip.get("from", "an ally")), int(round(cut * 100.0)), rgn_fixed_price]
+    _refresh_ui()
+    return msg
+
+## Rival negotiations: a grudge makes the founder greedy, an ally generous;
+## a power deal is where a grudge-holder (any founder) strikes.
+func _founder_adjust_deal(rival_idx: int, deal_type: String, context: Dictionary) -> String:
+    var rival: Dictionary = rivals[rival_idx]
+    var mood := RivalFounders.mood(_founder_memory(rival))
+    var note := ""
+    if mood == "grudge":
+        context["opponent_greed"] = mini(100, int(context["opponent_greed"]) + 25)
+        context["player_leverage"] = maxi(0, int(context["player_leverage"]) - 15)
+        note = " %s" % _founder_says(rival, "grudge")
+    elif mood == "ally":
+        context["opponent_greed"] = maxi(0, int(context["opponent_greed"]) - 25)
+        context["player_leverage"] = mini(100, int(context["player_leverage"]) + 15)
+        note = " %s" % _founder_says(rival, "ally")
+    if deal_type == "power":
+        var who := _founder_avenger()
+        if who >= 0:
+            var pct := _founder_take_revenge(who)
+            context["deal_value_usd"] = float(context["deal_value_usd"]) * (1.0 + pct)
+            context["opponent_greed"] = mini(100, int(context["opponent_greed"]) + 15)
+            note += " UNDERCUT: %s bid for the same power; the price is %d%% higher." % [_founder_tag(rivals[who]), int(round(pct * 100.0))]
+    return note
+
+# -- rescues and allies --------------------------------------------------------
+
+func rgn_founder_rescue(rival_idx: int) -> String:
+    if rival_idx < 0 or rival_idx >= rivals.size():
+        return "No such company."
+    var rival: Dictionary = rivals[rival_idx]
+    if not _founder_needs_rescue(rival):
+        return "%s does not need rescuing." % String(rival.get("name", "That company"))
+    var cost := rgn_founder_rescue_cost(rival_idx)
+    if float(player["cash"]) < cost:
+        return "A rescue of %s needs %s." % [String(rival["name"]), _rgn_money(cost)]
+    player["cash"] = float(player["cash"]) - cost
+    rival["cash"] = float(rival.get("cash", 0.0)) + cost
+    rival["receivership"] = false
+    rival.erase("v193_band")
+    var mem := _founder_memory(rival)
+    mem["ally"] = true
+    mem["grudge"] = 0.0
+    mem["revenge"] = ""
+    mem["rescue_owed"] = cost * 1.1
+    _founder_note(rival, "You rescued them from collapse")
+    _v165_set_rival_relationship(rival_idx, 95)
+    _v193_post("%s RESCUES %s: %s bailout keeps the lights on" % [String(player.get("name", "You")).to_upper(), String(rival["name"]), _v193_short(cost)])
+    _rgn_news("Rescued %s for %s" % [_founder_tag(rival), _rgn_money(cost)])
+    _refresh_ui()
+    return "RESCUE: %s injected into %s. They repay 110%% as they recover, never bid against you, and send you deals.\n%s" % [
+        _rgn_money(cost), String(rival["name"]), _founder_says(rival, "rescued")]
+
+func _founder_rescue_action(rival_idx: int) -> void:
+    _feedback(rgn_founder_rescue(rival_idx))
+
+## An ally's lot for sale: count, the lot, and the total price.
+func _founder_make_offer(rival: Dictionary) -> Dictionary:
+    _asic_rival_sync(rival)
+    var level := int(player.get("cooling_level", 0))
+    var best: Dictionary = {}
+    for raw in rival.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if not AsicCatalog.cooling_ok(lot, level):
+            continue
+        if best.is_empty() or int(lot["count"]) > int(best["count"]):
+            best = lot
+    if best.is_empty() or int(best["count"]) < 10:
+        return {}
+    var n := clampi(int(best["count"]) / 10, 5, 400)
+    var price := _asic_used_value(best) * 0.75 * float(n)
+    return {"lot": best.duplicate(true), "count": n, "price": price, "expires": elapsed_campaign_days + 90.0}
+
+func rgn_founder_take_offer(rival_idx: int) -> String:
+    var rival: Dictionary = rivals[rival_idx]
+    var mem := _founder_memory(rival)
+    var offer: Dictionary = mem.get("offer", {})
+    if offer.is_empty():
+        return "No deal on the table."
+    var room := rgn_miner_room() - _rgn_queued_miners()
+    var n := mini(int(offer["count"]), room)
+    if n <= 0:
+        return "No free room for %s's machines." % String(_founder(rival)["name"])
+    var price := float(offer["price"]) * float(n) / float(offer["count"])
+    if float(player["cash"]) < price:
+        return "Need %s for the deal." % _rgn_money(price)
+    player["cash"] = float(player["cash"]) - price
+    _asic_begin_intake(offer["lot"])
+    player["machines"] = int(player["machines"]) + n
+    _asic_end_intake()
+    rival["cash"] = float(rival.get("cash", 0.0)) + price
+    rival["machines"] = maxi(0, int(rival.get("machines", 0)) - n)
+    _asic_rival_sync(rival)
+    mem["offer"] = {}
+    _founder_note(rival, "Sold you %s machines at a friend's price" % _rgn_group(n))
+    _founder_shift(rival_idx, 3)
+    _refresh_ui()
+    return "ALLY DEAL: %s %s from %s for %s, 25%% under the used market." % [_rgn_group(n), String(offer["lot"]["name"]), _founder_tag(rival), _rgn_money(price)]
+
+func _founder_take_offer_action(rival_idx: int) -> void:
+    _feedback(rgn_founder_take_offer(rival_idx))
+
+# -- buyouts: the founder comes back -------------------------------------------
+
+func _founder_on_buyout(rival_idx: int, paid: float) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    _founder_note(rival, "You bought their company")
+    var returns: Array = player.get("founder_returns", [])
+    returns.append({"idx": rival_idx, "day": elapsed_campaign_days + FOUNDER_RETURN_DAYS, "cash": maxf(250000.0, paid * 0.3)})
+    player["founder_returns"] = returns
+    _v193_post("%s cashes out of %s; \"this isn't over\"" % [String(_founder(rival)["name"]), String(rival["name"])])
+
+func _founder_comeback(entry: Dictionary) -> void:
+    var idx := int(entry["idx"])
+    var rival: Dictionary = rivals[idx]
+    var founder := _founder(rival)
+    var old := String(rival["name"])
+    var cash := float(entry["cash"])
+    rival["name"] = String(founder["comeback"])
+    rival["merged"] = false
+    rival["receivership"] = false
+    rival["debt"] = 0.0
+    rival["sats"] = 0.0
+    rival.erase("asic_lots")
+    rival.erase("v193_band")
+    var model := _asic_rival_model(rival)
+    var unit := maxf(500.0, float(model.get("price", _asic_list_price(model))))
+    var n := clampi(int(cash * 0.5 / unit), 20, 5000)
+    rival["machines"] = n
+    rival["cash"] = cash - float(n) * unit
+    rival["mw"] = maxf(0.5, float(n) * float(model["kw"]) / 1000.0 * 1.25)
+    rival["acres"] = 10.0 + rival["mw"] * 2.0
+    rival["asic_lots"] = [_asic_lot_for(model, n)]
+    rival["last_cash"] = rival["cash"]
+    var mem := _founder_memory(rival)
+    mem["ally"] = false
+    mem["offer"] = {}
+    mem["grudge"] = 0.0
+    RivalFounders.wrong(mem, _founder_kind(rival), 70.0, "power")
+    _founder_note(rival, "Came back as %s" % rival["name"])
+    _v165_set_rival_relationship(idx, 10)
+    var zones = get("town_zones")
+    if zones is Array:
+        for z in zones:
+            if (z as Dictionary).get("company", "") == old:
+                z["company"] = rival["name"]
+    _v193_post("%s RETURNS: founder of %s launches %s" % [String(founder["name"]).to_upper(), old, String(rival["name"])])
+    _rgn_news("%s is back as %s, and remembers the buyout. %s" % [String(founder["name"]), String(rival["name"]), _founder_says(rival, "return")])
+
+# -- the founders' month ---------------------------------------------------------
+
+func _founders_month() -> void:
+    var returns: Array = player.get("founder_returns", [])
+    var waiting: Array = []
+    for raw in returns:
+        var entry: Dictionary = raw
+        var idx := int(entry["idx"])
+        if idx < 0 or idx >= rivals.size() or not bool(rivals[idx].get("merged", false)):
+            continue
+        if elapsed_campaign_days >= float(entry["day"]):
+            _founder_comeback(entry)
+        else:
+            waiting.append(entry)
+    player["founder_returns"] = waiting
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        if RivalFounders.cool(mem, _founder_kind(rival)):
+            _founder_note(rival, "Let the grudge go")
+        if not bool(mem.get("ally", false)):
+            continue
+        # Allies repay a rescue once they can afford to.
+        var owed := float(mem.get("rescue_owed", 0.0))
+        if owed > 0.0 and float(rival.get("cash", 0.0)) > _founder_monthly_opex(rival) * 6.0:
+            var pay := minf(owed, maxf(5000.0, float(rival["cash"]) * 0.03))
+            rival["cash"] = float(rival["cash"]) - pay
+            player["cash"] = float(player["cash"]) + pay
+            mem["rescue_owed"] = owed - pay
+            if mem["rescue_owed"] <= 0.0:
+                _rgn_news("%s repaid your rescue in full" % _founder_tag(rival))
+        var offer: Dictionary = mem.get("offer", {})
+        if not offer.is_empty() and elapsed_campaign_days > float(offer.get("expires", 0.0)):
+            mem["offer"] = {}
+        var roll := founder_ally_roll if founder_ally_roll >= 0.0 else randf()
+        if roll >= float(RivalFounders.archetype(_founder_kind(rival))["deal_rate"]):
+            continue
+        if (mem["offer"] as Dictionary).is_empty():
+            var made := _founder_make_offer(rival)
+            if not made.is_empty():
+                mem["offer"] = made
+                _rgn_news("ALLY DEAL: %s offers %s %s for %s; see their rep. %s" % [_founder_tag(rival), _rgn_group(int(made["count"])), String(made["lot"]["name"]), _rgn_money(float(made["price"])), _founder_says(rival, "deal")])
+                continue
+        if (player.get("founder_power_tip", {}) as Dictionary).is_empty():
+            var cut := 0.04 + 0.02 * float(RivalFounders.archetype(_founder_kind(rival))["deal_rate"]) * 4.0
+            player["founder_power_tip"] = {"pct": cut, "from": _founder_tag(rival)}
+            _rgn_news("ALLY TIP: %s knows a utility with spare supply: %d%% off your next fixed power contract" % [_founder_tag(rival), int(round(cut * 100.0))])
+
+# -- the rep's dialogue and the report ------------------------------------------
+
+var founder_rep_actions: Array = []
+
+## A rival rep says more than most (position, founder, memory, offers): give
+## the box room upward. Any other dialogue resets the layout when it opens.
+func _founder_tall_dialog() -> void:
+    if not is_instance_valid(dialog_panel):
+        return
+    dialog_panel.position.y = 500.0
+    dialog_panel.size.y = 388.0
+    if is_instance_valid(dialog_text):
+        dialog_text.size.y = 280.0
+    if is_instance_valid(action_row):
+        action_row.position.y = 332.0
+
+func _founder_deal_menu(rival_idx: int) -> void:
+    _set_actions([
+        {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
+        {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
+        {"label":"BUY ASIC LOT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
+        {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        {"label":"BACK", "call":Callable(self, "_founder_deal_back")},
+    ])
+    _fit_energy_action_row()
+
+func _founder_deal_back() -> void:
+    _set_actions(founder_rep_actions)
+    _fit_energy_action_row()
+
+func _founder_decorate_rep(rival_idx: int, actions: Array) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    var founder := _founder(rival)
+    var mem := _founder_memory(rival)
+    var mood := RivalFounders.mood(mem)
+    var attitude: String = {"ally": "ALLY", "grudge": "GRUDGE %d" % int(mem.get("grudge", 0.0)), "neutral": "NEUTRAL"}[mood]
+    dialog_text.text += "\nFOUNDER %s • %s • %s: \"%s\"" % [String(founder["name"]), String(RivalFounders.archetype(String(founder["archetype"]))["label"]), attitude, RivalFounders.line(String(founder["archetype"]), mood)]
+    var memories: Array = mem.get("log", [])
+    if not memories.is_empty():
+        dialog_text.text += "\nREMEMBERS: %s" % String(memories[0])
+    var offer: Dictionary = mem.get("offer", {})
+    if not offer.is_empty():
+        dialog_text.text += "\nDEAL: %s %s for %s (25%% under market)." % [_rgn_group(int(offer["count"])), String(offer["lot"]["name"]), _rgn_money(float(offer["price"]))]
+        actions.push_front({"label": "TAKE ALLY DEAL", "call": Callable(self, "_founder_take_offer_action").bind(rival_idx)})
+    if _founder_needs_rescue(rival):
+        var cost := rgn_founder_rescue_cost(rival_idx)
+        dialog_text.text += "\nRESCUE: %s keeps them alive and makes %s your ally." % [_rgn_money(cost), String(founder["name"])]
+        actions.push_front({"label": "RESCUE ~%s" % _v193_short(cost), "call": Callable(self, "_founder_rescue_action").bind(rival_idx)})
+
+func rgn_founder_lines() -> Array:
+    var lines: Array = []
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)):
+            continue
+        var mem := _founder_memory(rival)
+        var mood := RivalFounders.mood(mem)
+        var state := "ALLY" if mood == "ally" else ("GRUDGE %d%s" % [int(mem["grudge"]), ", after your power deals" if String(mem.get("revenge", "")) == "power" else ""] if mood == "grudge" else "neutral")
+        lines.append("%s, %s: %s" % [_founder_tag(rival), String(RivalFounders.archetype(_founder_kind(rival))["label"]).to_lower(), state])
+    for raw in player.get("founder_returns", []):
+        var entry: Dictionary = raw
+        lines.append("%s: cashed out, plotting a comeback" % String(_founder(rivals[int(entry["idx"])])["name"]))
+    return lines
