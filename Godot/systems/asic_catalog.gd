@@ -7,8 +7,8 @@ extends RefCounted
 ## Future machines are projections, not announced products, so they carry
 ## neutral epoch names ("E5 Hydro" = the machine of halving epoch 5, 2028-32).
 
-## The 2026 efficiency frontier (Antminer S23 Hyd class), in J/TH.
-const FRONTIER_JTH_2026 := 9.5
+## The 2026 efficiency frontier (top hydro unit: 1,300 TH/s at 8.9 J/TH).
+const FRONTIER_JTH_2026 := 8.9
 ## Network fleet efficiency improves about 10% a year (halving_economy uses the
 ## same metric), so each 4-year epoch multiplies the gap to the physical floor
 ## by 0.9^4. Improvement slows as chips approach the floor.
@@ -37,17 +37,19 @@ const REAL_MODELS: Array = [
     {"id": "s21_xp_imm", "name": "Antminer S21 XP Imm", "maker": "Bitmain", "year": 2024, "cooling": "immersion", "th": 300.0, "kw": 4.050},
     {"id": "s21_xp_hyd", "name": "Antminer S21 XP Hyd", "maker": "Bitmain", "year": 2024, "cooling": "hydro", "th": 473.0, "kw": 5.676},
     {"id": "s23_hyd", "name": "Antminer S23 Hyd", "maker": "Bitmain", "year": 2025, "cooling": "hydro", "th": 580.0, "kw": 5.510},
+    {"id": "s23_hyd_3u", "name": "Antminer S23 Hyd 3U", "maker": "Bitmain", "year": 2026, "cooling": "hydro", "th": 1300.0, "kw": 11.570},
 ]
 
 ## Best real unit per cooling type: the base each projected generation grows from.
-const GEN_BASE := {"air": 270.0, "immersion": 300.0, "hydro": 580.0}
+const GEN_BASE := {"air": 270.0, "immersion": 300.0, "hydro": 1300.0}
 ## Cooling penalty against the hydro frontier (S21 XP air vs hydro, S23 air vs hydro).
 const COOLING_JTH := {"hydro": 1.0, "immersion": 1.05, "air": 1.15}
 
-## Used-market price per TH/s by efficiency relative to the current frontier.
-## Anchored to the Luxor Hashrate Index tiers (Nov 15 2026) against a 9.5 J/TH
-## frontier: <14 J/TH $18.28, 14-19 $6.03, 19-25 $2.74, 25-38 $1.60 per TH.
-const PRICE_POINTS: Array = [[1.0, 22.0], [1.24, 18.28], [1.74, 6.03], [2.32, 2.74], [3.32, 1.60], [4.5, 0.50], [8.0, 0.15]]
+## Price per TH/s by J/TH while the frontier is FRONTIER_JTH_2026, anchored
+## to the Luxor Hashrate Index tiers (Nov 15 2026): <14 J/TH $18.28,
+## 14-19 $6.03, 19-25 $2.74, 25-38 $1.60 per TH (points at tier midpoints).
+## Later frontiers scale a machine's J/TH onto this 2026 curve.
+const PRICE_POINTS: Array = [[8.9, 23.0], [11.8, 18.28], [16.5, 6.03], [22.0, 2.74], [31.5, 1.60], [42.75, 0.50], [76.0, 0.15]]
 
 static func frontier_jth(halvings: int) -> float:
     return FLOOR_JTH + (FRONTIER_JTH_2026 - FLOOR_JTH) * pow(EPOCH_GAIN, maxi(0, halvings))
@@ -102,7 +104,7 @@ static func find(models: Array, id: String) -> Dictionary:
 ## Price per TH/s for a machine `jth` when the frontier is `frontier`. A TH/s
 ## gets cheaper as the whole industry gets more efficient.
 static func price_per_th(jth: float, frontier: float) -> float:
-    var r := maxf(1.0, jth / maxf(0.1, frontier))
+    var r := maxf(FRONTIER_JTH_2026, jth / maxf(0.1, frontier) * FRONTIER_JTH_2026)
     var value := float((PRICE_POINTS[-1] as Array)[1])
     for i in range(PRICE_POINTS.size() - 1):
         var a: Array = PRICE_POINTS[i]

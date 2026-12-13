@@ -7,7 +7,7 @@ func _initialize() -> void:
     var notes: Array = []
     var start := C.released(0)
     ok = _check(start.size() == C.REAL_MODELS.size(), "campaign opens with the real lineup only", notes) and ok
-    ok = _check(is_equal_approx(C.best_jth(start), 5.510 * 1000.0 / 580.0), "S23 Hyd sets the opening frontier", notes) and ok
+    ok = _check(is_equal_approx(C.best_jth(start), 8.9), "the 1.3 PH/s, 8.9 J/TH unit sets the opening frontier", notes) and ok
     # Each halving releases air, immersion and hydro machines, each better than the last.
     var last := C.best_jth(start)
     for gen in range(1, 7):
@@ -27,7 +27,7 @@ func _initialize() -> void:
     # Prices: frontier machines cost most per TH; Luxor band anchors hold.
     var f := C.FRONTIER_JTH_2026
     ok = _check(C.price_per_th(9.5, f) > C.price_per_th(13.0, f) and C.price_per_th(13.0, f) > C.price_per_th(30.0, f), "price per TH falls with efficiency gap", notes) and ok
-    ok = _check(abs(C.price_per_th(9.5 * 1.74, f) - 6.03) < 0.01, "14-19 J/TH band anchor", notes) and ok
+    ok = _check(abs(C.price_per_th(16.5, f) - 6.03) < 0.01, "14-19 J/TH band anchor", notes) and ok
     ok = _check(C.price_per_th(9.5, C.frontier_jth(1)) < C.price_per_th(9.5, f), "a TH gets cheaper as the frontier improves", notes) and ok
     # Old machines drop off sale; cooling gates hydro and immersion.
     var later := C.released(3)
