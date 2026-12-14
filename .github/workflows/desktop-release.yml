@@ -361,6 +361,8 @@ jobs:
           if ((Get-Item $exe).VersionInfo.ProductVersion -ne $version) {
             throw "Windows executable version does not match the packaged release version"
           }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP ('hashrace-npc-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
           $log = Join-Path $env:RUNNER_TEMP 'hashrace-npc-windows.log'
           $p = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$log`" -- --npc-release-proof" -PassThru
           if (-not $p.WaitForExit(120000)) {
@@ -371,6 +373,8 @@ jobs:
           if ($p.ExitCode -ne 0 -or (Select-String -Path $log -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|NPC RELEASE PROOF FAIL') -or -not (Select-String -Path $log -Pattern 'NPC RELEASE PROOF PASS')) {
             throw "Windows gameplay proof failed"
           }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP ('hashrace-campus-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
           $campusLog = Join-Path $env:RUNNER_TEMP 'hashrace-campus-windows.log'
           $campus = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$campusLog`" -- --campus-asset-proof" -PassThru
           if (-not $campus.WaitForExit(120000)) {
@@ -381,6 +385,8 @@ jobs:
           if ($campus.ExitCode -ne 0 -or (Select-String -Path $campusLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $campusLog -Pattern 'CAMPUS ASSET PROOF PASS')) {
             throw "Windows infrastructure proof failed"
           }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP ('hashrace-fuel-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
           $fuelLog = Join-Path $env:RUNNER_TEMP 'hashrace-fuel-windows.log'
           $fuel = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$fuelLog`" -- --fuel-reserve-proof" -PassThru
           if (-not $fuel.WaitForExit(120000)) {
@@ -391,6 +397,8 @@ jobs:
           if ($fuel.ExitCode -ne 0 -or (Select-String -Path $fuelLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $fuelLog -Pattern 'FUEL RESERVE PROOF PASS')) {
             throw "Windows fuel reserve proof failed"
           }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP ('hashrace-kva-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
           $kvaLog = Join-Path $env:RUNNER_TEMP 'hashrace-kva-windows.log'
           $kva = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$kvaLog`" -- --kva-transformer-proof" -PassThru
           if (-not $kva.WaitForExit(120000)) {
@@ -401,6 +409,8 @@ jobs:
           if ($kva.ExitCode -ne 0 -or (Select-String -Path $kvaLog -Pattern 'SCRIPT ERROR|Parse Error|ERROR:|CAMPUS ASSET PROOF FAIL') -or -not (Select-String -Path $kvaLog -Pattern 'KVA TRANSFORMER PROOF PASS')) {
             throw "Windows kVA transformer proof failed"
           }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP ('hashrace-facility-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
           $buildingLog = Join-Path $env:RUNNER_TEMP 'hashrace-facility-windows.log'
           $facility = Start-Process -FilePath $exe -ArgumentList "--headless --log-file `"$buildingLog`" -- --facility-release-proof" -PassThru
           if (-not $facility.WaitForExit(120000)) {
