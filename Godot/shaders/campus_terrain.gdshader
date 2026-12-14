@@ -324,5 +324,6 @@ void fragment() {
 		} else if (rd < walk + pixel_size * 1.5) { col *= 0.82; }
 		else if (rd < walk + pixel_size * 3.0) { col *= 0.92; }
 	}
-	COLOR = vec4(col, 1.0);
+	// The node's modulate carries the day/night tint (white by day).
+	COLOR = vec4(col * COLOR.rgb, 1.0);
 }

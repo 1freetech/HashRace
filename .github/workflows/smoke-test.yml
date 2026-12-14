@@ -48,6 +48,55 @@ jobs:
           timeout 120s godot --headless --path Godot --script res://tests/test_live_halving_campaign.gd 2>&1 | tee /tmp/hashrace-live-halving.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CAMPAIGN FAIL" /tmp/hashrace-live-halving.log; then exit 1; fi
           grep -q "LIVE CAMPAIGN PASS" /tmp/hashrace-live-halving.log
+      - name: Validate ASIC catalog and projected generations
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path Godot --script res://tests/test_asic_catalog.gd 2>&1 | tee /tmp/hashrace-asic-catalog.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|ASIC CATALOG TEST: FAIL" /tmp/hashrace-asic-catalog.log; then exit 1; fi
+          grep -q "ASIC CATALOG TEST: PASS" /tmp/hashrace-asic-catalog.log
+      - name: Validate live mixed ASIC fleet
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_fleet.gd 2>&1 | tee /tmp/hashrace-asic-fleet.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC FAIL" /tmp/hashrace-asic-fleet.log; then exit 1; fi
+          grep -q "LIVE ASIC FLEET PASS" /tmp/hashrace-asic-fleet.log
+      - name: Validate live ASIC site placement and used sales
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_live_asic_sites_sales.gd 2>&1 | tee /tmp/hashrace-asic-sites.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE ASIC SITES FAIL" /tmp/hashrace-asic-sites.log; then exit 1; fi
+          grep -q "LIVE ASIC SITES PASS" /tmp/hashrace-asic-sites.log
+      - name: Validate rival founders who remember you
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_live_rival_founders.gd 2>&1 | tee /tmp/hashrace-founders.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE FOUNDERS FAIL" /tmp/hashrace-founders.log; then exit 1; fi
+          grep -q "LIVE FOUNDERS PASS" /tmp/hashrace-founders.log
+      - name: Validate real-time clock, hours of the day and living economy
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_live_clock_economy.gd 2>&1 | tee /tmp/hashrace-clock.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CLOCK FAIL" /tmp/hashrace-clock.log; then exit 1; fi
+          grep -q "LIVE CLOCK PASS" /tmp/hashrace-clock.log
+      - name: Validate company standing from own books
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path Godot --script res://tests/test_company_standing.gd 2>&1 | tee /tmp/hashrace-standing.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|COMPANY STANDING TEST: FAIL" /tmp/hashrace-standing.log; then exit 1; fi
+          grep -q "COMPANY STANDING TEST: PASS" /tmp/hashrace-standing.log
+      - name: Run a short balance simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://scripts/balance_sim.gd -- --runs 1 --years 4 2>&1 | tee /tmp/hashrace-balance.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-balance.log; then exit 1; fi
+          grep -q "# Hash Race balance report" /tmp/hashrace-balance.log
       - name: Validate live walking distance, animation cadence and four-way idle
         shell: bash
         run: |
@@ -131,6 +180,21 @@ jobs:
           name: hashrace-story-journal-proof
           path: visual-proof/hashrace-story-journal.png
           if-no-files-found: warn
+      - name: Render and verify negotiated ASIC lot transfer
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://tests/capture_deal_lot.gd 2>&1 | tee /tmp/hashrace-deal-lot.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|DEAL LOT PROOF FAIL" /tmp/hashrace-deal-lot.log; then exit 1; fi
+          grep -q "DEAL LOT PROOF PASS" /tmp/hashrace-deal-lot.log
+          test -s visual-proof/hashrace-deal-lot.png
+      - name: Upload negotiated ASIC lot proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hashrace-deal-lot-proof
+          path: visual-proof/hashrace-deal-lot.png
+          if-no-files-found: warn
       - name: Capture and validate gameplay screenshot
         shell: bash
         run: |
@@ -192,6 +256,20 @@ jobs:
           timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_mining_ops_widget.gd 2>&1 | tee /tmp/hashrace-mining-ops-widget.log
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|MINING OPS WIDGET PROOF FAIL" /tmp/hashrace-mining-ops-widget.log; then exit 1; fi
           test -s visual-proof/hashrace-mining-ops-widget.png
+      - name: Render rival founder dialogue proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_founders.gd 2>&1 | tee /tmp/hashrace-founders-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FOUNDERS PROOF FAIL" /tmp/hashrace-founders-proof.log; then exit 1; fi
+          grep -q "FOUNDERS PROOF PASS" /tmp/hashrace-founders-proof.log
+      - name: Render real-time clock proof (day, evening peak, night)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_clock.gd 2>&1 | tee /tmp/hashrace-clock-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CLOCK PROOF FAIL" /tmp/hashrace-clock-proof.log; then exit 1; fi
+          grep -q "CLOCK PROOF PASS" /tmp/hashrace-clock-proof.log
       - name: Render and validate negotiation scene proof
         shell: bash
         run: |

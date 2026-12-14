@@ -1,7 +1,14 @@
 # Hash Race Downloads
 
+[Latest verified Windows and Linux downloads](https://github.com/1freetech/HashRace/releases/latest)
+
+[All numbered releases](https://github.com/1freetech/HashRace/releases)
+
+The latest public release changes only after the Godot release workflow verifies the native Windows package, Linux export, rendered gameplay and independent exact-head CI. Source version numbers alone are not proof of publication.
+
 Current verified public version: **v0.073**
 
+## Historical downloads (v0.073)
 - [Windows x64 — Hash Race v0.073](https://github.com/1freetech/HashRace/releases/download/v0.073/HashRace-v0.073-windows-x64.zip)
 - [Linux x64 — Hash Race v0.073](https://github.com/1freetech/HashRace/releases/download/v0.073/HashRace-v0.073-linux-x64.tar.gz)
 - [Hash Race v0.073 release](https://github.com/1freetech/HashRace/releases/tag/v0.073)
