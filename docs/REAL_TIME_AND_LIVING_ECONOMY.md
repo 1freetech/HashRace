@@ -85,6 +85,21 @@ unchanged.
 - **Solar and wind** follow the sun and the night (the panel shows both).
 - **Day and night lighting** at LIVE and 1 hour per second. Faster speeds stay
   in daylight so the screen doesn't flicker.
+- **Electric light after dark.** From about 18:15 the lights fade in, and they
+  go out between 06:00 and 07:00:
+  - every street lamp glows and throws a pool of light on the pavement;
+  - buildings show lit windows and an entrance light. Mining companies keep
+    most windows lit all night, while shops, the bank and the power office
+    thin out after 22:00;
+  - deployed campus equipment shows a beacon and a status light, and powered
+    site props (switchgear, telecom, cameras) show small status LEDs;
+  - green rack lights along your HQ show while the fleet is hashing. They go
+    out when the run policy or a grid call stops the machines;
+  - a rival in receivership or taken over goes dark.
+
+  The glows are additive and unshaded (`Godot/scripts/night_lights.gd`), so
+  the night tint does not dim them. Region maps are drawn on their own layer
+  and stay in daylight.
 
 Each settlement is shaped by these curves over its exact hours. With ALWAYS, no
 heat and no curtailment, the factors are exactly 1, so the day-averaged
@@ -143,6 +158,7 @@ including during skips.
 ## Files
 
 - `Godot/systems/game_clock.gd`: speeds, time text, blocks, lighting.
+- `Godot/scripts/night_lights.gd`: the glow layer for electric lights.
 - `Godot/systems/intraday.gd`: hourly prices, policies, heat, curtailment.
 - `Godot/systems/world_events.gd`: the event catalogue and rolls.
 - `Godot/scripts/world_v165.gd`, section "Real time": the clock loop,

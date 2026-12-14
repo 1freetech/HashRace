@@ -64,6 +64,21 @@ static func blocks_between(from_day: float, to_day: float) -> int:
 
 ## Lighting tint for the hour: full daylight 7-18, dusk and dawn ramps, a cool
 ## night. Fast speeds stay in daylight so the screen does not strobe.
+## How strongly electric lights shine (0 by day, 1 at night). Street lights
+## and windows come on at dusk and go off after sunrise; at day speed and
+## faster the map stays in daylight, so the lights stay off as well.
+static func night(day: float, idx: int) -> float:
+    if idx >= DAY:
+        return 0.0
+    var h := hour_of(day)
+    if h >= 7.0 and h < 18.25:
+        return 0.0
+    if h >= 18.25 and h < 19.5:
+        return (h - 18.25) / 1.25
+    if h >= 6.0 and h < 7.0:
+        return 1.0 - (h - 6.0)
+    return 1.0
+
 static func light(day: float, idx: int) -> Color:
     if idx >= DAY:
         return Color(1, 1, 1)

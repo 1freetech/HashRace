@@ -30,6 +30,40 @@ func _run() -> void:
     var player: Dictionary = world.get("player")
     player["cash"] = 50000000.0
 
+    # Night lighting: on after dusk, off by day and at day speed or faster.
+    if not (GameClock.night(0.5, GameClock.LIVE) == 0.0 and GameClock.night(23.0 / 24.0, GameClock.LIVE) == 1.0
+            and GameClock.night(23.0 / 24.0, GameClock.DAY) == 0.0 and GameClock.night(18.9 / 24.0, GameClock.LIVE) > 0.0):
+        _fail("night light curve is wrong")
+        return
+    var start_day = player.get("clock_day")
+    var start_resume = world.get("clock_resume_speed")
+    player["clock_day"] = 23.0 / 24.0
+    world.call("clock_set_speed", GameClock.LIVE)
+    world.call("clock_set_speed", GameClock.PAUSE)
+    var lit: Array = world.call("night_light_points", 23.0 / 24.0)
+    var lamps := 0
+    for l in lit:
+        if String((l as Dictionary)["kind"]) == "lamp":
+            lamps += 1
+    if lamps != int(world.get_meta("hashrace_campus_street_lights", -1)) or lamps == 0:
+        _fail("every street light should glow at night (%d lit)" % lamps)
+        return
+    world.call("clock_cycle_policy")
+    while String(world.call("clock_policy")) != "skip_peak":
+        world.call("clock_cycle_policy")
+    var peak_on := bool(world.call("night_fleet_running", 17.0 / 24.0 + 1.0))
+    var late_on := bool(world.call("night_fleet_running", 23.5 / 24.0 + 1.0))
+    while String(world.call("clock_policy")) != "always":
+        world.call("clock_cycle_policy")
+    if peak_on or not late_on:
+        _fail("rack lights should follow the run policy (peak %s, late %s)" % [peak_on, late_on])
+        return
+    if start_day == null:
+        player.erase("clock_day")
+    else:
+        player["clock_day"] = start_day
+    world.set("clock_resume_speed", start_resume)
+
     # Pure curves.
     var calm := Intraday.window(10.0, 1.0, {"policy": "always", "breakeven": 3.0})
     if not (is_equal_approx(calm["hash"], 1.0) and is_equal_approx(calm["energy"], 1.0) and absf(calm["power"] - 1.0) < 1e-6):
@@ -231,7 +265,7 @@ func _run() -> void:
     if int(world.get("clock_speed")) != GameClock.PAUSE or float(world.get("block_subsidy_btc")) > subsidy * 0.51:
         _fail("the halving should cut the subsidy and pause (speed %d, subsidy %f -> %f)" % [int(world.get("clock_speed")), subsidy, world.get("block_subsidy_btc")])
         return
-    print("LIVE CLOCK PASS: curves, paused start, live blocks, quiet midnight settlement, preview match, dialog pause, run policy, events, moratorium, contract shield, event expiry, rival land, grid queue, rival contracts, takeover, halving night")
+    print("LIVE CLOCK PASS: night lights, curves, paused start, live blocks, quiet midnight settlement, preview match, dialog pause, run policy, events, moratorium, contract shield, event expiry, rival land, grid queue, rival contracts, takeover, halving night")
     quit(0)
 
 func _region_ok(catalog, i: int, blocked: String) -> bool:

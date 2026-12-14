@@ -129,6 +129,7 @@ const ImaniArt = preload("res://scripts/imani_vale_art.gd")
 const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
+const NightLights = preload("res://scripts/night_lights.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
@@ -4760,6 +4761,7 @@ func _intraday_apply(p: Dictionary, days: float) -> void:
     var power := float(p["power_cost"])
     var revenue_value := float(p["mined_btc"]) * btc_price
     var breakeven := revenue_value / power if power > 0.0 else 99.0
+    night_breakeven = breakeven
     var f := Intraday.window(elapsed_campaign_days, days, _intraday_ctx(breakeven))
     var h := float(f["hash"])
     var rev_before := float(p["mining_revenue"])
@@ -5083,6 +5085,8 @@ func _clock_build_hud() -> void:
     clock_modulate = CanvasModulate.new()
     clock_modulate.name = "DayNight"
     add_child(clock_modulate)
+    night_lights = NightLights.new()
+    add_child(night_lights)
 
 func _clock_refresh_hud() -> void:
     if not is_inside_tree() or not run_ready:
@@ -5132,6 +5136,7 @@ func _clock_refresh_hud() -> void:
         # The terrain shader is unshaded, so it takes the tint as modulate.
         if is_instance_valid(campus_terrain_layer):
             campus_terrain_layer.modulate = tint
+    _night_refresh(t)
 
 ## Deliveries, builds and contracts settle at their own moment under the
 ## clock; announce each with the time it happened.
@@ -5141,3 +5146,153 @@ func _rgn_advance(days: float) -> Array:
         for n in notes:
             _rgn_toast("%s  %s" % [GameClock.clock_text(elapsed_campaign_days), String(n)])
     return notes
+
+# -- electric light after dark -------------------------------------------------
+# Street lamps, lit windows, equipment status lights and the mining racks glow
+# at night. Glows are additive and unshaded (scripts/night_lights.gd), so they
+# stay bright while the CanvasModulate darkens everything else. Only things
+# with power light up: a rival in receivership or taken over goes dark, and
+# the HQ racks switch off when the run policy or a grid call stops the fleet.
+
+const NIGHT_LAMP_HEAD := Vector2(7.0, -55.0)
+const NIGHT_WARM := Color(1.0, 0.80, 0.46, 0.95)
+const NIGHT_LAMP := Color(1.0, 0.86, 0.55, 1.0)
+const NIGHT_RACK := Color(0.30, 1.0, 0.55, 0.85)
+const NIGHT_POWERED_PROPS := {
+    "ats": Color(0.35, 1.0, 0.5), "cooling_unit": Color(0.4, 0.85, 1.0), "electrical_unit": Color(1.0, 0.75, 0.3),
+    "energy_unit": Color(0.35, 1.0, 0.5), "harmonic_filter": Color(0.4, 0.85, 1.0), "load_bank": Color(1.0, 0.45, 0.3),
+    "mv_equipment": Color(1.0, 0.75, 0.3), "mv_termination": Color(1.0, 0.75, 0.3), "diagnostic_station": Color(0.4, 0.85, 1.0),
+    "weather_station": Color(1.0, 0.35, 0.3), "power_service": Color(0.35, 1.0, 0.5), "cooling_service": Color(0.4, 0.85, 1.0),
+    "security_firewall": Color(1.0, 0.35, 0.3), "cctv": Color(1.0, 0.3, 0.3), "statcom": Color(0.35, 1.0, 0.5),
+    "fiber_pedestal": Color(0.4, 0.85, 1.0), "gate_control": Color(1.0, 0.9, 0.7), "telecom": Color(1.0, 0.35, 0.3),
+    "compressed_air": Color(0.35, 1.0, 0.5),
+}
+
+var night_lights: Node2D
+var night_breakeven := 99.0
+var night_level := -1.0
+var night_hour := -1
+var night_racks_on := true
+
+func _night_level(t: float) -> float:
+    return GameClock.night(t, clock_speed if clock_speed != GameClock.PAUSE else clock_resume_speed)
+
+## Is the fleet hashing at this moment? Follows the run policy and grid calls.
+func night_fleet_running(t: float) -> bool:
+    if _hashrate_th() <= 0.0:
+        return false
+    var hour := int(GameClock.hour_of(t))
+    var cm := Intraday.curtail_mult(t, player.get("econ_curtail", []))
+    return Intraday.runs(clock_policy(), hour, Intraday.price(hour) * cm, night_breakeven, cm > 1.0, rgn_dr_enrolled)
+
+func _night_refresh(t: float) -> void:
+    if not is_instance_valid(night_lights):
+        return
+    var level := _night_level(t)
+    var hour := int(GameClock.hour_of(t))
+    var racks := night_fleet_running(t)
+    if absf(level - night_level) < 0.01 and hour == night_hour and racks == night_racks_on:
+        return
+    night_level = level
+    night_hour = hour
+    night_racks_on = racks
+    night_lights.call("set_lights", night_light_points(t) if level > 0.0 else [], level)
+    set_meta("hashrace_night_level", level)
+    set_meta("hashrace_night_light_count", (night_lights.get("lights") as Array).size())
+
+func night_light_points(t: float) -> Array:
+    var out: Array = []
+    var hour := int(GameClock.hour_of(t))
+    # Street lamps: a bright head and a pool of light on the pavement.
+    for tree in campus_trees:
+        if int(tree["kind"]) != CampusScenery.KIND_LAMP:
+            continue
+        var base: Vector2 = tree["base"]
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 30.0, "color": NIGHT_LAMP, "kind": "lamp"})
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 7.0, "color": Color(1.0, 0.97, 0.85, 1.0), "kind": "lamp_core"})
+        out.append({"shape": "pool", "pos": base + Vector2(6.0, 4.0), "size": Vector2(120.0, 52.0), "color": Color(1.0, 0.80, 0.48, 0.95), "kind": "lamp_pool"})
+    for e in entities:
+        _night_building(e as Dictionary, hour, t, out)
+    _night_equipment(out)
+    _night_props(out)
+    return out
+
+func _night_building_dark(e: Dictionary) -> bool:
+    if String(e.get("kind", "")) != "rival":
+        return false
+    var r: Dictionary = rivals[int(e.get("rival_idx", 0))]
+    return bool(r.get("merged", false)) or int(r.get("acquired_by", -1)) >= 0
+
+func _night_building(e: Dictionary, hour: int, t: float, out: Array) -> void:
+    var kind := String(e.get("kind", ""))
+    if not kind in ["hq", "rival", "partner", "machines", "power", "bank"]:
+        return
+    if _night_building_dark(e):
+        return
+    var pos := Vector2(e.get("pos", Vector2.ZERO))
+    var footprint: Vector2 = WorldScale.size_for_kind(kind)
+    var width := footprint.x * 0.92
+    var aspect := float(FacilityBuildingSheet.FRAME_SIZE.y) / float(FacilityBuildingSheet.FRAME_SIZE.x)
+    var height := width * aspect
+    if height > footprint.y * 1.08:
+        height = footprint.y * 1.08
+        width = height / aspect
+    var ground_y := pos.y + footprint.y * 0.38
+    var left := pos.x - width * 0.5
+    var unit := width / float(FacilityBuildingSheet.FRAME_SIZE.x)
+    var span := FacilityBuildingSheet.content_span(FacilityBuildingSheet.frame_for(e))
+    var x0 := left + span.x * unit + 10.0
+    var x1 := left + span.y * unit - 10.0
+    # Mining companies run all night; shops and offices thin out after 22:00.
+    var share := 0.85
+    if kind in ["partner", "machines", "bank", "power"]:
+        share = 0.7 if hour >= 18 and hour < 22 else 0.25
+    var seed := int(pos.x * 7.0 + pos.y * 13.0)
+    var cols := maxi(2, int((x1 - x0) / 26.0))
+    for row in range(2):
+        var y := ground_y - height * (0.30 + 0.20 * float(row))
+        for c in range(cols):
+            var h := absi(hash(Vector3i(seed, c * 3 + row, hour / 3))) % 100
+            if float(h) / 100.0 >= share:
+                continue
+            var x := x0 + (float(c) + 0.5) * (x1 - x0) / float(cols)
+            var warm := NIGHT_WARM if h % 5 != 0 else Color(0.7, 0.85, 1.0, 0.9)
+            out.append({"shape": "window", "pos": Vector2(x, y), "size": Vector2(7.0, 5.0), "color": warm, "kind": "window"})
+    # Entrance light over the door and on the walk.
+    out.append({"shape": "glow", "pos": Vector2(pos.x, ground_y - 14.0), "radius": 24.0, "color": NIGHT_WARM, "kind": "door"})
+    out.append({"shape": "pool", "pos": Vector2(pos.x, ground_y + 10.0), "size": Vector2(90.0, 34.0), "color": Color(1.0, 0.8, 0.5, 0.8), "kind": "door_pool"})
+    if kind == "hq" and night_racks_on:
+        # Rack lights along the HQ front while the fleet hashes.
+        var n := 9
+        for i in range(n):
+            var x := x0 + (float(i) + 0.5) * (x1 - x0) / float(n)
+            out.append({"shape": "glow", "pos": Vector2(x, ground_y - 6.0), "radius": 7.0, "color": NIGHT_RACK, "kind": "rack"})
+
+## Deployed campus equipment: amber beacons on top, a status light in front.
+func _night_equipment(out: Array) -> void:
+    var rects: Array = [ai_rack_rect, hydro_loop_rect, substation_rect, backup_rect, kva_transformer_rect,
+        fuel_tank_rect, cooler_rect, coal_rect, methane_rect, lpg_rect, geothermal_rect, pumpjack_rect, hydrogen_rect]
+    for raw in rects:
+        var r: Rect2 = raw
+        if r.size.x <= 1.0:
+            continue
+        out.append({"shape": "glow", "pos": Vector2(r.get_center().x, r.position.y + 6.0), "radius": 9.0, "color": Color(1.0, 0.45, 0.25, 0.9), "kind": "beacon"})
+        out.append({"shape": "glow", "pos": Vector2(r.position.x + r.size.x * 0.25, r.end.y - 10.0), "radius": 6.0, "color": NIGHT_RACK, "kind": "status"})
+        out.append({"shape": "pool", "pos": Vector2(r.get_center().x, r.end.y + 4.0), "size": Vector2(r.size.x * 0.9, 28.0), "color": Color(0.9, 0.85, 0.7, 0.55), "kind": "equipment_pool"})
+
+## Powered site props (switchgear, telecom, cameras) show small status lights.
+func _night_props(out: Array) -> void:
+    var props := get_node_or_null("ArchiveSpriteProps")
+    if props == null:
+        return
+    for child in props.get_children():
+        var sprite := child as Sprite2D
+        if sprite == null or sprite.texture == null:
+            continue
+        var id := String(sprite.name).trim_prefix("ArchiveProp_").to_snake_case()
+        if not NIGHT_POWERED_PROPS.has(id):
+            continue
+        var h := sprite.texture.get_size().y
+        var top := to_local(sprite.global_position) + Vector2(0.0, -h)
+        var c: Color = NIGHT_POWERED_PROPS[id]
+        out.append({"shape": "glow", "pos": top + Vector2(0.0, h * 0.35), "radius": 8.0, "color": Color(c.r, c.g, c.b, 0.9), "kind": "prop"})

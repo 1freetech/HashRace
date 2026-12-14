@@ -63,7 +63,25 @@ func _run() -> void:
     var tint: Color = (world.get("clock_modulate") as CanvasModulate).color
     if not _require(tint.b > tint.r and tint.r < 0.6, "night tint missing: %s" % str(tint)):
         return
+    var level := float(world.get_meta("hashrace_night_level", 0.0))
+    var count := int(world.get_meta("hashrace_night_light_count", 0))
+    if not _require(level > 0.99 and count >= 30, "night lights missing: level %.2f, %d lights" % [level, count]):
+        return
+    var lights: Array = (world.get("night_lights") as Node2D).get("lights")
+    var kinds := {}
+    for l in lights:
+        kinds[String((l as Dictionary)["kind"])] = true
+    for k in ["lamp", "window", "door", "prop"]:
+        if not _require(kinds.has(k), "no %s lights at night" % k):
+            return
     if not await _capture("clock-night.png"):
+        return
+    # Daylight switches the lights off again.
+    player["clock_day"] = 1.0 + 12.0 / 24.0
+    world.call("clock_set_speed", GameClock.LIVE)
+    world.call("clock_set_speed", GameClock.PAUSE)
+    await _wait_frames(3)
+    if not _require(float(world.get_meta("hashrace_night_level", 1.0)) == 0.0 and not (world.get("night_lights") as Node2D).visible, "lights still on at noon"):
         return
     print("CLOCK PROOF PASS")
     quit(0)
