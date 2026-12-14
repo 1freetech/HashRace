@@ -7,6 +7,8 @@ on:
       - 'VERSION'
       - '.github/workflows/archive-sprite-proof.yml'
       - 'Godot/art/props/hr_sprite_sheets/**'
+      - 'Godot/art/props/site_props/**'
+      - 'tools/generate_site_props.py'
       - 'Godot/scripts/archive_sprite_props.gd'
       - 'Godot/scripts/archive_sprite_layout_tuner.gd'
       - 'Godot/scripts/archive_sprite_interaction.gd'
@@ -22,6 +24,8 @@ on:
     paths:
       - '.github/workflows/archive-sprite-proof.yml'
       - 'Godot/art/props/hr_sprite_sheets/**'
+      - 'Godot/art/props/site_props/**'
+      - 'tools/generate_site_props.py'
       - 'Godot/scripts/archive_sprite_props.gd'
       - 'Godot/scripts/archive_sprite_layout_tuner.gd'
       - 'Godot/scripts/archive_sprite_interaction.gd'

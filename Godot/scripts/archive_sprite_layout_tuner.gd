@@ -95,7 +95,8 @@ func _apply_layout() -> void:
         if sprite == null:
             continue
         var node_name := String(sprite.name)
-        var scale_multiplier := float(SCALE_BY_NODE.get(node_name, 1.0))
+        # Full-size site art is already drawn at its real relative scale.
+        var scale_multiplier := 1.0 if bool(sprite.get_meta("hashrace_authored_scale", false)) else float(SCALE_BY_NODE.get(node_name, 1.0))
         if not is_equal_approx(scale_multiplier, 1.0):
             _resize_sprite_nearest(sprite, scale_multiplier)
         sprite.scale = Vector2.ONE
