@@ -396,6 +396,7 @@ func start_campaign() -> void:
     get_tree().set_meta("hashrace_character_hair_color", hair_color_option.get_item_id(hair_color_option.selected))
     if get_tree().has_meta("hashrace_campaign_turns"):
         get_tree().remove_meta("hashrace_campaign_turns")
+    get_tree().set_meta("hashrace_tutorial", tutorial_check == null or tutorial_check.button_pressed)
     get_tree().change_scene_to_file("res://scenes/world.tscn")
 
 
@@ -421,6 +422,8 @@ func debug_character_preview_suit_color() -> int:
 const RunSave = preload("res://systems/campaign_save.gd")
 var run_choices: Dictionary = {}
 
+var tutorial_check: CheckBox
+
 func _run_option(box: VBoxContainer, key: String, label_text: String, names: Array, ids: Array) -> void:
     var label := Label.new()
     label.text = label_text
@@ -444,6 +447,11 @@ func _run_menu() -> void:
     _run_option(box, "market", "Market", ["Bull", "Bear", "Crash"], ["bull", "bear", "crash"])
     _run_option(box, "power", "Starting power", ["Market rate", "4-year fixed $0.045/kWh", "2-year fixed $0.065/kWh"], ["market", "fixed", "premium"])
     _run_option(box, "region", "Starting region", ["Central campus", "North", "South", "West", "East"], ["center", "north", "south", "west", "east"])
+    tutorial_check = CheckBox.new()
+    tutorial_check.text = "Robot tutorial (BOLT)"
+    tutorial_check.button_pressed = true
+    tutorial_check.tooltip_text = "BOLT rolls up and walks you through the game. You can replay it from the robot by your HQ."
+    box.add_child(tutorial_check)
     var load_button := Button.new()
     load_button.text = "LOAD SAVED CAMPAIGN"
     load_button.disabled = RunSave.read(RunSave.slot(get_tree())).is_empty()

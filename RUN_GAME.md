@@ -24,11 +24,19 @@ From a terminal the same thing is:
 godot --path Godot
 ```
 
+## The tutorial robot
+
+On a new campaign BOLT, the campus assistant robot, rolls up to your
+character and walks you through the game. Press SPACE (or click) to finish
+a line or turn the page, and Esc to skip. Untick "Robot tutorial (BOLT)" on
+the setup screen to start without it. BOLT then parks beside your HQ: walk
+up and press E to hear the tutorial again.
+
 ## Controls
 
 | Key | What it does |
 | --- | --- |
-| Arrow keys | Walk around the campus |
+| WASD / arrow keys | Walk around the campus |
 | E / F | Inspect the equipment or person you are facing |
 | R | Repair faulty equipment you are standing at |
 | P | Pause or resume the clock |
@@ -36,7 +44,8 @@ godot --path Godot
 | G | Open the world map (or walk through a green gate) |
 | F5 | Save the campaign |
 | F6 | Company report |
-| Esc | Close the open panel |
+| Esc | Close the open panel (or skip the tutorial) |
+| SPACE | Next tutorial line, while BOLT is talking |
 
 ## Checks
 

@@ -76,6 +76,12 @@ jobs:
           timeout 240s godot --headless --path Godot --script res://tests/test_live_clock_economy.gd 2>&1 | tee /tmp/hashrace-clock.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CLOCK FAIL" /tmp/hashrace-clock.log; then exit 1; fi
           grep -q "LIVE CLOCK PASS" /tmp/hashrace-clock.log
+      - name: Validate tutorial robot
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_tutorial_bot.gd 2>&1 | tee /tmp/hashrace-tutorial.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TUTORIAL BOT FAIL" /tmp/hashrace-tutorial.log; then exit 1; fi
+          grep -q "TUTORIAL BOT PASS" /tmp/hashrace-tutorial.log
       - name: Validate rival representatives stand on dry land
         run: |
           set -euo pipefail
@@ -251,6 +257,13 @@ jobs:
           timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_clock.gd 2>&1 | tee /tmp/hashrace-clock-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CLOCK PROOF FAIL" /tmp/hashrace-clock-proof.log; then exit 1; fi
           grep -q "CLOCK PROOF PASS" /tmp/hashrace-clock-proof.log
+      - name: Render tutorial robot proof (approach, dialogue, parked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_tutorial_bot.gd 2>&1 | tee /tmp/hashrace-tutorial-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TUTORIAL PROOF FAIL" /tmp/hashrace-tutorial-proof.log; then exit 1; fi
+          grep -q "TUTORIAL PROOF PASS" /tmp/hashrace-tutorial-proof.log
       - name: Render and validate negotiation scene proof
         shell: bash
         run: |

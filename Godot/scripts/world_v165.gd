@@ -130,6 +130,7 @@ const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const NightLights = preload("res://scripts/night_lights.gd")
+const TutorialBot = preload("res://scripts/tutorial_bot.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
@@ -2261,6 +2262,8 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    if run_ready and tutorial_bot == null:
+        _tutorial_setup()
     _clock_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
@@ -4640,6 +4643,8 @@ func clock_set_speed(idx: int) -> void:
 func _clock_can_run() -> bool:
     if campaign_complete or live_quarter_confirmation_pending or _negotiation_is_active():
         return false
+    if tutorial_talking():
+        return false
     if is_instance_valid(dialog_panel) and dialog_panel.visible:
         return false
     return true
@@ -5296,3 +5301,62 @@ func _night_props(out: Array) -> void:
         var top := to_local(sprite.global_position) + Vector2(0.0, -h)
         var c: Color = NIGHT_POWERED_PROPS[id]
         out.append({"shape": "glow", "pos": top + Vector2(0.0, h * 0.35), "radius": 8.0, "color": Color(c.r, c.g, c.b, 0.9), "kind": "prop"})
+
+# -- BOLT, the tutorial robot ---------------------------------------------------
+# A new campaign started with "Robot tutorial" ticked has BOLT roll up to the
+# player and talk them through the game (scripts/tutorial_bot.gd). While it
+# talks the clock and walking hold still. Afterwards it parks by the HQ, where
+# E replays the tutorial. player["tutorial_done"] keeps a loaded save from
+# starting it again.
+
+var tutorial_bot: Node2D
+var tutorial_delay := 0.0
+
+func _tutorial_setup() -> void:
+    tutorial_bot = TutorialBot.new()
+    tutorial_bot.call("setup", self)
+    add_child(tutorial_bot)
+    tutorial_bot.call("park", tutorial_park_spot())
+    var tree := get_tree()
+    var wanted := bool(tree.get_meta("hashrace_tutorial", false))
+    if tree.has_meta("hashrace_tutorial"):
+        tree.remove_meta("hashrace_tutorial")
+    if wanted and not bool(player.get("tutorial_done", false)):
+        tutorial_bot.set("state", 0)
+        tutorial_bot.visible = false
+        clock_set_speed(GameClock.PAUSE)
+        get_tree().create_timer(0.9).timeout.connect(func() -> void:
+            if is_instance_valid(tutorial_bot):
+                tutorial_bot.call("start"))
+
+## Beside the HQ entrance, on open ground.
+func tutorial_park_spot() -> Vector2:
+    var hq := Vector2(entities[0].get("pos", Vector2.ZERO)) if not entities.is_empty() else rep_pos
+    for e in entities:
+        if String((e as Dictionary).get("kind", "")) == "hq":
+            hq = Vector2((e as Dictionary)["pos"])
+            break
+    var footprint: Vector2 = WorldScale.size_for_kind("hq")
+    var want := hq + Vector2(-footprint.x * 0.5 - 30.0, footprint.y * 0.38 + 22.0)
+    if grid_nav != null:
+        var cell: Vector2i = grid_nav.nearest_open(grid_nav.world_to_cell(want))
+        if cell.x >= 0:
+            return grid_nav.cell_to_world(cell)
+    return want
+
+func tutorial_talking() -> bool:
+    return is_instance_valid(tutorial_bot) and bool(tutorial_bot.call("is_talking"))
+
+func tutorial_can_start() -> bool:
+    return run_ready and not campaign_complete and not live_quarter_confirmation_pending and not _negotiation_is_active() \
+        and not (is_instance_valid(dialog_panel) and dialog_panel.visible)
+
+func tutorial_finished(pages_seen: int) -> void:
+    player["tutorial_done"] = true
+    set_meta("hashrace_tutorial_pages_seen", pages_seen)
+    _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
+
+func _walk_input() -> Vector2:
+    if tutorial_talking():
+        return Vector2.ZERO
+    return super._walk_input()
