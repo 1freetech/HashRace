@@ -254,7 +254,7 @@ func build_menu() -> void:
     start.size = Vector2(340, 46)
     start.text = "START MINING RACE"
     start.add_theme_font_size_override("font_size", 18)
-    start.pressed.connect(start_campaign)
+    start.pressed.connect(_on_start_pressed)
     panel.add_child(start)
 
     _on_company_changed(0)
@@ -466,3 +466,19 @@ func _run_load() -> void:
             tree.set_meta(key, state[key])
     tree.set_meta("hashrace_resume_state", state)
     tree.change_scene_to_file("res://scenes/world.tscn")
+
+## A new campaign autosaves into the single slot after its first turn, so
+## warn before that replaces an existing saved campaign.
+func _on_start_pressed() -> void:
+    if RunSave.read(RunSave.slot(get_tree())).is_empty():
+        start_campaign()
+        return
+    var confirm := ConfirmationDialog.new()
+    confirm.title = "Replace saved campaign?"
+    confirm.dialog_text = "You have a saved campaign. A new campaign replaces it after its first turn.\nUse LOAD SAVED CAMPAIGN to continue it instead."
+    confirm.ok_button_text = "Start new campaign"
+    confirm.cancel_button_text = "Keep my save"
+    confirm.confirmed.connect(start_campaign)
+    confirm.canceled.connect(confirm.queue_free)
+    add_child(confirm)
+    confirm.popup_centered()

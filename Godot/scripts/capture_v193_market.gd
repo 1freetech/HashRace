@@ -83,6 +83,9 @@ func _run() -> void:
     var weak: Dictionary = rivals[weak_idx]
     weak["v193_start_cash"] = maxf(float(weak["cash"]), 200000.0)
     weak["cash"] = float(weak["v193_start_cash"]) * 0.12
+    # Standing is read from the rival's own books: a collapse means little
+    # cash, falling cash and heavy debt.
+    weak["debt"] = float(weak["v193_start_cash"]) * 3.0
     Dictionary(weak["personality"])["last_cash"] = float(weak["cash"]) * 1.6
     var weak_pos: Dictionary = world.call("_v193_rival_position", weak)
     if not _require(String(weak_pos["band"]) == "DISTRESSED", "collapsed rival is %s, not DISTRESSED" % String(weak_pos["band"])):
