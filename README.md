@@ -28,6 +28,8 @@ An asset counts as integrated only when a fresh run of the actual game visibly r
 
 ## Visual rules
 
+Every dialogue, description and HUD box is neon on black: neon orange titles, names and warnings, neon green text, black panels with neon borders. `Godot/autoloads/neon_ui.gd` applies this to every control as it appears, so new UI picks it up without extra styling.
+
 Campus composition comes before decorative detail. Infrastructure must be grounded, correctly scaled, inside world boundaries, and separated from characters, labels and unrelated objects. Roads are sparse industrial service roads. The zoomed-out silhouette should read as a mining and energy campus without relying on labels.
 
 ## Development and validation

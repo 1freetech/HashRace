@@ -131,6 +131,7 @@ const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const NightLights = preload("res://scripts/night_lights.gd")
 const TutorialBot = preload("res://scripts/tutorial_bot.gd")
+const NeonStyle = preload("res://autoloads/neon_ui.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
@@ -5360,3 +5361,19 @@ func _walk_input() -> Vector2:
     if tutorial_talking():
         return Vector2.ZERO
     return super._walk_input()
+
+# World name plates (buildings, representatives) match the neon UI: black
+# pill, neon orange name, neon green rule. See autoloads/neon_ui.gd.
+func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_size: int = 12, max_width: float = 240.0) -> void:
+    var font := ThemeDB.fallback_font
+    var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+    var w := minf(ceilf(text_size.x) + 18.0, max_width)
+    var h := float(font_size) + 9.0
+    var plate := Rect2((anchor - Vector2(w * 0.5, h - 4.0)).round(), Vector2(w, h))
+    var bg := Color(0.0, 0.0, 0.0, 0.92)
+    draw_rect(Rect2(plate.position + Vector2(1.0, 0.0), plate.size - Vector2(2.0, 0.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(0.0, 1.0), plate.size - Vector2(0.0, 2.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(2.0, plate.size.y + 1.0), Vector2(plate.size.x - 2.0, 2.0)), Color(0.0, 0.0, 0.0, 0.25), true)
+    draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), NeonStyle.GREEN, true)
+    var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
+    draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, NeonStyle.ORANGE)

@@ -352,8 +352,8 @@ func _draw() -> void:
         var label := "[E] TUTORIAL"
         var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
         var box := Rect2(Vector2(-w * 0.5 - 6.0, -size.y - 22.0), Vector2(w + 12.0, 20.0))
-        draw_rect(box, Color(0.02, 0.05, 0.07, 0.85), true)
-        draw_rect(box, Color("39dc75"), false, 1.0)
-        draw_string(font, Vector2(-w * 0.5, -size.y - 7.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ffd36e"))
+        draw_rect(box, Color(0.0, 0.0, 0.0, 0.92), true)
+        draw_rect(box, Color("39ff14"), false, 1.0)
+        draw_string(font, Vector2(-w * 0.5, -size.y - 7.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff7a1a"))
     if state == State.TALK and portrait != null:
         portrait.texture = frames[_current_frame()]

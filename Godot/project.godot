@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.7")
 
 [autoload]
 SceneManager="*res://autoloads/scene_manager.gd"
+NeonUI="*res://autoloads/neon_ui.gd"
 ExportedDieselProbe="*res://autoloads/exported_diesel_probe.gd"
 NpcReleaseProbe="*res://autoloads/npc_release_probe.gd"
 CampusAssetProbe="*res://autoloads/campus_asset_probe.gd"
