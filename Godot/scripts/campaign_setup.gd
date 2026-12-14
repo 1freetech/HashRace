@@ -18,6 +18,7 @@ var company_option: OptionButton
 var years_spin: SpinBox
 var skin_tone_option: OptionButton
 var suit_color_option: OptionButton
+var suit_secondary_option: OptionButton
 var gender_option: OptionButton
 var scouter_color_option: OptionButton
 var scouter_eye_option: OptionButton
@@ -169,15 +170,18 @@ func build_menu() -> void:
     hair_color_option = _identity_option(panel, Vector2(368, 487), 142.0, CharacterCustomization.hair_color_count(),
         func(i: int) -> String: return CharacterCustomization.hair_color_name(i), CharacterCustomization.DEFAULT_HAIR_COLOR)
 
-    # Row 3: suit and scouter.
-    _small_label(panel, "SUIT COLOR", Vector2(78, 535), 135.0)
-    suit_color_option = _identity_option(panel, Vector2(78, 556), 135.0, CharacterCustomization.SUIT_COLORS.size(),
+    # Row 3: suit (main + secondary) and scouter.
+    _small_label(panel, "SUIT COLOR", Vector2(78, 535), 100.0)
+    suit_color_option = _identity_option(panel, Vector2(78, 556), 100.0, CharacterCustomization.SUIT_COLORS.size(),
         func(i: int) -> String: return String(CharacterCustomization.SUIT_COLORS[i]["name"]), CharacterCustomization.DEFAULT_SUIT_COLOR)
-    _small_label(panel, "SCOUTER COLOR", Vector2(223, 535), 135.0)
-    scouter_color_option = _identity_option(panel, Vector2(223, 556), 135.0, CharacterCustomization.SCOUTER_COLORS.size(),
+    _small_label(panel, "SUIT 2ND COLOR", Vector2(186, 535), 100.0)
+    suit_secondary_option = _identity_option(panel, Vector2(186, 556), 100.0, CharacterCustomization.SUIT_SECONDARY_COLORS.size(),
+        func(i: int) -> String: return String(CharacterCustomization.SUIT_SECONDARY_COLORS[i]["name"]), CharacterCustomization.DEFAULT_SUIT_SECONDARY)
+    _small_label(panel, "SCOUTER COLOR", Vector2(294, 535), 100.0)
+    scouter_color_option = _identity_option(panel, Vector2(294, 556), 100.0, CharacterCustomization.SCOUTER_COLORS.size(),
         func(i: int) -> String: return String(CharacterCustomization.SCOUTER_COLORS[i]["name"]), CharacterCustomization.DEFAULT_SCOUTER_COLOR)
-    _small_label(panel, "SCOUTER EYE", Vector2(368, 535), 142.0)
-    scouter_eye_option = _identity_option(panel, Vector2(368, 556), 142.0, CharacterCustomization.SCOUTER_EYES.size(),
+    _small_label(panel, "SCOUTER EYE", Vector2(402, 535), 108.0)
+    scouter_eye_option = _identity_option(panel, Vector2(402, 556), 108.0, CharacterCustomization.SCOUTER_EYES.size(),
         func(i: int) -> String: return String(CharacterCustomization.SCOUTER_EYES[i]["name"]), CharacterCustomization.DEFAULT_SCOUTER_EYE)
 
     character_summary = Label.new()
@@ -275,6 +279,10 @@ func _identity_option(parent: Control, pos: Vector2, width: float, count: int, n
     option.position = pos
     option.size = Vector2(width, 40)
     option.add_theme_font_size_override("font_size", 12)
+    # Keep the column width: long names clip instead of widening the box.
+    option.fit_to_longest_item = false
+    option.clip_text = true
+    option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     for i in range(count):
         option.add_item(String(namer.call(i)), i)
     option.select(default_idx)
@@ -325,17 +333,19 @@ func _on_character_changed(_index: int) -> void:
     var scouter_color_idx: int = scouter_color_option.get_item_id(scouter_color_option.selected)
     var scouter_eye_idx: int = scouter_eye_option.get_item_id(scouter_eye_option.selected)
     var suit_color_idx: int = suit_color_option.get_item_id(suit_color_option.selected)
+    var suit_secondary_idx: int = suit_secondary_option.get_item_id(suit_secondary_option.selected)
     var hair_style_idx: int = hair_style_option.get_item_id(hair_style_option.selected)
     var hair_color_idx: int = hair_color_option.get_item_id(hair_color_option.selected)
     var person_name := String(CharacterCustomization.preset(preset_idx)["name"])
     if not _preset_matches():
         person_name = "Custom"
     preset_label.text = person_name
-    character_summary.text = "%s skin  •  %s %s hair  •  %s suit  •  %s\n%s scouter / %s" % [
+    character_summary.text = "%s skin  •  %s %s hair  •  %s / %s suit  •  %s\n%s scouter / %s" % [
         String(CharacterCustomization.skin_tone(skin_idx)["name"]),
         CharacterCustomization.hair_color_name(hair_color_idx),
         CharacterCustomization.hair_style_name(hair_style_idx).to_lower(),
         String(CharacterCustomization.suit_color(suit_color_idx)["name"]),
+        String(CharacterCustomization.suit_secondary(suit_secondary_idx)["name"]),
         String(CharacterCustomization.gender(gender_idx)["name"]),
         String(CharacterCustomization.scouter_color(scouter_color_idx)["name"]),
         String(CharacterCustomization.scouter_eye(scouter_eye_idx)["name"])
@@ -350,7 +360,8 @@ func _on_character_changed(_index: int) -> void:
             suit_color_idx,
             hair_style_idx,
             hair_color_idx,
-            person_name
+            person_name,
+            suit_secondary_idx
         )
 
 func _selected_years() -> int:
@@ -388,6 +399,7 @@ func start_campaign() -> void:
     get_tree().set_meta("hashrace_campaign_years", years)
     get_tree().set_meta("hashrace_character_skin_tone", skin_tone_option.get_item_id(skin_tone_option.selected))
     get_tree().set_meta("hashrace_character_suit_color", suit_color_option.get_item_id(suit_color_option.selected))
+    get_tree().set_meta("hashrace_character_suit_secondary", suit_secondary_option.get_item_id(suit_secondary_option.selected))
     get_tree().set_meta("hashrace_character_gender", gender_option.get_item_id(gender_option.selected))
     get_tree().set_meta("hashrace_character_outfit", CharacterCustomization.DEFAULT_OUTFIT)
     get_tree().set_meta("hashrace_character_scouter_color", scouter_color_option.get_item_id(scouter_color_option.selected))
@@ -412,6 +424,11 @@ func debug_character_preview_scouter_selection() -> Vector2i:
     if not is_instance_valid(character_preview):
         return Vector2i(-1, -1)
     return Vector2i(int(character_preview.scouter_color_idx), int(character_preview.scouter_eye_idx))
+
+func debug_character_preview_suit_secondary() -> int:
+    if not is_instance_valid(character_preview):
+        return -1
+    return int(character_preview.suit_secondary_idx)
 
 func debug_character_preview_suit_color() -> int:
     if not is_instance_valid(character_preview):

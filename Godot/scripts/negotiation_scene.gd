@@ -314,7 +314,8 @@ func _player_look() -> Dictionary:
     var tree := get_tree()
     var state := {}
     var metas := {"skin_tone_idx": "skin_tone", "hair_style_idx": "hair_style", "hair_color_idx": "hair_color",
-        "suit_color_idx": "suit_color", "scouter_color_idx": "scouter_color"}
+        "suit_color_idx": "suit_color", "scouter_color_idx": "scouter_color",
+        "suit_secondary_idx": "suit_secondary"}
     for key in metas:
         var meta := "hashrace_character_" + String(metas[key])
         if tree != null and tree.has_meta(meta):

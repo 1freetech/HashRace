@@ -11,6 +11,7 @@ var outfit_idx: int = CharacterCustomization.DEFAULT_OUTFIT
 var scouter_color_idx: int = CharacterCustomization.DEFAULT_SCOUTER_COLOR
 var scouter_eye_idx: int = CharacterCustomization.DEFAULT_SCOUTER_EYE
 var suit_color_idx: int = CharacterCustomization.DEFAULT_SUIT_COLOR
+var suit_secondary_idx: int = CharacterCustomization.DEFAULT_SUIT_SECONDARY
 var hair_style_idx: int = CharacterCustomization.DEFAULT_HAIR_STYLE
 var hair_color_idx: int = CharacterCustomization.DEFAULT_HAIR_COLOR
 var display_name: String = ""
@@ -37,8 +38,10 @@ func set_character(
     new_suit_color_idx: int = CharacterCustomization.DEFAULT_SUIT_COLOR,
     new_hair_style_idx: int = CharacterCustomization.DEFAULT_HAIR_STYLE,
     new_hair_color_idx: int = CharacterCustomization.DEFAULT_HAIR_COLOR,
-    new_display_name: String = ""
+    new_display_name: String = "",
+    new_suit_secondary_idx: int = CharacterCustomization.DEFAULT_SUIT_SECONDARY
 ) -> void:
+    suit_secondary_idx = new_suit_secondary_idx
     skin_idx = new_skin_idx
     gender_idx = new_gender_idx
     outfit_idx = new_outfit_idx
@@ -69,6 +72,7 @@ func _rebuild_texture() -> void:
     var state := {
         "skin_tone_idx": skin_idx, "suit_color_idx": suit_color_idx, "scouter_color_idx": scouter_color_idx,
         "outfit_idx": outfit_idx, "hair_style_idx": hair_style_idx, "hair_color_idx": hair_color_idx,
+        "suit_secondary_idx": suit_secondary_idx,
     }
     preview_texture = CharacterVariants.build_texture(CharacterCustomization.look_for(state))
     if preview_texture == null:

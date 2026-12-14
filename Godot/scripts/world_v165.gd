@@ -3464,7 +3464,7 @@ func _run_save() -> bool:
         "inventory_deployed": infrastructure_inventory.deployed, "market_rng": v193_rng.state})
     for key in ["hashrace_character_skin_tone", "hashrace_character_suit_color", "hashrace_character_gender",
         "hashrace_character_outfit", "hashrace_character_scouter_color", "hashrace_character_scouter_eye",
-        "hashrace_character_hair_style", "hashrace_character_hair_color"]:
+        "hashrace_character_hair_style", "hashrace_character_hair_color", "hashrace_character_suit_secondary"]:
         if get_tree().has_meta(key):
             state[key] = get_tree().get_meta(key)
     return RunSave.write(state, RunSave.slot(get_tree()))

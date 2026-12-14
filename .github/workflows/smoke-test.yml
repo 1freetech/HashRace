@@ -82,6 +82,12 @@ jobs:
           timeout 240s godot --headless --path Godot --script res://tests/test_tutorial_bot.gd 2>&1 | tee /tmp/hashrace-tutorial.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TUTORIAL BOT FAIL" /tmp/hashrace-tutorial.log; then exit 1; fi
           grep -q "TUTORIAL BOT PASS" /tmp/hashrace-tutorial.log
+      - name: Validate suit secondary color (armor plates and ear cups)
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_suit_secondary.gd 2>&1 | tee /tmp/hashrace-suit2.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|SUIT SECONDARY FAIL" /tmp/hashrace-suit2.log; then exit 1; fi
+          grep -q "SUIT SECONDARY PASS" /tmp/hashrace-suit2.log
       - name: Validate rival representatives stand on dry land
         run: |
           set -euo pipefail

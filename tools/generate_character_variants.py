@@ -575,6 +575,22 @@ def crisp_fringe(cell: np.ndarray) -> np.ndarray:
 # classification and restyling
 # ---------------------------------------------------------------------------
 
+def ear_cups(headphones: np.ndarray, skin: np.ndarray) -> np.ndarray:
+    """White head pixels in components that do not touch skin (not eye whites)."""
+    out = np.zeros_like(headphones)
+    seen = np.zeros_like(headphones)
+    for y, x in zip(*np.nonzero(headphones)):
+        if seen[y, x]:
+            continue
+        seed = np.zeros_like(headphones)
+        seed[y, x] = True
+        comp = flood(headphones, seed)
+        seen |= comp
+        if not (neighbours_any(comp) & ~comp & skin).any():
+            out |= comp
+    return out
+
+
 def classify(cell: np.ndarray):
     h_, s_, v_ = hsv(cell)
     alpha = cell[..., 3]
@@ -600,6 +616,10 @@ def classify(cell: np.ndarray):
     hair = (hair & ~outline) | inner
     cls[accent] = C_ACCENT
     cls[armor] = C_ARMOR
+    # The headphone ear cups share the white armour's colour, so the suit's
+    # secondary colour recolours them too. Eye whites are also white and sit
+    # in the head band, but they border skin; the ear cups never do.
+    cls[ear_cups(headphones, skin)] = C_ARMOR
     cls[skin] = C_SKIN
     cls[scouter] = C_SCOUTER
     cls[hair] = C_HAIR

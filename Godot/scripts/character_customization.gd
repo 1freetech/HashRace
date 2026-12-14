@@ -7,6 +7,7 @@ const DEFAULT_OUTFIT: int = 0
 const DEFAULT_SCOUTER_COLOR: int = 0
 const DEFAULT_SCOUTER_EYE: int = 1
 const DEFAULT_SUIT_COLOR: int = 1
+const DEFAULT_SUIT_SECONDARY: int = 0
 const DEFAULT_HAIR_STYLE: int = 0
 const DEFAULT_HAIR_COLOR: int = 0
 const DEFAULT_PRESET: int = 0
@@ -60,6 +61,21 @@ const SUIT_COLORS: Array = [
     {"id":"black", "name":"Black", "color":Color("33373e")}
 ]
 
+# Secondary suit color: the white armour plates and the headphone ear cups.
+# Entry 0 keeps whatever armour colour the equipped outfit uses.
+const SUIT_SECONDARY_COLORS: Array = [
+    {"id":"outfit", "name":"White (Outfit)", "color":Color("f4f6f7")},
+    {"id":"black", "name":"Black", "color":Color("33373e")},
+    {"id":"gunmetal", "name":"Gunmetal", "color":Color("6b7480")},
+    {"id":"neon_green", "name":"Neon Green", "color":Color("39ff75")},
+    {"id":"neon_orange", "name":"Neon Orange", "color":Color("ff7a1a")},
+    {"id":"electric_blue", "name":"Electric Blue", "color":Color("4b7cff")},
+    {"id":"cyan", "name":"Cyan", "color":Color("52e7ff")},
+    {"id":"violet", "name":"Violet", "color":Color("bd8cff")},
+    {"id":"red", "name":"Red", "color":Color("ff5c68")},
+    {"id":"gold", "name":"Gold", "color":Color("ffd36e")}
+]
+
 # Skin tone, gender/presentation and scouter settings are free identity choices.
 # Outfit skins are gameplay cosmetics purchased with company cash after the
 # campaign begins.
@@ -105,6 +121,16 @@ static func hair_color_count() -> int:
 static func preset(index: int) -> Dictionary:
     return CHARACTER_PRESETS[clampi(index, 0, CHARACTER_PRESETS.size() - 1)]
 
+static func suit_secondary(index: int) -> Dictionary:
+    return SUIT_SECONDARY_COLORS[clampi(index, 0, SUIT_SECONDARY_COLORS.size() - 1)]
+
+## Armour plates and ear cups: the chosen secondary colour, or the outfit's own.
+static func suit_armor(state: Dictionary) -> Color:
+    var idx := int(state.get("suit_secondary_idx", DEFAULT_SUIT_SECONDARY))
+    if idx > 0:
+        return Color(suit_secondary(idx)["color"])
+    return outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT)))
+
 static func outfit_armor(index: int) -> Color:
     return Color(outfit(index).get("armor", Color("f4f6f7")))
 
@@ -115,7 +141,7 @@ static func look_for(state: Dictionary) -> Dictionary:
         "hair_style": int(state.get("hair_style_idx", DEFAULT_HAIR_STYLE)),
         "hair_color": int(state.get("hair_color_idx", DEFAULT_HAIR_COLOR)),
         "accent": Color(suit_color(int(state.get("suit_color_idx", DEFAULT_SUIT_COLOR)))["color"]),
-        "armor": outfit_armor(int(state.get("outfit_idx", DEFAULT_OUTFIT))),
+        "armor": suit_armor(state),
         "lens": scouter_lens_color(int(state.get("scouter_color_idx", DEFAULT_SCOUTER_COLOR))),
         "hat": Palettes.HAT_DEFAULT,
     }
