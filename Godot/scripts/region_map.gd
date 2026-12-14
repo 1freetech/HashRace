@@ -1036,20 +1036,46 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "UPGRADE COOLING", "call": _world_action("_upgrade_cooling")})
         "asic_market":
             var m: Dictionary = _w("rgn_machine_info")
-            panel_body.text = "Platform: %s • %.0f TH/s • %.2f kW • %s each.\nFleet %s / %s slots • room for %s more (limited by slots and energized MW).\nBUY installs today. BY SEA is 12%% cheaper: the miners come off the factory in 40 ft containers (400 a box) on the HASH TRADER, sit at this port's quay for the last 20 days and are installed after 45." % [String(m["name"]), float(m["th"]), float(m["kw"]), money.call(float(m["unit_price"])), str(int(m["fleet"])), str(int(m["slots"])), str(int(m["room"]))]
+            var model_note := ""
+            if m.has("jth"):
+                var payback := "unprofitable now" if float(m["payback_days"]) < 0.0 else "payback %d days" % int(float(m["payback_days"]))
+                model_note = "MODEL %d/%d: %s%s • %s cooled • %.0f TH/s • %.2f kW • %.1f J/TH (frontier %.1f) • %s each\nNow $%.2f/day per machine, %s • after next halving $%.2f/day.\n" % [int(m["model_idx"]) + 1, int(m["model_count"]), String(m["name"]), " (projected)" if bool(m["projected"]) else "", String(m["cooling"]), float(m["th"]), float(m["kw"]), float(m["jth"]), float(m["frontier_jth"]), money.call(float(m["unit_price"])), float(m["profit_day"]), payback, float(m["profit_after_cut"])]
+                actions.append({"label": "◀ PREV MODEL", "call": _wa("rgn_asic_cycle", [-1])})
+                actions.append({"label": "NEXT MODEL ▶", "call": _wa("rgn_asic_cycle", [1])})
+            var platform_text := "Platform: %s • %.0f TH/s • %.2f kW • %s each.\nFleet %s / %s slots • room for %s more (limited by slots and energized MW).\nBUY installs today. BY SEA is 12%% cheaper: the miners come off the factory in 40 ft containers (400 a box) on the HASH TRADER, sit at this port's quay for the last 20 days and are installed after 45." % [String(m["name"]), float(m["th"]), float(m["kw"]), money.call(float(m["unit_price"])), str(int(m["fleet"])), str(int(m["slots"])), str(int(m["room"]))]
+            if model_note != "":
+                platform_text = platform_text.substr(platform_text.find("\n") + 1)
+            panel_body.text = model_note + platform_text
             for n in [10, 100, 1000, 10000, 100000]:
                 actions.append({"label": "BUY %s" % _group(n), "call": _wa("rgn_buy_miners", [n])})
             actions.append({"label": "FILL ALL ROOM", "call": _wa("rgn_fill_miners")})
             if not bool(m["top"]):
                 actions.append({"label": "UNLOCK NEXT PLATFORM", "call": _world_action("_upgrade_machine_tier")})
+            if world.has_method("rgn_asic_lots_info"):
+                for row in _w("rgn_asic_lots_info"):
+                    var lot: Dictionary = row
+                    actions.append({"label": "PLACE %s\n%s" % [String(lot["name"]), String(lot["site_name"]).left(26)], "call": _wa("rgn_asic_place_cycle", [String(lot["id"])])})
             if world.has_method("rgn_order_sea_miners"):
                 for n2 in [1000, 10000, 100000]:
                     var boxes := int(ceil(float(n2) / 400.0))
                     actions.append({"label": "SHIP %s BY SEA\n%d box%s • 45 days" % [_group(n2), boxes, "" if boxes == 1 else "es"], "call": _wa("rgn_order_sea_miners", [n2])})
         "used_auction":
-            panel_body.text = "Used miner auction: current-platform machines at 35% off. Shipped in 30 days; about 5% arrive dead."
+            panel_body.text = "Used miner auction: the model picked at the ASIC Market, 35% off. Shipped in 30 days; about 5% arrive dead."
             for n in [100, 1000, 10000]:
                 actions.append({"label": "BID ON %s USED" % _group(n), "call": _wa("rgn_order_used_miners", [n])})
+            if world.has_method("rgn_asic_lots_info"):
+                var sale_lines: Array = []
+                for row in _w("rgn_asic_lots_info"):
+                    var lot: Dictionary = row
+                    var q: Dictionary = lot["sale"]
+                    if q.is_empty() or int(q["count"]) <= 0:
+                        continue
+                    sale_lines.append("%s × %s: %s each from %s" % [_group(int(lot["count"])), String(lot["name"]), money.call(float(q["unit"])), String(q["buyer"])])
+                    var half := maxi(1, int(lot["count"]) / 2)
+                    actions.append({"label": "SELL %s %s" % [_group(half), String(lot["name"])], "call": _wa("rgn_asic_sell", [String(lot["id"]), half])})
+                    actions.append({"label": "SELL ALL %s" % String(lot["name"]), "call": _wa("rgn_asic_sell", [String(lot["id"]), int(lot["count"])])})
+                if not sale_lines.is_empty():
+                    panel_body.text += "\nSELL: rivals buy machines their strategy would buy (weak companies take cheap air, strong ones only efficient); otherwise a broker pays half. Prices run +20% before a halving, -30% after.\n" + "\n".join(sale_lines)
         "transformer_yard":
             panel_body.text = "Transformer yard: big power transformers have long lead times. A site can only build up to its grid limit; order the next substation early."
             for i in range(Catalog.site_count()):
@@ -1062,7 +1088,7 @@ func _open(b: Dictionary) -> void:
             if actions.is_empty():
                 panel_body.text += "\nClaim a site on the Frontier (west) or buy a parcel in Sage Flats first."
         "scrap":
-            panel_body.text = "Scrap & recycler: sell miners for 10% of their price to free slots and power."
+            panel_body.text = "Scrap & recycler: your least efficient miners go first, for 10% of their used-market value, to free slots and power."
             for n in [10, 100, 1000]:
                 actions.append({"label": "SCRAP %s" % _group(n), "call": _wa("rgn_scrap_miners", [n])})
         "dock":

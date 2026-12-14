@@ -203,12 +203,19 @@ func _simulate_rivals_scaled(days:float)->void:
 func _advance_market_scaled(days:float,halving_happened:bool)->String:
     var scale:=sqrt(days/DAYS_PER_QUARTER)
     federal_rate=clampf(federal_rate+randf_range(-0.0035,0.0035)*scale,0.005,0.085)
-    btc_price=maxf(8000,btc_price*maxf(0.72,1+randf_range(-0.12,0.18)*scale))
-    land_price_per_acre=maxf(1800,land_price_per_acre*maxf(0.80,1+randf_range(-0.025,0.040)*scale))
-    energy_market_index=clampf(energy_market_index*(1+randf_range(-0.06,0.07)*scale),0.72,1.45)
-    network_hashrate_th*=maxf(0.90,1+randf_range(-0.015,0.075)*scale)
-    average_fees_btc=clampf(average_fees_btc*maxf(0.50,1+randf_range(-0.28,0.38)*scale),0.04,0.85)
+    # Trends grow with elapsed days; only random swings use the square-root
+    # scale. Otherwise shorter turns compound the trend far faster per year.
+    btc_price=maxf(8000,btc_price*maxf(0.72,_market_step(0.02,0.15,days,scale)))
+    land_price_per_acre=maxf(1800,land_price_per_acre*maxf(0.80,_market_step(0.0075,0.0325,days,scale)))
+    energy_market_index=clampf(energy_market_index*_market_step(0.005,0.065,days,scale),0.72,1.45)
+    network_hashrate_th*=maxf(0.90,_market_step(0.01,0.045,days,scale))
+    average_fees_btc=clampf(average_fees_btc*maxf(0.50,_market_step(0.05,0.33,days,scale)),0.04,0.85)
     return "Fed %.2f%% • BTC $%d • land $%d/acre."%[federal_rate*100,int(btc_price),int(land_price_per_acre)]
+
+## One market move: trend per quarter, scaled linearly by days, plus a
+## zero-mean swing scaled by the square root of the turn length.
+func _market_step(trend:float,swing:float,days:float,scale:float)->float:
+    return 1.0+trend*days/DAYS_PER_QUARTER+randf_range(-swing,swing)*scale
 
 func _refresh_ui()->void:
     super._refresh_ui()

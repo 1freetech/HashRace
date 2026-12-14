@@ -129,6 +129,7 @@ const ImaniArt = preload("res://scripts/imani_vale_art.gd")
 const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
+const NightLights = preload("res://scripts/night_lights.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
@@ -2021,22 +2022,27 @@ func _open_rival_rep(entity: Dictionary) -> void:
     var rival: Dictionary = rivals[rival_idx]
     if bool(rival.get("merged", false)):
         super._open_rival_rep(entity)
+        var owner := int(rival.get("acquired_by", -1))
+        if owner >= 0 and owner < rivals.size():
+            dialog_text.text = "%s now works for %s, which took over %s in a hostile deal. Its founder, %s, cashed out." % [
+                _v193_rival_rep_name(rival), String(rivals[owner]["name"]), String(rival["name"]), String(_founder(rival)["name"])]
         return
     var relationship := _v165_rival_relationship(rival_idx)
     super._open_rival_rep(entity)
     var contract_count := _v165_rival_contract_count(rival_idx)
-    dialog_text.text += "\n\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d\nBetter history improves deal leverage and merger positioning. Choose the resource you actually need." % [relationship, contract_count]
+    dialog_text.text += "\nRELATIONSHIP %d/100 • ACTIVE CONTRACTS %d (better history, better deal leverage)" % [relationship, contract_count]
+    # The four deal types sit behind MAKE A DEAL so the row fits the box.
     var actions: Array = [
-        {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
-        {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
-        {"label":"BUY ASIC LOT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
-        {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        {"label":"MAKE A DEAL", "call":Callable(self, "_founder_deal_menu").bind(rival_idx)},
         {"label":"VIEW COMPANY", "call":Callable(self, "_open_rival").bind(entity)}
     ]
     if not merger_used:
         actions.append({"label":"PROPOSE MERGER", "call":Callable(self, "_merge_rival").bind(rival_idx)})
     _v193_decorate_rival_rep(rival_idx, actions)
+    _founder_decorate_rep(rival_idx, actions)
+    founder_rep_actions = actions
     _set_actions(actions)
+    _fit_energy_action_row()
 
 func _v165_rival_contract_count(rival_idx: int) -> int:
     var count := 0
@@ -2117,7 +2123,8 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
             context["reward_mw"] = mw
             context["deal_label"] = "CAPACITY SWAP"
             context["target_asset_label"] = "%.2f MW FLEX CAPACITY" % mw
-    company_news = "%s opened %s talks. Relationship %d/100." % [String(rival.get("name", "Rival")), String(context["deal_label"]), relationship]
+    var founder_note := _founder_adjust_deal(rival_idx, deal_type, context)
+    company_news = "%s opened %s talks. Relationship %d/100.%s" % [String(rival.get("name", "Rival")), String(context["deal_label"]), relationship, founder_note]
     _feedback(company_news)
     return negotiation_manager.call("launch", self, context) as Node
 
@@ -2254,6 +2261,7 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    _clock_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -2503,6 +2511,8 @@ func _period_dispatch(days: float) -> Dictionary:
 
 func _scaled_financial_preview(days: float) -> Dictionary:
     var preview := super._scaled_financial_preview(days)
+    _asic_apply_power_placement(preview)
+    _intraday_apply(preview, days)
     var tank_active := infrastructure_inventory.deployed_quantity(FuelTankArt.ITEM_ID) > 0 and _reserved_fuel_mwh() > 0.0
     var feeder_active := infrastructure_inventory.deployed_quantity(TransformerArt.ITEM_ID) > 0
     var dispatch := _period_dispatch(days) if tank_active or feeder_active else {}
@@ -2527,6 +2537,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
 func _end_quarter() -> void:
     var previous_days := elapsed_campaign_days
     var previous_epoch := rgn_halving_number(rgn_block_height())
+    var cash_before := float(player.get("cash", 0.0))
     var days := minf(turn_length_days(), maxf(0.0, float(campaign_years) * DAYS_PER_YEAR - elapsed_campaign_days))
     var spent := float(_period_dispatch(days)["fuel_draw_mwh"]) if live_quarter_confirmation_pending and not campaign_complete else 0.0
     super._end_quarter()
@@ -2535,16 +2546,31 @@ func _end_quarter() -> void:
         _refresh_ui()
         if not campaign_complete:
             dialog_text.text += "\nDiesel reserve used %.2f MWh • %.2f MWh remaining." % [spent, _reserved_fuel_mwh()]
+    if elapsed_campaign_days > previous_days:
+        player["standing_last_cash"] = cash_before
+        var advanced := elapsed_campaign_days - previous_days
+        # The operator's day-to-day (energy, focus, routines) lives in a layer
+        # below the one that settles turns, so it never ran: apply it here.
+        if has_method("_apply_elapsed_life"):
+            call("_apply_elapsed_life", advanced)
+        _econ_after_settle(advanced)
+        _clock_after_settle()
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
+            _clock_alert("HALVING at block %s: the subsidy is now %s BTC. Check your margin (F6)." % [_rgn_group(rgn_block_height()), _rgn_btc_text(block_subsidy_btc)], "pause")
             run_halvings += cuts
             run_last_halving = elapsed_campaign_days
             _rgn_news("HALVING: subsidy cut; liquidation pricing now active.")
+            for model in AsicCatalog.generation(run_halvings):
+                _rgn_news("NEW GENERATION: %s ships: %.0f TH/s at %.1f J/TH, %s." % [String(model["name"]), float(model["th"]), float(model["jth"]), _rgn_money(_asic_list_price(model))])
             if is_instance_valid(dialog_text):
                 dialog_text.text += "\nHALVING: cheaper ASICs and land; check your post-cut margin (F6)."
         _run_check_goal()
-        _run_save()
+        # Under the clock a day settles every second: save monthly, not daily.
+        if not clock_quiet or elapsed_campaign_days - clock_last_save_day >= 30.0:
+            if _run_save():
+                clock_last_save_day = elapsed_campaign_days
 
 # ---------------------------------------------------------------------------
 # v0.191 polish: speaker portraits in the dialog box, and readable amounts.
@@ -2566,6 +2592,8 @@ func _open_entity(idx: int) -> void:
         if kind == "rival_rep" or kind == "partner_rep":
             person = _npc_cast_index(e)
     _v191_set_portrait(person)
+    if person >= 0 and String((entities[idx] as Dictionary).get("kind", "")) == "rival_rep":
+        _founder_tall_dialog()
     if person >= 0 and is_instance_valid(dialog_text):
         var e2: Dictionary = entities[idx]
         var pitch := _v192_pitch_for(e2)
@@ -2573,6 +2601,11 @@ func _open_entity(idx: int) -> void:
         dialog_text.text = "\u201c%s\u201d\n\n%s" % [pitch, dialog_text.text]
 
 func _open_message(title_text: String, body_text: String) -> void:
+    if clock_quiet and title_text != "CAMPAIGN COMPLETE":
+        # Clock settlements report through news and the HUD, not a popup.
+        return
+    if clock_quiet:
+        clock_speed = GameClock.PAUSE
     super._open_message(title_text, body_text)
     _v191_set_portrait(-1)
 
@@ -2837,27 +2870,35 @@ func _v193_rival_position(rival: Dictionary) -> Dictionary:
     var cash := float(rival.get("cash", 0.0))
     if not rival.has("v193_start_cash"):
         rival["v193_start_cash"] = maxf(cash, 50000.0)
-    var start := float(rival["v193_start_cash"])
-    var cash_term := clampf(log(maxf(cash, 1000.0) / start) / log(2.0), -1.5, 1.0)
+    # Standing comes from the rival's own books (systems/company_standing.gd),
+    # not from comparing it with the player.
+    _asic_rival_sync(rival)
+    var lots: Array = rival.get("asic_lots", [])
+    var power := _asic_rival_power()
+    var debt := float(rival.get("debt", 0.0))
+    var margin := RunEconomy.lots_margin(lots, float(rival.get("mw", 0.0)) * 1000.0, debt, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, power)
+    var opex := 0.0
+    var fleet_value := 0.0
+    var frontier := _asic_frontier()
+    for raw in lots:
+        var lot: Dictionary = raw
+        opex += float(lot["count"]) * (0.38 + float(lot["kw"]) * 1.06 * 24.0 * power)
+        fleet_value += float(lot["count"]) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+    var assets := maxf(0.0, cash) + fleet_value + float(rival.get("mw", 0.0)) * 90000.0
     var personality: Dictionary = rival.get("personality", {}) if rival.get("personality", {}) is Dictionary else {}
     var last := float(personality.get("last_cash", cash))
-    var trend := clampf((cash - last) / maxf(last, 1000.0) * 4.0, -1.0, 1.0)
-    var rival_assets := cash + float(rival.get("machines", 0)) * 700.0 + float(rival.get("mw", 0.0)) * 90000.0
-    var size_term := clampf(log(maxf(rival_assets, 1000.0) / maxf(_asset_value(), 1000.0)) / log(2.0), -1.0, 1.0)
-    var score := clampf(0.5 * cash_term + 0.2 * trend + 0.3 * size_term, -1.0, 1.0)
-    var reasons: Array[String] = []
-    var change := cash / start - 1.0
-    if absf(change) >= 0.15:
-        reasons.append("cash %s %d%% since launch" % ["down" if change < 0.0 else "up", int(absf(change) * 100.0)])
-    if trend <= -0.3:
-        reasons.append("losing money this month")
-    elif trend >= 0.3:
-        reasons.append("strong month")
-    if size_term >= 0.4:
-        reasons.append("bigger than you")
-    elif size_term <= -0.4:
-        reasons.append("smaller than you")
-    return {"score": score, "band": _v193_band(score), "reason": ", ".join(reasons) if not reasons.is_empty() else "steady books"}
+    return CompanyStanding.evaluate(cash, debt, margin, opex, assets, CompanyStanding.fleet_jth(lots), frontier, last)
+
+## The player's standing, on the same books-only rule as every rival.
+func rgn_company_standing() -> Dictionary:
+    if player.is_empty():
+        return {"score": 0.0, "band": "STABLE", "reason": ""}
+    _asic_sync()
+    var daily := float(_scaled_financial_preview(1.0).get("profit", 0.0))
+    var opex := float(player.get("machines", 0)) * 0.38 + _machine_load_kw() * 24.0 * _effective_power_cost()
+    var last := float(player.get("standing_last_cash", player.get("cash", 0.0)))
+    return CompanyStanding.evaluate(float(player.get("cash", 0.0)), float(player.get("debt", 0.0)), daily, opex,
+        _asset_value(), CompanyStanding.fleet_jth(player.get("asic_lots", [])), _asic_frontier(), last)
 
 func _v193_band(score: float) -> String:
     if score <= -0.45:
@@ -2915,12 +2956,15 @@ func _merge_rival(rival_idx: int) -> void:
     var factor := _v193_fire_sale_factor(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else 1.0
     var cash_before := float(player.get("cash", 0.0))
     v193_merge_target = rival_idx
+    _asic_begin_intake(_asic_rival_main_lot(rivals[rival_idx]) if rival_idx >= 0 and rival_idx < rivals.size() else {})
     super._merge_rival(rival_idx)
+    _asic_end_intake()
     v193_merge_target = -1
     if not was_merged and rival_idx >= 0 and rival_idx < rivals.size() and bool(rivals[rival_idx].get("merged", false)):
         var paid := maxf(0.0, cash_before - float(player.get("cash", 0.0)))
         var how := "in a fire sale" if factor < 1.0 else "in a blockbuster merger"
         _v193_post("%s ACQUIRES %s %s for %s" % [String(player.get("name", "You")).to_upper(), String(rivals[rival_idx]["name"]), how, _v193_short(paid)])
+        _founder_on_buyout(rival_idx, paid)
         _run_check_goal()
 
 func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
@@ -2958,22 +3002,27 @@ func _simulate_rivals_scaled(days: float) -> void:
     while v193_days >= 30.0:
         v193_days -= 30.0
         _v193_market_month()
+        _founders_month()
 
 func _run_rival_month(rival: Dictionary) -> void:
     if bool(rival.get("receivership", false)):
         return
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
-        var margin := RunEconomy.rival_margin(rival, MACHINES, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index)
+        _asic_rival_sync(rival)
+        var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(rival))
         rival["cash"] = float(rival["cash"]) + margin * 30.0
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
-            var loan := float(rival["cash"]) * 0.15
+            # How much a founder borrows into the boom is their temper.
+            var loan := float(rival["cash"]) * float(RivalFounders.archetype(_founder_kind(rival))["leverage"])
             rival["debt"] = float(rival.get("debt", 0.0)) + loan
             rival["cash"] = float(rival["cash"]) + loan
         if float(rival["cash"]) <= 0.0:
             rival["receivership"] = true
             rival["cash"] = 0.0
             _rgn_news("%s enters receivership; assets available through fire-sale acquisition." % String(rival["name"]))
+            _clock_alert("RECEIVERSHIP: %s has run out of cash. Rescue it or buy it at its rep." % String(rival["name"]), "pause")
             return
+        _asic_rival_operate(rival)
     var before := {
         "cash": float(rival.get("cash", 0.0)), "machines": int(rival.get("machines", 0)),
         "mw": float(rival.get("mw", 0.0)), "acres": float(rival.get("acres", 0.0)),
@@ -2983,6 +3032,7 @@ func _run_rival_month(rival: Dictionary) -> void:
     super._run_rival_month(rival)
     if bool(rival.get("merged", false)):
         return
+    _asic_rival_sync(rival)
     _v193_report_rival_month(rival, before)
     _v193_ai_deal(rival)
     var band := String(_v193_rival_position(rival)["band"])
@@ -2990,6 +3040,7 @@ func _run_rival_month(rival: Dictionary) -> void:
         _v193_post("%s explores strategic alternatives amid cash crunch" % String(rival["name"]))
     elif band == "DOMINANT" and String(rival.get("v193_band", "")) != "DOMINANT":
         _v193_post("%s now the one to beat; analysts call it the hashrate leader" % String(rival["name"]))
+        _rgn_news(_founder_says(rival, "dominant"))
     rival["v193_band"] = band
 
 func _v193_report_rival_month(rival: Dictionary, before: Dictionary) -> void:
@@ -3287,6 +3338,13 @@ func _input(event: InputEvent) -> void:
     var key := event as InputEventKey
     if not key.pressed or key.echo:
         return
+    if key.keycode in [KEY_P, KEY_COMMA, KEY_PERIOD] and run_ready and not _negotiation_is_active() and get_viewport().gui_get_focus_owner() == null:
+        if key.keycode == KEY_P:
+            clock_set_speed(clock_resume_speed if clock_speed == GameClock.PAUSE else GameClock.PAUSE)
+        else:
+            clock_set_speed(clampi(clock_speed + (1 if key.keycode == KEY_PERIOD else -1), GameClock.PAUSE, GameClock.WEEK))
+        get_viewport().set_input_as_handled()
+        return
     if key.keycode == KEY_F5:
         _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
         get_viewport().set_input_as_handled()
@@ -3420,7 +3478,7 @@ func _run_check_goal() -> void:
         _rgn_toast("VICTORY! Objective achieved. You may continue playing.")
 
 func _run_report() -> void:
-    var m: Dictionary = MACHINES[int(player["machine_tier"])]
+    var m: Dictionary = _asic_buy_model()
     var fleet := maxf(1.0, float(player["machines"]))
     var th := _hashrate_th() / fleet if int(player["machines"]) > 0 else float(m["th"])
     var kw := _machine_load_kw() / fleet if int(player["machines"]) > 0 else float(m["kw"]) * 1.06
@@ -3430,12 +3488,16 @@ func _run_report() -> void:
     _open_message("HALVING CAMPAIGN", "%s | %s market | %s\n%s (%s)\nHalvings: %d/3 | Global share: %.5f%%\n%s | %.2f J/TH | $%.2f/day operating margin\nBreak-even power $%.4f/kWh | payback %s\nNext subsidy cut: $%.2f/day margin; break-even $%.4f/kWh.\nF5 save • load from campaign setup." % [
         _run_phase(), run_market.to_upper(), "COMPLETE" if run_won else "IN PROGRESS",
         String(goal.get(run_goal, run_goal)), run_region, run_halvings, _run_share() * 100.0,
-        String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
+        "Fleet average" if int(player["machines"]) > 0 else String(m["name"]), float(q["jth"]), float(q["profit"]), float(q["breakeven"]),
         "%.0f days" % float(q["payback_days"]) if float(q["payback_days"]) >= 0.0 else "unprofitable",
-        float(after["profit"]), float(after["breakeven"])])
+        float(after["profit"]), float(after["breakeven"])] + "\nYOUR STANDING: %s (%+.2f): %s" % [String(rgn_company_standing()["band"]), float(rgn_company_standing()["score"]), String(rgn_company_standing()["reason"])] + "\n\nFLEET BY MODEL ($/day per machine now → after next cut)\n" + "\n".join(rgn_asic_fleet_lines()) + "\n\nRIVAL FOUNDERS\n" + "\n".join(rgn_founder_lines()))
 
 func _rgn_unit_price() -> float:
-    return super._rgn_unit_price() * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._rgn_unit_price()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var model_ratio := _asic_list_price(_asic_buy_model()) / maxf(1.0, float(legacy["price"]))
+    return super._rgn_unit_price() * model_ratio * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func rgn_claim_cost(i: int) -> float:
     return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
@@ -3443,5 +3505,1794 @@ func rgn_claim_cost(i: int) -> float:
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
     var note: String = super._advance_market_scaled(days, halving_happened)
     if run_ready and run_active:
-        btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days))
+        btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days, elapsed_campaign_days - days))
+        var ratio := RunEconomy.network_margin_ratio(btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index, elapsed_campaign_days)
+        var shrink := RunEconomy.capitulation_factor(ratio, days)
+        network_hashrate_th *= RunEconomy.expansion_factor(ratio, days)
+        if shrink < 1.0:
+            network_hashrate_th *= shrink
+            if shrink < 0.97:
+                _rgn_news("Miner capitulation: unprofitable machines switch off; network hashrate falls %.1f%%." % ((1.0 - shrink) * 100.0))
     return note + " | %s • adjusted BTC $%d" % [_run_phase(), int(btc_price)]
+
+
+# ---------------------------------------------------------------------------
+# ASIC catalog and mixed fleet. Real machines plus a projected generation at
+# each halving (systems/asic_catalog.gd). The fleet is a list of lots, each
+# with its own model, so old machines stay old after a better one ships.
+# Legacy code still changes player["machines"]; _asic_sync() reconciles:
+# new machines join as the model being bought, and machines that leave are
+# the least efficient first. Legacy MACHINES tiers no longer decide specs.
+# ---------------------------------------------------------------------------
+const AsicCatalog = preload("res://systems/asic_catalog.gd")
+const CompanyStanding = preload("res://systems/company_standing.gd")
+const ASIC_DEFAULT_MODEL := "s21"
+var asic_intake: Dictionary = {}
+
+func _asic_models() -> Array:
+    return AsicCatalog.released(run_halvings)
+
+func _asic_frontier() -> float:
+    return AsicCatalog.best_jth(_asic_models())
+
+func _asic_list_price(model: Dictionary) -> float:
+    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price")
+
+func _asic_on_sale() -> Array:
+    return AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0)))
+
+func _asic_buy_model() -> Dictionary:
+    var sale := _asic_on_sale()
+    var chosen := AsicCatalog.find(sale, String(player.get("asic_model", ASIC_DEFAULT_MODEL)))
+    if chosen.is_empty():
+        chosen = AsicCatalog.find(sale, ASIC_DEFAULT_MODEL)
+    if chosen.is_empty() and not sale.is_empty():
+        chosen = sale[-1]
+    return chosen
+
+func _asic_hashprice() -> float:
+    return 144.0 * (block_subsidy_btc + average_fees_btc) * btc_price / maxf(1.0, network_hashrate_th)
+
+func _asic_rival_power() -> float:
+    return 0.055 * energy_market_index * _econ_effect("power_market") * _econ_effect("power_all")
+
+## What a rival buys now follows its band: weak companies buy cheap air
+## machines that still earn, stable ones the fastest payback, strong ones
+## efficient air, dominant ones the frontier. Cash caps the price.
+func _asic_rival_model(rival: Dictionary) -> Dictionary:
+    var band := String(_v193_rival_position(rival).get("band", "STABLE"))
+    var m := AsicCatalog.strategy_model(_asic_models(), band, float(rival.get("cash", 0.0)), _asic_hashprice(), _asic_rival_power())
+    if m.is_empty():
+        m = AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0)))
+        m["price"] = _asic_list_price(m)
+    return m
+
+func _asic_rival_main_lot(rival: Dictionary) -> Dictionary:
+    _asic_rival_sync(rival)
+    var best: Dictionary = {}
+    for raw in rival.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if best.is_empty() or int(lot["count"]) > int(best["count"]):
+            best = lot
+    return best
+
+## Rival fleets are lots too. A fleet starts on the machine its research
+## reached; machines added later are what its strategy buys; machines it
+## loses are its least efficient.
+var asic_rival_syncing := false
+
+func _asic_rival_sync(rival: Dictionary) -> void:
+    # Choosing a model reads the rival's standing, which reads its fleet:
+    # never re-enter while a sync is choosing.
+    if asic_rival_syncing:
+        return
+    var total := maxi(0, int(rival.get("machines", 0)))
+    if not rival.has("asic_lots"):
+        var lots: Array = []
+        if total > 0:
+            _asic_add(lots, AsicCatalog.rival_model(_asic_models(), int(rival.get("tech_level", 0))), total)
+        rival["asic_lots"] = lots
+        return
+    asic_rival_syncing = true
+    _asic_reconcile(rival["asic_lots"], total, func() -> Dictionary: return _asic_rival_model(rival))
+    asic_rival_syncing = false
+    rival["asic_lots"] = (rival["asic_lots"] as Array).filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
+
+func _asic_lot_for(model: Dictionary, count: int) -> Dictionary:
+    return {"id": String(model["id"]), "name": String(model["name"]), "th": float(model["th"]),
+        "kw": float(model["kw"]), "jth": float(model["kw"]) * 1000.0 / maxf(1.0, float(model["th"])),
+        "cooling": String(model.get("cooling", "air")), "count": count}
+
+func _asic_add(lots: Array, model: Dictionary, count: int) -> void:
+    for lot in lots:
+        if String((lot as Dictionary)["id"]) == String(model["id"]):
+            lot["count"] = int(lot["count"]) + count
+            return
+    lots.append(_asic_lot_for(model, count))
+
+## Keep the lots in step with player["machines"], whoever changed it.
+func _asic_sync() -> void:
+    if player.is_empty():
+        return
+    var total := maxi(0, int(player.get("machines", 0)))
+    var lots: Array = player.get("asic_lots", [])
+    if not player.has("asic_lots"):
+        # Older saves and fresh companies: the fleet so far is the legacy tier.
+        var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+        lots = []
+        if total > 0:
+            _asic_add(lots, {"id": "legacy_%d" % int(player["machine_tier"]), "name": String(legacy["name"]),
+                "th": float(legacy["th"]), "kw": float(legacy["kw"]), "cooling": "air"}, total)
+        player["asic_lots"] = lots
+        return
+    if _asic_reconcile(lots, total, func() -> Dictionary: return asic_intake if not asic_intake.is_empty() else _asic_buy_model()):
+        player["asic_lots"] = lots.filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
+
+## Grow or shrink lots to `total` machines. New machines are `next_model`;
+## removed machines are the least efficient. True when anything changed.
+func _asic_reconcile(lots: Array, total: int, next_model: Callable) -> bool:
+    var have := 0
+    for lot in lots:
+        have += int((lot as Dictionary)["count"])
+    if total > have:
+        var model: Dictionary = next_model.call()
+        if model.is_empty():
+            return false
+        _asic_add(lots, model, total - have)
+        return true
+    if total < have:
+        var drop := have - total
+        var order := lots.duplicate()
+        order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+        for lot in order:
+            var take := mini(drop, int(lot["count"]))
+            lot["count"] = int(lot["count"]) - take
+            drop -= take
+            if drop <= 0:
+                break
+        return true
+    return false
+
+## Installed totals (capacity, book value) and running totals (hashrate,
+## power bill) after placement and switch-off.
+func _asic_totals() -> Dictionary:
+    _asic_sync()
+    var kw := 0.0
+    var value := 0.0
+    var frontier := _asic_frontier()
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var n := float(lot["count"])
+        kw += n * float(lot["kw"])
+        value += n * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+    var running_th := 0.0
+    var running_kw := 0.0
+    var weighted_kw := 0.0
+    for raw in _asic_placement():
+        var chunk: Dictionary = raw
+        if bool(chunk["running"]):
+            running_th += float(chunk["count"]) * float(chunk["th"])
+            running_kw += float(chunk["count"]) * float(chunk["kw"])
+            weighted_kw += float(chunk["count"]) * float(chunk["kw"]) * float(chunk["mult"])
+    return {"kw": kw, "value": value, "th": running_th, "running_kw": running_kw, "weighted_kw": weighted_kw}
+
+## Machines arriving from somewhere specific (a merger, a tagged order).
+func _asic_begin_intake(model: Dictionary) -> void:
+    _asic_sync()
+    asic_intake = model
+
+func _asic_end_intake() -> void:
+    _asic_sync()
+    asic_intake = {}
+
+## Legacy layers compute hashrate and load from the tier spec and then apply
+## perks, cooling and efficiency bonuses; swap the tier spec for the fleet's.
+func _hashrate_th() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._hashrate_th()
+    var legacy := float(player.get("machines", 0)) * float(MACHINES[int(player["machine_tier"])]["th"])
+    if legacy <= 0.0:
+        return super._hashrate_th()
+    # Machines switched off for losing money on their site's power add nothing.
+    return super._hashrate_th() * float(_asic_totals()["th"]) / legacy
+
+func _machine_load_kw() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._machine_load_kw()
+    var legacy := float(player.get("machines", 0)) * float(MACHINES[int(player["machine_tier"])]["kw"])
+    if legacy <= 0.0:
+        return super._machine_load_kw()
+    return super._machine_load_kw() * float(_asic_totals()["kw"]) / legacy
+
+func _rgn_unit_kw() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._rgn_unit_kw()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var model := _asic_buy_model()
+    return super._rgn_unit_kw() * float(model.get("kw", legacy["kw"])) / maxf(0.001, float(legacy["kw"]))
+
+## Machines are worth what the used market pays for their efficiency today.
+func _asset_value() -> float:
+    if player.is_empty() or not player.has("machine_tier"):
+        return super._asset_value()
+    var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
+    var legacy_book := float(player.get("machines", 0)) * float(legacy["price"]) * 0.70
+    return super._asset_value() - legacy_book + float(_asic_totals()["value"]) * 0.70
+
+func rgn_asic_cycle(step: int) -> String:
+    _asic_sync()
+    var sale := _asic_on_sale()
+    if sale.is_empty():
+        return "No machines on sale."
+    var idx := maxi(0, sale.find(_asic_buy_model()))
+    var model: Dictionary = sale[posmod(idx + step, sale.size())]
+    player["asic_model"] = String(model["id"])
+    _refresh_ui()
+    return "Buying %s: %.0f TH/s, %.1f J/TH, %s each." % [String(model["name"]), float(model["th"]), float(model["jth"]), _rgn_money(_rgn_unit_price())]
+
+func rgn_asic_quote(model: Dictionary) -> Dictionary:
+    var reward := block_subsidy_btc + average_fees_btc
+    var kw := float(model["kw"]) * 1.06
+    var now := RunEconomy.machine_quote(float(model["th"]), kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime())
+    var cut := RunEconomy.machine_quote(float(model["th"]), kw, _rgn_unit_price(), _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
+    return {"now": now, "after_cut": cut}
+
+func rgn_asic_fleet_lines() -> Array:
+    _asic_sync()
+    var lines: Array = []
+    var reward := block_subsidy_btc + average_fees_btc
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var kw := float(lot["kw"]) * 1.06
+        var now := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime())
+        var cut := RunEconomy.machine_quote(float(lot["th"]), kw, 0.0, _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())
+        var info := {}
+        for row in rgn_asic_lots_info():
+            if String(row["id"]) == String(lot["id"]):
+                info = row
+        lines.append("%s × %s • %.1f J/TH • $%.2f → $%.2f • %s running at %s" % [_rgn_group(int(lot["count"])), String(lot["name"]), float(lot["jth"]), float(now["profit"]), float(cut["profit"]), _rgn_group(int(info.get("running", 0))), String(info.get("site_name", "?"))])
+    if lines.is_empty():
+        lines.append("No machines yet.")
+    return lines
+
+func rgn_machine_info() -> Dictionary:
+    var m := super.rgn_machine_info()
+    var model := _asic_buy_model()
+    if model.is_empty():
+        return m
+    var sale := _asic_on_sale()
+    var q := rgn_asic_quote(model)
+    m.merge({"name": String(model["name"]), "th": float(model["th"]), "kw": float(model["kw"]),
+        "jth": float(model["jth"]), "cooling": String(model["cooling"]), "projected": bool(model["projected"]),
+        "maker": String(model["maker"]), "top": true, "model_idx": sale.find(model), "model_count": sale.size(),
+        "frontier_jth": _asic_frontier(), "profit_day": float(q["now"]["profit"]),
+        "profit_after_cut": float(q["after_cut"]["profit"]), "payback_days": float(q["now"]["payback_days"]),
+        "fleet_lines": rgn_asic_fleet_lines()}, true)
+    return m
+
+func _asic_named(msg: String) -> String:
+    var legacy := String(MACHINES[int(player["machine_tier"])]["name"])
+    var model := _asic_buy_model()
+    return msg.replace(legacy, String(model.get("name", legacy)))
+
+func rgn_buy_miners(count: int) -> String:
+    _asic_sync()
+    var msg := _asic_named(super.rgn_buy_miners(count))
+    _asic_sync()
+    return msg
+
+func rgn_lease_miners(count: int) -> String:
+    _asic_sync()
+    var msg := _asic_named(super.rgn_lease_miners(count))
+    _asic_sync()
+    return msg
+
+## Orders remember the model bought, so a later model change does not alter
+## what arrives.
+func _asic_tag_new_orders(before: int) -> void:
+    var model := _asic_buy_model()
+    var legacy := String(MACHINES[int(player["machine_tier"])]["name"])
+    for i in range(before, rgn_orders.size()):
+        var order: Dictionary = rgn_orders[i]
+        if String(order.get("kind", "")) in ["used_miners", "sea_miners"]:
+            order["asic_model"] = model.duplicate()
+            order["label"] = String(order.get("label", "")).replace(legacy, String(model["name"]))
+
+func rgn_order_sea_miners(count: int) -> String:
+    var before := rgn_orders.size()
+    var msg := _asic_named(super.rgn_order_sea_miners(count))
+    _asic_tag_new_orders(before)
+    return msg
+
+func _rgn_complete_order(order: Dictionary) -> String:
+    var model: Dictionary = order.get("asic_model", {})
+    if model.is_empty():
+        return super._rgn_complete_order(order)
+    _asic_begin_intake(model)
+    var msg := super._rgn_complete_order(order)
+    _asic_end_intake()
+    return msg
+
+## Scrap the least efficient machines first, at their used-market value.
+func rgn_scrap_miners(count: int) -> String:
+    _asic_sync()
+    var before: Array = (player.get("asic_lots", []) as Array).duplicate(true)
+    var machines_before := int(player["machines"])
+    var cash_before := float(player["cash"])
+    var msg := super.rgn_scrap_miners(count)
+    var removed := machines_before - int(player["machines"])
+    if removed <= 0:
+        return msg
+    _asic_sync()
+    var after := {}
+    for lot in player["asic_lots"]:
+        after[String(lot["id"])] = int(lot["count"])
+    var value := 0.0
+    var frontier := _asic_frontier()
+    for raw in before:
+        var lot: Dictionary = raw
+        var gone := int(lot["count"]) - int(after.get(String(lot["id"]), 0))
+        value += float(gone) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier) * RGN_SCRAP_SHARE
+    player["cash"] = cash_before + value
+    _refresh_ui()
+    return "Scrapped %s of your least efficient miners for %s." % [_rgn_group(removed), _rgn_money(value)]
+
+## Platforms are no longer unlocked: each model is bought at the Supply Port.
+func _upgrade_machine_tier() -> void:
+    _feedback("Machines are bought by model now: pick one at the Supply Port. Hydro and immersion models need top-level cooling.")
+
+
+# ---------------------------------------------------------------------------
+# Placing models at sites. Every site with mining modules, HQ City's grid and
+# rented capacity is a power pool with its own price. A lot is pinned to a
+# pool or left on AUTO, which fills the cheapest power with the least
+# efficient machines first (they need it most). A machine whose pool's power
+# costs more than it earns is switched off: it adds no hashrate and no power
+# bill but still pays its operating cost.
+# ---------------------------------------------------------------------------
+func rgn_power_pools() -> Array:
+    var base := _rgn_market_power()
+    var pools: Array = []
+    var site_mw := 0.0
+    for i in range(rgn_sites.size()):
+        var mw := 0.0
+        var weighted := 0.0
+        for m in (rgn_sites[i] as Dictionary).get("modules", []):
+            var module: Dictionary = m
+            if not _rgn_module_mining(module):
+                continue
+            mw += float(module["mw"])
+            weighted += float(module["mw"]) * _rgn_site_power(i) * float(RGN_SITES.STYLE_POWER_FACTOR[String(module["style"])])
+        if mw > 0.0:
+            site_mw += mw
+            pools.append({"id": "site_%d" % i, "name": _rgn_site_name(i), "mw": mw, "mult": weighted / mw})
+    var deals := _rgn_deal_power_terms(base)
+    if float(deals[0]) > 0.0:
+        site_mw += float(deals[0])
+        pools.append({"id": "rented", "name": "Rented capacity", "mw": float(deals[0]), "mult": float(deals[1]) / float(deals[0])})
+    var hq := maxf(0.0, float(player.get("mw", 0.0)) - site_mw)
+    if hq > 0.0 or pools.is_empty():
+        pools.append({"id": "hq", "name": "HQ City grid", "mw": hq, "mult": 1.0})
+    pools.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mult"]) < float(b["mult"]))
+    for pool in pools:
+        pool["price"] = _asic_pool_price(float(pool["mult"]))
+    return pools
+
+## $/kWh of a pool: the blended price the rest of the game charges, scaled
+## from the fleet-wide blend to this pool's multiplier.
+func _asic_pool_price(mult: float) -> float:
+    var base := _rgn_market_power()
+    return _effective_power_cost() * mult / maxf(0.001, _rgn_power_blend(base))
+
+func _asic_placement() -> Array:
+    var pools := rgn_power_pools()
+    var room: Array = []
+    for pool in pools:
+        room.append(float(pool["mw"]) * 1000.0)
+    var hashprice := _asic_hashprice()
+    var chunks: Array = []
+    var waiting: Array = []
+    var lots: Array = player.get("asic_lots", [])
+    # Pinned lots first, into their own pool.
+    for raw in lots:
+        var lot: Dictionary = raw
+        var want := String(lot.get("site", "auto"))
+        var idx := -1
+        for p in range(pools.size()):
+            if String(pools[p]["id"]) == want:
+                idx = p
+        if idx < 0:
+            waiting.append([lot, int(lot["count"])])
+            continue
+        var fit := mini(int(lot["count"]), int(floor(float(room[idx]) / maxf(0.001, float(lot["kw"]) * 1.06))))
+        if fit > 0:
+            room[idx] = float(room[idx]) - float(fit) * float(lot["kw"]) * 1.06
+            chunks.append(_asic_chunk(lot, fit, pools[idx], hashprice))
+        if int(lot["count"]) > fit:
+            waiting.append([lot, int(lot["count"]) - fit])
+    # AUTO: least efficient machines take the cheapest power.
+    waiting.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]["jth"]) > float(b[0]["jth"]))
+    for entry in waiting:
+        var lot: Dictionary = entry[0]
+        var left := int(entry[1])
+        for p in range(pools.size()):
+            if left <= 0:
+                break
+            var fit := mini(left, int(floor(float(room[p]) / maxf(0.001, float(lot["kw"]) * 1.06))))
+            if fit <= 0:
+                continue
+            room[p] = float(room[p]) - float(fit) * float(lot["kw"]) * 1.06
+            chunks.append(_asic_chunk(lot, fit, pools[p], hashprice))
+            left -= fit
+        if left > 0 and not pools.is_empty():
+            # Rounding overflow lands on the dearest pool.
+            chunks.append(_asic_chunk(lot, left, pools[-1], hashprice))
+    return chunks
+
+func _asic_chunk(lot: Dictionary, count: int, pool: Dictionary, hashprice: float) -> Dictionary:
+    return {"id": String(lot["id"]), "name": String(lot["name"]), "count": count, "th": float(lot["th"]),
+        "kw": float(lot["kw"]), "pool": String(pool["id"]), "pool_name": String(pool["name"]),
+        "mult": float(pool["mult"]), "price": float(pool["price"]),
+        "running": AsicCatalog.power_margin(lot, hashprice, float(pool["price"])) > 0.0}
+
+## The base game bills installed load at the blended price; bill only what
+## runs, at its pool's price.
+func _asic_apply_power_placement(preview: Dictionary) -> void:
+    if player.is_empty() or not player.has("asic_lots"):
+        return
+    var totals := _asic_totals()
+    var billed := float(totals["kw"]) * _rgn_power_blend(_rgn_market_power())
+    if billed <= 0.0:
+        return
+    var factor := float(totals["weighted_kw"]) / billed
+    var before := float(preview.get("power_cost", 0.0))
+    preview["power_cost"] = before * factor
+    preview["profit"] = float(preview["profit"]) + before - before * factor
+
+func rgn_asic_place_cycle(lot_id: String) -> String:
+    _asic_sync()
+    var ids: Array = ["auto"]
+    var names: Dictionary = {"auto": "AUTO (cheapest power to the least efficient)"}
+    for pool in rgn_power_pools():
+        ids.append(String(pool["id"]))
+        names[String(pool["id"])] = "%s ($%.3f/kWh)" % [String(pool["name"]), float(pool["price"])]
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if String(lot["id"]) == lot_id:
+            var next: String = ids[(maxi(0, ids.find(String(lot.get("site", "auto")))) + 1) % ids.size()]
+            lot["site"] = next
+            _refresh_ui()
+            return "%s placed at %s." % [String(lot["name"]), String(names[next])]
+    return "No such machines in the fleet."
+
+## One row per lot for screens and the F6 report.
+func rgn_asic_lots_info() -> Array:
+    _asic_sync()
+    var out: Array = []
+    var chunks := _asic_placement()
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        var running := 0
+        var where: Array = []
+        for c in chunks:
+            var chunk: Dictionary = c
+            if String(chunk["id"]) != String(lot["id"]):
+                continue
+            if bool(chunk["running"]):
+                running += int(chunk["count"])
+            if not where.has(String(chunk["pool_name"])):
+                where.append(String(chunk["pool_name"]))
+        var site := String(lot.get("site", "auto"))
+        out.append({"id": String(lot["id"]), "name": String(lot["name"]), "count": int(lot["count"]),
+            "jth": float(lot["jth"]), "running": running, "site": site,
+            "site_name": ("AUTO: " if site == "auto" else "") + ", ".join(where),
+            "sale": rgn_asic_sale_quote(String(lot["id"]), int(lot["count"]))})
+    return out
+
+# ---------------------------------------------------------------------------
+# Selling used machines. Buyers are rivals whose own strategy would buy a
+# machine this good: weak companies take cheap, older air machines; strong
+# ones only want efficient machines. Prices follow the used market (lower
+# after every new generation), +20% in the year before a halving and -30% in
+# the months after. With no rival buyer a broker pays half.
+# ---------------------------------------------------------------------------
+const ASIC_BROKER_SHARE := 0.5
+
+func _asic_used_value(lot: Dictionary) -> float:
+    var phase := RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0
+    return float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), _asic_frontier()) * phase
+
+func _asic_owned_machines() -> int:
+    return maxi(0, int(player.get("machines", 0)) - int(get("rgn_leased_miners") if get("rgn_leased_miners") != null else 0))
+
+func rgn_asic_sale_quote(lot_id: String, count: int) -> Dictionary:
+    var lot: Dictionary = {}
+    for raw in player.get("asic_lots", []):
+        if String((raw as Dictionary)["id"]) == lot_id:
+            lot = raw
+    if lot.is_empty():
+        return {}
+    var n := mini(count, mini(int(lot["count"]), _asic_owned_machines()))
+    var unit := _asic_used_value(lot)
+    var best := {"buyer": "Used-equipment broker", "rival": -1, "unit": unit * ASIC_BROKER_SHARE, "count": n}
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)) or bool(rival.get("receivership", false)):
+            continue
+        var wants := _asic_rival_model(rival)
+        if wants.is_empty() or float(lot["jth"]) > float(wants["jth"]) * 1.15:
+            continue
+        if AsicCatalog.power_margin(lot, _asic_hashprice(), _asic_rival_power()) <= 0.0:
+            continue
+        var score := float(_v193_rival_position(rival).get("score", 0.0))
+        var offer := unit * (0.85 + 0.075 * (score + 1.0))
+        if offer * float(n) > float(rival.get("cash", 0.0)) * 0.5:
+            continue
+        if offer > float(best["unit"]):
+            best = {"buyer": String(rival["name"]), "rival": i, "unit": offer, "count": n,
+                "strategy": String(wants.get("strategy", ""))}
+    best["total"] = float(best["unit"]) * float(n)
+    return best
+
+func rgn_asic_sell(lot_id: String, count: int) -> String:
+    _asic_sync()
+    var q := rgn_asic_sale_quote(lot_id, count)
+    if q.is_empty() or int(q["count"]) <= 0:
+        return "Nothing to sell: those machines are gone or leased."
+    var n := int(q["count"])
+    var lot: Dictionary = {}
+    for raw in player["asic_lots"]:
+        if String((raw as Dictionary)["id"]) == lot_id:
+            lot = raw
+    lot["count"] = int(lot["count"]) - n
+    player["asic_lots"] = (player["asic_lots"] as Array).filter(func(l: Dictionary) -> bool: return int(l["count"]) > 0)
+    player["machines"] = int(player["machines"]) - n
+    player["cash"] = float(player["cash"]) + float(q["total"])
+    var idx := int(q["rival"])
+    if idx >= 0:
+        var rival: Dictionary = rivals[idx]
+        _asic_rival_sync(rival)
+        rival["cash"] = float(rival["cash"]) - float(q["total"])
+        rival["machines"] = int(rival["machines"]) + n
+        _asic_add(rival["asic_lots"], lot, n)
+        _rgn_news("%s buys %s used %s from %s." % [String(rival["name"]), _rgn_group(n), String(lot["name"]), String(player.get("name", "you"))])
+    _refresh_ui()
+    return "Sold %s × %s to %s for %s (%s each)." % [_rgn_group(n), String(lot["name"]), String(q["buyer"]), _rgn_money(float(q["total"])), _rgn_money(float(q["unit"]))]
+
+
+# ---------------------------------------------------------------------------
+# Rivals run their businesses each month, by standing:
+#   retire: machines that cannot cover their power and are over twice the
+#           frontier's J/TH are scrapped for 10% of their used value;
+#   repay:  outside the halving build-up, any rival not stretched pays down
+#           5% of its cash against debt;
+#   grow:   cash beyond 180 days of running costs is a surplus. Stable and
+#           better rivals spend a fifth of it a month: machines into free
+#           power first, and strong ones also build new MW for more.
+# ---------------------------------------------------------------------------
+const RIVAL_MW_COST := 350000.0
+
+func _asic_rival_operate(rival: Dictionary) -> void:
+    _asic_rival_sync(rival)
+    var lots: Array = rival["asic_lots"]
+    var power := _asic_rival_power()
+    var hashprice := _asic_hashprice() * 0.955
+    var frontier := _asic_frontier()
+    var retired := 0
+    for raw in lots:
+        var lot: Dictionary = raw
+        if float(lot["jth"]) > frontier * 2.0 and AsicCatalog.power_margin(lot, hashprice, power) <= 0.0:
+            var n := int(lot["count"])
+            rival["cash"] = float(rival["cash"]) + float(n) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier) * 0.10
+            lot["count"] = 0
+            retired += n
+    if retired > 0:
+        rival["asic_lots"] = lots.filter(func(l: Dictionary) -> bool: return int(l["count"]) > 0)
+        rival["machines"] = maxi(0, int(rival["machines"]) - retired)
+        _rgn_news("%s retires %s obsolete miners." % [String(rival["name"]), _rgn_group(retired)])
+    var band := String(_v193_rival_position(rival)["band"])
+    var debt := float(rival.get("debt", 0.0))
+    if debt > 0.0 and band in ["STABLE", "STRONG", "DOMINANT"] and _run_phase() != "BUILDUP":
+        var pay := minf(debt, float(rival["cash"]) * 0.05)
+        rival["debt"] = debt - pay
+        rival["cash"] = float(rival["cash"]) - pay
+    if not band in ["STABLE", "STRONG", "DOMINANT"]:
+        return
+    var opex := 0.0
+    var installed_kw := 0.0
+    for raw in rival["asic_lots"]:
+        var lot: Dictionary = raw
+        opex += float(lot["count"]) * (0.38 + float(lot["kw"]) * 1.06 * 24.0 * power)
+        installed_kw += float(lot["count"]) * float(lot["kw"]) * 1.06
+    var surplus := float(rival["cash"]) - opex * 180.0
+    if surplus <= 0.0:
+        return
+    var budget := surplus * 0.2
+    var model := _asic_rival_model(rival)
+    if model.is_empty():
+        return
+    var unit_kw := float(model["kw"]) * 1.06
+    var unit_price := float(model["price"])
+    var free_kw := maxf(0.0, float(rival.get("mw", 0.0)) * 1000.0 - installed_kw)
+    if free_kw < unit_kw * 10.0 and band in ["STRONG", "DOMINANT"]:
+        # Build power: a MW plus the machines to fill it.
+        var per_mw := RIVAL_MW_COST + 1000.0 / unit_kw * unit_price
+        var mw := floorf(budget / per_mw * 4.0) / 4.0
+        if mw >= 0.25:
+            rival["mw"] = float(rival.get("mw", 0.0)) + mw
+            rival["cash"] = float(rival["cash"]) - mw * RIVAL_MW_COST
+            budget -= mw * RIVAL_MW_COST
+            free_kw += mw * 1000.0
+    var n := mini(int(floor(free_kw / unit_kw)), int(floor(budget / maxf(1.0, unit_price))))
+    if n > 0:
+        rival["cash"] = float(rival["cash"]) - float(n) * unit_price
+        rival["machines"] = int(rival["machines"]) + n
+        _asic_add(rival["asic_lots"], model, n)
+
+# ---------------------------------------------------------------------------
+# Rival founders who remember you (systems/rival_founders.gd). Outbid one at a
+# used auction and they undercut your next power deal; rescue one from
+# receivership and they become an ally who sends you deals; buy one out and
+# the founder comes back with a new company and a grudge.
+# ---------------------------------------------------------------------------
+const RivalFounders = preload("res://systems/rival_founders.gd")
+## Days from a buyout until the founder comes back with a new company.
+const FOUNDER_RETURN_DAYS := 365.0
+## Test hooks: a value >= 0 replaces the random roll.
+var founder_auction_roll := -1.0
+var founder_ally_roll := -1.0
+
+func _founder(rival: Dictionary) -> Dictionary:
+    if not rival.has("founder"):
+        rival["founder"] = RivalFounders.founder_for(int(rival.get("profile_idx", 0)))
+    if not rival.has("founder_memory"):
+        rival["founder_memory"] = RivalFounders.new_memory()
+    return rival["founder"]
+
+func _founder_memory(rival: Dictionary) -> Dictionary:
+    _founder(rival)
+    return rival["founder_memory"]
+
+func _founder_kind(rival: Dictionary) -> String:
+    return String(_founder(rival)["archetype"])
+
+func _founder_tag(rival: Dictionary) -> String:
+    return "%s (%s)" % [String(_founder(rival)["name"]), String(rival.get("name", "Rival"))]
+
+func _founder_says(rival: Dictionary, mood: String) -> String:
+    return "%s: \"%s\"" % [String(_founder(rival)["name"]), RivalFounders.line(_founder_kind(rival), mood)]
+
+func _founder_active(rival: Dictionary) -> bool:
+    return not bool(rival.get("merged", false)) and not bool(rival.get("receivership", false))
+
+func _founder_note(rival: Dictionary, entry: String) -> void:
+    RivalFounders.remember(_founder_memory(rival), "%s  %s" % [rgn_date_text(elapsed_campaign_days), entry])
+
+func _founder_shift(rival_idx: int, delta: int) -> void:
+    _v165_set_rival_relationship(rival_idx, _v165_rival_relationship(rival_idx) + delta)
+
+## A rival's monthly running cost: power for its fleet plus operations.
+func _founder_monthly_opex(rival: Dictionary) -> float:
+    _asic_rival_sync(rival)
+    var kw := 0.0
+    var n := 0
+    for raw in rival.get("asic_lots", []):
+        kw += float((raw as Dictionary)["kw"]) * float((raw as Dictionary)["count"])
+        n += int((raw as Dictionary)["count"])
+    return kw * 1.06 * 24.0 * 30.0 * _asic_rival_power() + float(n) * 0.38 * 30.0
+
+func rgn_founder_rescue_cost(rival_idx: int) -> float:
+    var rival: Dictionary = rivals[rival_idx]
+    return RivalFounders.rescue_cost(_founder_monthly_opex(rival), float(rival.get("debt", 0.0)))
+
+func _founder_needs_rescue(rival: Dictionary) -> bool:
+    if bool(rival.get("merged", false)) or bool(_founder_memory(rival).get("ally", false)):
+        return false
+    return bool(rival.get("receivership", false)) or String(_v193_rival_position(rival)["band"]) == "DISTRESSED"
+
+# -- used auctions -------------------------------------------------------------
+
+## The rival founder who bids against you for a used lot costing need, if any.
+func _founder_auction_contest(need: float) -> Dictionary:
+    var candidates: Array = []
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        candidates.append({"idx": i, "archetype": _founder_kind(rival), "cash": float(rival.get("cash", 0.0)),
+            "score": float(_v193_rival_position(rival)["score"]), "ally": bool(mem.get("ally", false)),
+            "grudge": float(mem.get("grudge", 0.0))})
+    var best := RivalFounders.auction_bidder(candidates, need)
+    if int(best["idx"]) < 0:
+        return {}
+    var roll := founder_auction_roll if founder_auction_roll >= 0.0 else randf()
+    if roll >= clampf(float(best["appetite"]) * 0.6, 0.0, 0.75):
+        return {}
+    return {"idx": int(best["idx"]), "premium": RivalFounders.auction_premium(float(best["appetite"]))}
+
+func rgn_order_used_miners(count: int) -> String:
+    var n := mini(count, rgn_miner_room() - _rgn_queued_miners())
+    var cost := _rgn_unit_price() * (1.0 - RGN_USED_DISCOUNT) * float(n)
+    var contest := {}
+    if n > 0 and float(player["cash"]) >= cost:
+        contest = _founder_auction_contest(cost)
+    if not contest.is_empty():
+        var winner: Dictionary = rivals[int(contest["idx"])]
+        var premium := cost * float(contest["premium"])
+        if float(player["cash"]) < cost + premium:
+            # They win: the lot goes to their fleet.
+            winner["cash"] = float(winner["cash"]) - cost - premium * 0.5
+            winner["machines"] = int(winner.get("machines", 0)) + n
+            _asic_rival_sync(winner)
+            _founder_note(winner, "Beat you to a used lot of %s" % _rgn_group(n))
+            _v193_post("%s outbids %s for used lot of %s miners" % [String(winner["name"]), String(player.get("name", "you")), _rgn_group(n)])
+            _refresh_ui()
+            return "OUTBID: %s bid %s over reserve and took the lot of %s used miners.\n%s" % [
+                _founder_tag(winner), _rgn_money(premium), _rgn_group(n), _founder_says(winner, "won")]
+    var before := rgn_orders.size()
+    var msg := super.rgn_order_used_miners(count)
+    _asic_tag_new_orders(before)
+    if contest.is_empty() or rgn_orders.size() <= before:
+        return msg
+    var rival: Dictionary = rivals[int(contest["idx"])]
+    var paid := cost * float(contest["premium"])
+    player["cash"] = float(player["cash"]) - paid
+    var mem := _founder_memory(rival)
+    RivalFounders.wrong(mem, _founder_kind(rival), 35.0, "power")
+    _founder_note(rival, "You outbid them for a used lot")
+    _founder_shift(int(contest["idx"]), -10)
+    _v193_post("%s outbids %s for used miners; %s vows payback" % [String(player.get("name", "You")), String(rival["name"]), String(_founder(rival)["name"])])
+    _rgn_news("Outbid %s at the used auction (+%s)" % [_founder_tag(rival), _rgn_money(paid)])
+    _refresh_ui()
+    return msg + "\nCONTESTED: %s bid you up %d%% (+%s). %s\nExpect them to come after your next power deal." % [
+        _founder_tag(rival), int(round(float(contest["premium"]) * 100.0)), _rgn_money(paid), _founder_says(rival, "outbid")]
+
+# -- power deals: grudges undercut, allies tip ---------------------------------
+
+## The rival founder waiting to undercut your next power deal, or -1.
+func _founder_avenger(except_idx: int = -1) -> int:
+    var best := -1
+    var grudge := 0.0
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if i == except_idx or not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        if String(mem.get("revenge", "")) == "power" and float(mem.get("grudge", 0.0)) > grudge:
+            best = i
+            grudge = float(mem["grudge"])
+    return best
+
+func _founder_take_revenge(idx: int) -> float:
+    var rival: Dictionary = rivals[idx]
+    var mem := _founder_memory(rival)
+    var pct := RivalFounders.revenge_pct(mem, _founder_kind(rival))
+    mem["revenge"] = ""
+    mem["grudge"] = float(mem.get("grudge", 0.0)) * 0.5
+    _founder_note(rival, "Undercut your power deal")
+    _v193_post("%s undercuts %s on power deal" % [String(rival["name"]), String(player.get("name", "rival"))])
+    _rgn_news("%s undercut your power deal (+%d%%)" % [_founder_tag(rival), int(round(pct * 100.0))])
+    return pct
+
+func rgn_sign_fixed(years: int) -> String:
+    var had := rgn_fixed_price > 0.0
+    var msg := super.rgn_sign_fixed(years)
+    if had or rgn_fixed_price <= 0.0:
+        return msg
+    var who := _founder_avenger()
+    if who >= 0:
+        var pct := _founder_take_revenge(who)
+        rgn_fixed_price *= 1.0 + pct
+        msg += "\nUNDERCUT: %s got to the utility first. Your rate is %d%% higher: $%.4f/kWh.\n%s" % [
+            _founder_tag(rivals[who]), int(round(pct * 100.0)), rgn_fixed_price, _founder_says(rivals[who], "revenge")]
+    else:
+        var tip: Dictionary = player.get("founder_power_tip", {})
+        if not tip.is_empty():
+            var cut := float(tip.get("pct", 0.0))
+            rgn_fixed_price = maxf(0.012, rgn_fixed_price * (1.0 - cut))
+            player["founder_power_tip"] = {}
+            msg += "\nALLY TIP from %s: %d%% off, now $%.4f/kWh." % [String(tip.get("from", "an ally")), int(round(cut * 100.0)), rgn_fixed_price]
+    _refresh_ui()
+    return msg
+
+## Rival negotiations: a grudge makes the founder greedy, an ally generous;
+## a power deal is where a grudge-holder (any founder) strikes.
+func _founder_adjust_deal(rival_idx: int, deal_type: String, context: Dictionary) -> String:
+    var rival: Dictionary = rivals[rival_idx]
+    var mood := RivalFounders.mood(_founder_memory(rival))
+    var note := ""
+    if mood == "grudge":
+        context["opponent_greed"] = mini(100, int(context["opponent_greed"]) + 25)
+        context["player_leverage"] = maxi(0, int(context["player_leverage"]) - 15)
+        note = " %s" % _founder_says(rival, "grudge")
+    elif mood == "ally":
+        context["opponent_greed"] = maxi(0, int(context["opponent_greed"]) - 25)
+        context["player_leverage"] = mini(100, int(context["player_leverage"]) + 15)
+        note = " %s" % _founder_says(rival, "ally")
+    if deal_type == "power":
+        var who := _founder_avenger()
+        if who >= 0:
+            var pct := _founder_take_revenge(who)
+            context["deal_value_usd"] = float(context["deal_value_usd"]) * (1.0 + pct)
+            context["opponent_greed"] = mini(100, int(context["opponent_greed"]) + 15)
+            note += " UNDERCUT: %s bid for the same power; the price is %d%% higher." % [_founder_tag(rivals[who]), int(round(pct * 100.0))]
+    return note
+
+# -- rescues and allies --------------------------------------------------------
+
+func rgn_founder_rescue(rival_idx: int) -> String:
+    if rival_idx < 0 or rival_idx >= rivals.size():
+        return "No such company."
+    var rival: Dictionary = rivals[rival_idx]
+    if not _founder_needs_rescue(rival):
+        return "%s does not need rescuing." % String(rival.get("name", "That company"))
+    var cost := rgn_founder_rescue_cost(rival_idx)
+    if float(player["cash"]) < cost:
+        return "A rescue of %s needs %s." % [String(rival["name"]), _rgn_money(cost)]
+    player["cash"] = float(player["cash"]) - cost
+    rival["cash"] = float(rival.get("cash", 0.0)) + cost
+    rival["receivership"] = false
+    rival.erase("v193_band")
+    var mem := _founder_memory(rival)
+    mem["ally"] = true
+    mem["grudge"] = 0.0
+    mem["revenge"] = ""
+    mem["rescue_owed"] = cost * 1.1
+    _founder_note(rival, "You rescued them from collapse")
+    _v165_set_rival_relationship(rival_idx, 95)
+    _v193_post("%s RESCUES %s: %s bailout keeps the lights on" % [String(player.get("name", "You")).to_upper(), String(rival["name"]), _v193_short(cost)])
+    _rgn_news("Rescued %s for %s" % [_founder_tag(rival), _rgn_money(cost)])
+    _refresh_ui()
+    return "RESCUE: %s injected into %s. They repay 110%% as they recover, never bid against you, and send you deals.\n%s" % [
+        _rgn_money(cost), String(rival["name"]), _founder_says(rival, "rescued")]
+
+func _founder_rescue_action(rival_idx: int) -> void:
+    _feedback(rgn_founder_rescue(rival_idx))
+
+## An ally's lot for sale: count, the lot, and the total price.
+func _founder_make_offer(rival: Dictionary) -> Dictionary:
+    _asic_rival_sync(rival)
+    var level := int(player.get("cooling_level", 0))
+    var best: Dictionary = {}
+    for raw in rival.get("asic_lots", []):
+        var lot: Dictionary = raw
+        if not AsicCatalog.cooling_ok(lot, level):
+            continue
+        if best.is_empty() or int(lot["count"]) > int(best["count"]):
+            best = lot
+    if best.is_empty() or int(best["count"]) < 10:
+        return {}
+    var n := clampi(int(best["count"]) / 10, 5, 400)
+    var price := _asic_used_value(best) * 0.75 * float(n)
+    return {"lot": best.duplicate(true), "count": n, "price": price, "expires": elapsed_campaign_days + 90.0}
+
+func rgn_founder_take_offer(rival_idx: int) -> String:
+    var rival: Dictionary = rivals[rival_idx]
+    var mem := _founder_memory(rival)
+    var offer: Dictionary = mem.get("offer", {})
+    if offer.is_empty():
+        return "No deal on the table."
+    var room := rgn_miner_room() - _rgn_queued_miners()
+    var n := mini(int(offer["count"]), room)
+    if n <= 0:
+        return "No free room for %s's machines." % String(_founder(rival)["name"])
+    var price := float(offer["price"]) * float(n) / float(offer["count"])
+    if float(player["cash"]) < price:
+        return "Need %s for the deal." % _rgn_money(price)
+    player["cash"] = float(player["cash"]) - price
+    _asic_begin_intake(offer["lot"])
+    player["machines"] = int(player["machines"]) + n
+    _asic_end_intake()
+    rival["cash"] = float(rival.get("cash", 0.0)) + price
+    rival["machines"] = maxi(0, int(rival.get("machines", 0)) - n)
+    _asic_rival_sync(rival)
+    mem["offer"] = {}
+    _founder_note(rival, "Sold you %s machines at a friend's price" % _rgn_group(n))
+    _founder_shift(rival_idx, 3)
+    _refresh_ui()
+    return "ALLY DEAL: %s %s from %s for %s, 25%% under the used market." % [_rgn_group(n), String(offer["lot"]["name"]), _founder_tag(rival), _rgn_money(price)]
+
+func _founder_take_offer_action(rival_idx: int) -> void:
+    _feedback(rgn_founder_take_offer(rival_idx))
+
+# -- buyouts: the founder comes back -------------------------------------------
+
+func _founder_on_buyout(rival_idx: int, paid: float) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    _founder_note(rival, "You bought their company")
+    var returns: Array = player.get("founder_returns", [])
+    returns.append({"idx": rival_idx, "day": elapsed_campaign_days + FOUNDER_RETURN_DAYS, "cash": maxf(250000.0, paid * 0.3)})
+    player["founder_returns"] = returns
+    _v193_post("%s cashes out of %s; \"this isn't over\"" % [String(_founder(rival)["name"]), String(rival["name"])])
+
+func _founder_comeback(entry: Dictionary) -> void:
+    var idx := int(entry["idx"])
+    var rival: Dictionary = rivals[idx]
+    var founder := _founder(rival)
+    var old := String(rival["name"])
+    var cash := float(entry["cash"])
+    rival["name"] = String(founder["comeback"])
+    rival["merged"] = false
+    rival["receivership"] = false
+    rival["debt"] = 0.0
+    rival["sats"] = 0.0
+    rival.erase("asic_lots")
+    rival.erase("v193_band")
+    var model := _asic_rival_model(rival)
+    var unit := maxf(500.0, float(model.get("price", _asic_list_price(model))))
+    var n := clampi(int(cash * 0.5 / unit), 20, 5000)
+    rival["machines"] = n
+    rival["cash"] = cash - float(n) * unit
+    rival["mw"] = maxf(0.5, float(n) * float(model["kw"]) / 1000.0 * 1.25)
+    rival["acres"] = 10.0 + rival["mw"] * 2.0
+    rival["asic_lots"] = [_asic_lot_for(model, n)]
+    rival["last_cash"] = rival["cash"]
+    var mem := _founder_memory(rival)
+    mem["ally"] = false
+    mem["offer"] = {}
+    mem["grudge"] = 0.0
+    rival.erase("acquired_by")
+    # Bought out by you: they come back for you. Taken over by a rival: they
+    # just come back.
+    if bool(entry.get("grudge", true)):
+        RivalFounders.wrong(mem, _founder_kind(rival), 70.0, "power")
+    _founder_note(rival, "Came back as %s" % rival["name"])
+    _v165_set_rival_relationship(idx, 10)
+    var zones = get("town_zones")
+    if zones is Array:
+        for z in zones:
+            if (z as Dictionary).get("company", "") == old:
+                z["company"] = rival["name"]
+    _v193_post("%s RETURNS: founder of %s launches %s" % [String(founder["name"]).to_upper(), old, String(rival["name"])])
+    _rgn_news("%s is back as %s, and remembers the buyout. %s" % [String(founder["name"]), String(rival["name"]), _founder_says(rival, "return")])
+
+# -- the founders' month ---------------------------------------------------------
+
+func _founders_month() -> void:
+    _econ_rivals_month()
+    var returns: Array = player.get("founder_returns", [])
+    var waiting: Array = []
+    for raw in returns:
+        var entry: Dictionary = raw
+        var idx := int(entry["idx"])
+        if idx < 0 or idx >= rivals.size() or not bool(rivals[idx].get("merged", false)):
+            continue
+        if elapsed_campaign_days >= float(entry["day"]):
+            _founder_comeback(entry)
+        else:
+            waiting.append(entry)
+    player["founder_returns"] = waiting
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var mem := _founder_memory(rival)
+        if RivalFounders.cool(mem, _founder_kind(rival)):
+            _founder_note(rival, "Let the grudge go")
+        if not bool(mem.get("ally", false)):
+            continue
+        # Allies repay a rescue once they can afford to.
+        var owed := float(mem.get("rescue_owed", 0.0))
+        if owed > 0.0 and float(rival.get("cash", 0.0)) > _founder_monthly_opex(rival) * 6.0:
+            var pay := minf(owed, maxf(5000.0, float(rival["cash"]) * 0.03))
+            rival["cash"] = float(rival["cash"]) - pay
+            player["cash"] = float(player["cash"]) + pay
+            mem["rescue_owed"] = owed - pay
+            if mem["rescue_owed"] <= 0.0:
+                _rgn_news("%s repaid your rescue in full" % _founder_tag(rival))
+        var offer: Dictionary = mem.get("offer", {})
+        if not offer.is_empty() and elapsed_campaign_days > float(offer.get("expires", 0.0)):
+            mem["offer"] = {}
+        var roll := founder_ally_roll if founder_ally_roll >= 0.0 else randf()
+        if roll >= float(RivalFounders.archetype(_founder_kind(rival))["deal_rate"]):
+            continue
+        if (mem["offer"] as Dictionary).is_empty():
+            var made := _founder_make_offer(rival)
+            if not made.is_empty():
+                mem["offer"] = made
+                _rgn_news("ALLY DEAL: %s offers %s %s for %s; see their rep. %s" % [_founder_tag(rival), _rgn_group(int(made["count"])), String(made["lot"]["name"]), _rgn_money(float(made["price"])), _founder_says(rival, "deal")])
+                _clock_alert("ALLY DEAL from %s: %s %s, 25%% under market. Visit their rep." % [_founder_tag(rival), _rgn_group(int(made["count"])), String(made["lot"]["name"])], "pause")
+                continue
+        if (player.get("founder_power_tip", {}) as Dictionary).is_empty():
+            var cut := 0.04 + 0.02 * float(RivalFounders.archetype(_founder_kind(rival))["deal_rate"]) * 4.0
+            player["founder_power_tip"] = {"pct": cut, "from": _founder_tag(rival)}
+            _rgn_news("ALLY TIP: %s knows a utility with spare supply: %d%% off your next fixed power contract" % [_founder_tag(rival), int(round(cut * 100.0))])
+
+# -- the rep's dialogue and the report ------------------------------------------
+
+var founder_rep_actions: Array = []
+
+## A rival rep says more than most (position, founder, memory, offers): give
+## the box room upward. Any other dialogue resets the layout when it opens.
+func _founder_tall_dialog() -> void:
+    if not is_instance_valid(dialog_panel):
+        return
+    dialog_panel.position.y = 500.0
+    dialog_panel.size.y = 388.0
+    if is_instance_valid(dialog_text):
+        dialog_text.size.y = 280.0
+    if is_instance_valid(action_row):
+        action_row.position.y = 332.0
+
+func _founder_deal_menu(rival_idx: int) -> void:
+    _set_actions([
+        {"label":"HOSTING CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "hosting")},
+        {"label":"POWER CONTRACT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "power")},
+        {"label":"BUY ASIC LOT", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "asics")},
+        {"label":"CAPACITY SWAP", "call":Callable(self, "_v165_start_rival_deal").bind(rival_idx, "capacity")},
+        {"label":"BACK", "call":Callable(self, "_founder_deal_back")},
+    ])
+    _fit_energy_action_row()
+
+func _founder_deal_back() -> void:
+    _set_actions(founder_rep_actions)
+    _fit_energy_action_row()
+
+func _founder_decorate_rep(rival_idx: int, actions: Array) -> void:
+    var rival: Dictionary = rivals[rival_idx]
+    var founder := _founder(rival)
+    var mem := _founder_memory(rival)
+    var mood := RivalFounders.mood(mem)
+    var attitude: String = {"ally": "ALLY", "grudge": "GRUDGE %d" % int(mem.get("grudge", 0.0)), "neutral": "NEUTRAL"}[mood]
+    dialog_text.text += "\nFOUNDER %s • %s • %s: \"%s\"" % [String(founder["name"]), String(RivalFounders.archetype(String(founder["archetype"]))["label"]), attitude, RivalFounders.line(String(founder["archetype"]), mood)]
+    var memories: Array = mem.get("log", [])
+    if not memories.is_empty():
+        dialog_text.text += "\nREMEMBERS: %s" % String(memories[0])
+    var offer: Dictionary = mem.get("offer", {})
+    if not offer.is_empty():
+        dialog_text.text += "\nDEAL: %s %s for %s (25%% under market)." % [_rgn_group(int(offer["count"])), String(offer["lot"]["name"]), _rgn_money(float(offer["price"]))]
+        actions.push_front({"label": "TAKE ALLY DEAL", "call": Callable(self, "_founder_take_offer_action").bind(rival_idx)})
+    if _founder_needs_rescue(rival):
+        var cost := rgn_founder_rescue_cost(rival_idx)
+        dialog_text.text += "\nRESCUE: %s keeps them alive and makes %s your ally." % [_rgn_money(cost), String(founder["name"])]
+        actions.push_front({"label": "RESCUE ~%s" % _v193_short(cost), "call": Callable(self, "_founder_rescue_action").bind(rival_idx)})
+
+func rgn_founder_lines() -> Array:
+    var lines: Array = []
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)):
+            continue
+        var mem := _founder_memory(rival)
+        var mood := RivalFounders.mood(mem)
+        var state := "ALLY" if mood == "ally" else ("GRUDGE %d%s" % [int(mem["grudge"]), ", after your power deals" if String(mem.get("revenge", "")) == "power" else ""] if mood == "grudge" else "neutral")
+        lines.append("%s, %s: %s" % [_founder_tag(rival), String(RivalFounders.archetype(_founder_kind(rival))["label"]).to_lower(), state])
+    for raw in player.get("founder_returns", []):
+        var entry: Dictionary = raw
+        lines.append("%s: cashed out, plotting a comeback" % String(_founder(rivals[int(entry["idx"])])["name"]))
+    return lines
+
+# ---------------------------------------------------------------------------
+# Real time. One clock (systems/game_clock.gd) turns real seconds into game
+# minutes at the chosen speed. All time passes through one path: the clock's
+# settle_days() drives the same settlement END TURN runs (_end_quarter),
+# quietly, in chunks that end at each midnight or at the next scheduled event
+# (a delivery, a build going live, the halving, a contract expiry). The hours
+# inside a day (systems/intraday.gd) shape each chunk's settlement, and the
+# living economy (systems/world_events.gd) rolls shocks as time settles.
+# Clock state lives in `player` so it is saved with the campaign.
+# ---------------------------------------------------------------------------
+const GameClock = preload("res://systems/game_clock.gd")
+const Intraday = preload("res://systems/intraday.gd")
+const WorldEvents = preload("res://systems/world_events.gd")
+
+## A new campaign starts paused; P plays, < and > change speed.
+var clock_speed := 0
+var clock_resume_speed := 2
+var clock_settle_days := -1.0
+var clock_quiet := false
+var clock_last_save_day := 0.0
+var clock_day_rate := 0.0
+var clock_day_costs := 0.0
+var clock_rate_day := -1.0
+var clock_ui_timer := 0.0
+var clock_low_cash_warned := false
+var clock_layer: CanvasLayer
+var clock_panel: Panel
+var clock_time_label: Label
+var clock_info_label: Label
+var clock_speed_buttons: Array = []
+var clock_policy_button: Button
+var clock_modulate: CanvasModulate
+## Test hook: when >= 0, every living-economy roll returns this value.
+var econ_roll_override := -1.0
+
+## The clock's time in campaign days; never behind settled time.
+func clock_now() -> float:
+    var t := float(player.get("clock_day", -1.0))
+    if t < 0.0:
+        t = elapsed_campaign_days + (GameClock.START_HOUR / 24.0 if elapsed_campaign_days <= 0.0 else 0.0)
+    if t < elapsed_campaign_days:
+        t = elapsed_campaign_days
+    player["clock_day"] = t
+    return t
+
+func turn_length_days() -> float:
+    if clock_settle_days > 0.0:
+        return clock_settle_days
+    return super.turn_length_days()
+
+## Settle `days` of time now: the same settlement as a confirmed END TURN,
+## without its preview or popup.
+func settle_days(days: float) -> void:
+    if days <= 1e-6 or campaign_complete:
+        return
+    if live_quarter_confirmation_pending:
+        _cancel_live_quarter_confirmation()
+    clock_settle_days = days
+    clock_quiet = true
+    live_quarter_confirmation_pending = true
+    _end_quarter()
+    live_quarter_confirmation_pending = false
+    clock_quiet = false
+    clock_settle_days = -1.0
+
+func clock_set_speed(idx: int) -> void:
+    clock_speed = clampi(idx, GameClock.PAUSE, GameClock.WEEK)
+    if clock_speed != GameClock.PAUSE:
+        clock_resume_speed = clock_speed
+        if live_quarter_confirmation_pending:
+            _cancel_live_quarter_confirmation()
+    _clock_refresh_hud()
+
+## The clock waits while you talk, negotiate or confirm a skip.
+func _clock_can_run() -> bool:
+    if campaign_complete or live_quarter_confirmation_pending or _negotiation_is_active():
+        return false
+    if is_instance_valid(dialog_panel) and dialog_panel.visible:
+        return false
+    return true
+
+## The next settlement boundary after settled time.
+func _clock_next_boundary() -> float:
+    var b := GameClock.next_midnight(elapsed_campaign_days)
+    var nxt := _rgn_days_to_next_event()
+    if nxt > 0.0:
+        b = minf(b, elapsed_campaign_days + maxf(nxt, 1.0 / 1440.0))
+    return minf(b, float(campaign_years) * DAYS_PER_YEAR)
+
+## Advance the clock by real seconds; settle every boundary crossed.
+func clock_advance(real_seconds: float) -> void:
+    if clock_speed == GameClock.PAUSE or not _clock_can_run():
+        return
+    var target := clock_now() + GameClock.advance(clock_speed, real_seconds)
+    target = _clock_halving_guard(target)
+    var guard := 0
+    while guard < 16 and not campaign_complete:
+        guard += 1
+        var b := _clock_next_boundary()
+        if target < b - 1e-9:
+            break
+        player["clock_day"] = b
+        settle_days(b - elapsed_campaign_days)
+        if clock_speed == GameClock.PAUSE:
+            target = clock_now()
+            break
+    # Never build a backlog: a slow frame loses time instead of catching up.
+    player["clock_day"] = maxf(elapsed_campaign_days, minf(target, _clock_next_boundary()))
+
+## Halving night: slow to an hour a second the day before, then to LIVE for
+## the last 12 blocks so the countdown plays out block by block.
+func _clock_halving_guard(target: float) -> float:
+    var nh := rgn_next_halving_day()
+    if nh < 0.0:
+        return target
+    var stage := int(player.get("clock_halving_stage", 0))
+    if int(player.get("clock_halving_for", -1)) != int(nh):
+        player["clock_halving_for"] = int(nh)
+        stage = 0
+    if stage < 1 and clock_speed > GameClock.HOUR and target >= nh - 1.0:
+        stage = 1
+        clock_speed = GameClock.HOUR
+        _clock_alert("HALVING TOMORROW: slowing to an hour a second.", "notify")
+        target = minf(target, nh - 1.0)
+    if stage < 2 and clock_speed > GameClock.LIVE and target >= nh - 2.0 / 24.0:
+        stage = 2
+        clock_speed = GameClock.LIVE
+        _clock_alert("HALVING IN 12 BLOCKS: live speed, a block every 10 seconds.", "notify")
+        target = minf(target, nh - 2.0 / 24.0)
+    player["clock_halving_stage"] = stage
+    return target
+
+## Pause (or just notify) on events that need a decision.
+func _clock_alert(text: String, mode: String) -> void:
+    _rgn_toast(text)
+    if mode == "pause" and clock_speed != GameClock.PAUSE:
+        clock_speed = GameClock.PAUSE
+        _clock_refresh_hud()
+
+func _clock_after_settle() -> void:
+    # Keep the saved clock in step with settled time (a skip moves it).
+    clock_now()
+    # Today's running total and the runway watch use one day's projection.
+    var p := _scaled_financial_preview(1.0)
+    clock_day_rate = float(p["profit"])
+    clock_day_costs = float(p["power_cost"]) + float(p["ops_cost"]) + float(p["debt_cost"])
+    clock_rate_day = elapsed_campaign_days
+    var cash := float(player.get("cash", 0.0))
+    if clock_day_costs > 0.0 and cash < clock_day_costs * 30.0 and clock_day_rate < 0.0:
+        if not clock_low_cash_warned:
+            clock_low_cash_warned = true
+            _clock_alert("LOW RUNWAY: under 30 days of costs in cash and losing %s a day." % _rgn_money(-clock_day_rate), "pause")
+    elif cash > clock_day_costs * 60.0:
+        clock_low_cash_warned = false
+
+func _clock_process(delta: float) -> void:
+    if not run_ready:
+        return
+    clock_advance(delta)
+    clock_ui_timer -= delta
+    if clock_ui_timer <= 0.0:
+        clock_ui_timer = 0.1
+        _clock_refresh_hud()
+
+# -- hours inside a day ----------------------------------------------------------
+
+func clock_policy() -> String:
+    return String(player.get("run_policy", "always"))
+
+func clock_cycle_policy() -> void:
+    var i := Intraday.POLICIES.find(clock_policy())
+    player["run_policy"] = Intraday.POLICIES[(i + 1) % Intraday.POLICIES.size()]
+    _rgn_toast("Fleet runs: %s" % Intraday.POLICY_NAMES[clock_policy()])
+    _clock_refresh_hud()
+
+func _intraday_air_share() -> float:
+    var air := 0
+    var total := 0
+    for raw in player.get("asic_lots", []):
+        var lot: Dictionary = raw
+        total += int(lot["count"])
+        if String(lot.get("cooling", "air")) == "air":
+            air += int(lot["count"])
+    return 1.0 if total == 0 else float(air) / float(total)
+
+func _intraday_ctx(breakeven: float) -> Dictionary:
+    return {"policy": clock_policy(), "breakeven": breakeven, "cooling_level": int(player.get("cooling_level", 0)),
+        "air_share": _intraday_air_share(), "heat_bonus": _econ_effect("heat", 0.0),
+        "windows": player.get("econ_curtail", []), "dr_enrolled": rgn_dr_enrolled, "flat": rgn_fixed_price > 0.0}
+
+## Shape a settlement chunk by its hours: run policy, the price curve,
+## curtailment calls and afternoon heat.
+func _intraday_apply(p: Dictionary, days: float) -> void:
+    if days <= 0.0 or not p.has("mined_btc"):
+        return
+    var power := float(p["power_cost"])
+    var revenue_value := float(p["mined_btc"]) * btc_price
+    var breakeven := revenue_value / power if power > 0.0 else 99.0
+    night_breakeven = breakeven
+    var f := Intraday.window(elapsed_campaign_days, days, _intraday_ctx(breakeven))
+    var h := float(f["hash"])
+    var rev_before := float(p["mining_revenue"])
+    for key in ["mined_btc", "held_btc", "sold_btc", "mining_revenue"]:
+        if p.has(key):
+            p[key] = float(p[key]) * h
+    var power_after := power * float(f["power"])
+    p["power_cost"] = power_after
+    p["profit"] = float(p["profit"]) + (float(p["mining_revenue"]) - rev_before) - (power_after - power)
+    p["intraday"] = f
+
+# -- the living economy ----------------------------------------------------------
+
+func _econ_active() -> Array:
+    return player.get("econ_events", [])
+
+func _econ_effect(key: String, neutral: float = 1.0) -> float:
+    return WorldEvents.effect(_econ_active(), key, neutral)
+
+func _econ_roll() -> float:
+    return econ_roll_override if econ_roll_override >= 0.0 else randf()
+
+## Energy crises lift market power; a fixed contract shields you from them.
+## A carbon fee is a tax on every bill.
+func _effective_power_cost() -> float:
+    var base: float = super._effective_power_cost()
+    var m := _econ_effect("power_all")
+    if rgn_fixed_price <= 0.0:
+        m *= _econ_effect("power_market")
+    return base * m
+
+func _econ_rival_power(rival: Dictionary) -> float:
+    var fixed: Dictionary = rival.get("power_fixed", {})
+    if not fixed.is_empty() and elapsed_campaign_days < float(fixed.get("until", 0.0)):
+        return float(fixed["price"]) * _econ_effect("power_all")
+    return _asic_rival_power()
+
+func _econ_region_name(region_id: String) -> String:
+    return String(RGN_REGIONS.region(region_id).get("name", region_id.to_upper()))
+
+## Events end and start as time settles; curtailment calls are announced
+## for the coming day.
+func _econ_after_settle(days: float) -> void:
+    var active: Array = _econ_active().duplicate(true)
+    var still: Array = []
+    for raw in active:
+        var e: Dictionary = raw
+        if elapsed_campaign_days >= float(e["end"]):
+            var fx: Dictionary = WorldEvents.find(String(e["id"])).get("effects", {})
+            if fx.has("fees"):
+                average_fees_btc = average_fees_btc / float(e.get("fee_mult", fx["fees"]))
+            _rgn_news("%s is over." % String(WorldEvents.find(String(e["id"]))["name"]))
+        else:
+            still.append(e)
+    var started := WorldEvents.roll_starts(elapsed_campaign_days, days, still, _econ_roll)
+    for raw in started:
+        var e: Dictionary = raw
+        var def := WorldEvents.find(String(e["id"]))
+        var fx: Dictionary = def["effects"]
+        var text := String(def["news"])
+        if fx.has("fees"):
+            # A frenzy lifts fees to at most 0.85 BTC a block (the ceiling
+            # ordinary fees already have); remember the
+            # multiplier actually applied so the end undoes it exactly.
+            var mult := clampf(0.85 / maxf(average_fees_btc, 0.001), 1.0, float(fx["fees"]))
+            e["fee_mult"] = mult
+            average_fees_btc *= mult
+        if fx.has("rate"):
+            federal_rate = clampf(federal_rate + float(fx["rate"]), 0.005, 0.12)
+        if fx.has("moratorium"):
+            var regions: Array = []
+            for i in range(RGN_REGIONS.site_count()):
+                var r := String(RGN_REGIONS.site_def(i).get("region", ""))
+                if r != "" and not regions.has(r):
+                    regions.append(r)
+            e["region"] = regions[int(_econ_roll() * regions.size()) % regions.size()] if not regions.is_empty() else "west"
+            text = text % _econ_region_name(String(e["region"]))
+        e["until_text"] = rgn_date_text(float(e["end"]))
+        still.append(e)
+        _v193_post(text)
+        _rgn_news("%s (until %s)" % [text, String(e["until_text"])])
+        _clock_alert("%s, until %s." % [text, String(e["until_text"])], String(def["alert"]))
+    player["econ_events"] = still
+    # Curtailment calls: drop finished windows, announce the next day's.
+    var windows: Array = []
+    for raw in player.get("econ_curtail", []):
+        if float((raw as Dictionary)["end"]) > elapsed_campaign_days:
+            windows.append(raw)
+    var rolled := float(player.get("econ_curtail_rolled", -1.0))
+    if days <= 3.0 and floorf(elapsed_campaign_days) > rolled:
+        player["econ_curtail_rolled"] = floorf(elapsed_campaign_days)
+        for w in WorldEvents.roll_curtailment(floorf(elapsed_campaign_days), 1.0, _econ_effect("curtail"), _econ_roll):
+            windows.append(w)
+            var off := "your fleet switches off (demand response)" if rgn_dr_enrolled else "power costs 3x unless your fleet stops"
+            _clock_alert("GRID CALL: curtailment %s 17:00-20:00; %s." % [rgn_date_text(float(w["start"])), off], "notify")
+    player["econ_curtail"] = windows
+    # Rival builds fill the interconnection queue; it clears over months.
+    player["grid_queue_mw"] = float(player.get("grid_queue_mw", 0.0)) * pow(0.9, days / 30.0)
+
+func _econ_moratorium_on(site_idx: int) -> Dictionary:
+    var region := String(RGN_REGIONS.site_def(site_idx).get("region", ""))
+    for raw in _econ_active():
+        var e: Dictionary = raw
+        if String(e["id"]) == "moratorium" and String(e.get("region", "")) == region:
+            return e
+    return {}
+
+func rgn_build_module(i: int, tier: int, style: String) -> String:
+    var m := _econ_moratorium_on(i)
+    if not m.is_empty():
+        return "Moratorium: %s allows no new mining loads until %s." % [_econ_region_name(String(m["region"])), String(m.get("until_text", ""))]
+    return super.rgn_build_module(i, tier, style)
+
+## Rivals' new megawatts queue ahead of yours at the utility: substations
+## cost more and take longer while the queue is long.
+func rgn_grid_queue_factor() -> float:
+    return clampf(1.0 + float(player.get("grid_queue_mw", 0.0)) / 200.0, 1.0, 1.5)
+
+func rgn_order_grid(i: int) -> String:
+    var cash_before := float(player["cash"])
+    var orders_before := rgn_orders.size()
+    var msg := super.rgn_order_grid(i)
+    if rgn_orders.size() <= orders_before:
+        return msg
+    var f := rgn_grid_queue_factor()
+    if f <= 1.001:
+        return msg
+    var paid := cash_before - float(player["cash"])
+    var extra := paid * (f - 1.0)
+    player["cash"] = float(player["cash"]) - extra
+    var order: Dictionary = rgn_orders.back()
+    var delay := roundf((f - 1.0) * 120.0)
+    order["days_left"] = float(order["days_left"]) + delay
+    _refresh_ui()
+    return msg + "\nGRID QUEUE: rivals added %s this year; +%s and %d more days." % [RGN_SITES.format_mw(float(player.get("grid_queue_mw", 0.0))), _rgn_money(extra), int(delay)]
+
+## Rival-owned land: claiming or leasing it means buying it from them first.
+## The first press quotes, the second pays.
+func _econ_site_owner(i: int) -> int:
+    var owner := int((rgn_sites[i] as Dictionary).get("rival_owner", -1))
+    if owner < 0 or owner >= rivals.size() or bool(rivals[owner].get("merged", false)):
+        return -1
+    return owner
+
+func rgn_site_buyout_price(i: int) -> float:
+    var owner := _econ_site_owner(i)
+    if owner < 0:
+        return 0.0
+    var mem := _founder_memory(rivals[owner])
+    var premium := 0.0 if bool(mem.get("ally", false)) else 0.6 * (1.0 + float(mem.get("grudge", 0.0)) / 100.0)
+    return rgn_claim_cost(i) * premium
+
+func _econ_buy_site_from_rival(i: int) -> String:
+    var owner := _econ_site_owner(i)
+    if owner < 0:
+        return ""
+    var rival: Dictionary = rivals[owner]
+    var price := rgn_site_buyout_price(i)
+    if int(player.get("econ_site_quote", -1)) != i:
+        player["econ_site_quote"] = i
+        return "%s owns %s. %s will sell for %s on top of the usual cost. Press again to buy." % [
+            String(rival["name"]), _rgn_site_name(i), String(_founder(rival)["name"]), _rgn_money(price)]
+    if float(player["cash"]) < price + rgn_claim_cost(i):
+        return "Need %s to buy %s from %s." % [_rgn_money(price + rgn_claim_cost(i)), _rgn_site_name(i), String(rival["name"])]
+    player["cash"] = float(player["cash"]) - price
+    rival["cash"] = float(rival.get("cash", 0.0)) + price + rgn_claim_cost(i) * 0.5
+    (rgn_sites[i] as Dictionary).erase("rival_owner")
+    player["econ_site_quote"] = -1
+    _founder_note(rival, "Sold you %s" % _rgn_site_name(i))
+    _v193_post("%s sells %s to %s" % [String(rival["name"]), _rgn_site_name(i), String(player.get("name", "a rival"))])
+    return ""
+
+func rgn_claim_site(i: int) -> String:
+    var blocked := _econ_buy_site_from_rival(i)
+    if blocked != "":
+        return blocked
+    return super.rgn_claim_site(i)
+
+func rgn_lease_site(i: int) -> String:
+    var blocked := _econ_buy_site_from_rival(i)
+    if blocked != "":
+        return blocked
+    return super.rgn_lease_site(i)
+
+## Each month rivals compete for land, lock power contracts, and strong ones
+## take over weak ones.
+func _econ_rivals_month() -> void:
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if not _founder_active(rival):
+            continue
+        var band := String(_v193_rival_position(rival)["band"])
+        var kind := _founder_kind(rival)
+        # Power contracts: cautious founders hedge more often.
+        var fixed: Dictionary = rival.get("power_fixed", {})
+        if fixed.is_empty() or elapsed_campaign_days >= float(fixed.get("until", 0.0)):
+            var hedge := 0.15 if kind in ["engineer", "old_money"] else 0.05
+            if _econ_roll() < hedge:
+                var price := _asic_rival_power() / maxf(0.01, _econ_effect("power_all")) * 0.92
+                var years := 2 + int(_econ_roll() * 2.0)
+                rival["power_fixed"] = {"price": price, "until": elapsed_campaign_days + float(years) * DAYS_PER_YEAR}
+                _v193_post("%s locks %d-year power at $%.3f/kWh" % [String(rival["name"]), years, price])
+        # Land: strong companies claim open sites before you do.
+        if band in ["STABLE", "STRONG", "DOMINANT"] and _econ_roll() < 0.04:
+            var open: Array = []
+            for s in range(rgn_sites.size()):
+                var site: Dictionary = rgn_sites[s]
+                if not bool(site.get("claimed", false)) and int(site.get("rival_owner", -1)) < 0:
+                    open.append(s)
+            if not open.is_empty():
+                var pick: int = open[int(_econ_roll() * open.size()) % open.size()]
+                var cost := rgn_claim_cost(pick)
+                if float(rival.get("cash", 0.0)) > cost * 2.0:
+                    rival["cash"] = float(rival["cash"]) - cost
+                    (rgn_sites[pick] as Dictionary)["rival_owner"] = i
+                    _v193_post("%s claims %s" % [String(rival["name"]), _rgn_site_name(pick)])
+                    _rgn_news("%s claimed %s; buying it now goes through them." % [String(rival["name"]), _rgn_site_name(pick)])
+        # Hostile takeovers.
+        if band in ["STRONG", "DOMINANT"]:
+            _econ_try_takeover(i)
+
+func _econ_try_takeover(buyer_idx: int) -> void:
+    var buyer: Dictionary = rivals[buyer_idx]
+    for t in range(rivals.size()):
+        if t == buyer_idx:
+            continue
+        var target: Dictionary = rivals[t]
+        if bool(target.get("merged", false)):
+            continue
+        if not bool(target.get("receivership", false)) and String(_v193_rival_position(target)["band"]) != "DISTRESSED":
+            continue
+        var price := _v193_rival_sale_price(target)
+        if float(buyer.get("cash", 0.0)) < price * 1.2 or _econ_roll() >= 0.25:
+            continue
+        rgn_rival_takeover(buyer_idx, t)
+        return
+
+## One rival swallows another: fleet, power, land and cash, at the fire-sale
+## price. The target's founder cashes out and comes back later.
+func rgn_rival_takeover(buyer_idx: int, target_idx: int) -> void:
+    var buyer: Dictionary = rivals[buyer_idx]
+    var target: Dictionary = rivals[target_idx]
+    var price := _v193_rival_sale_price(target)
+    _asic_rival_sync(buyer)
+    _asic_rival_sync(target)
+    buyer["cash"] = float(buyer["cash"]) - price + float(target.get("cash", 0.0))
+    buyer["debt"] = float(buyer.get("debt", 0.0)) + float(target.get("debt", 0.0))
+    buyer["sats"] = float(buyer.get("sats", 0.0)) + float(target.get("sats", 0.0))
+    buyer["mw"] = float(buyer.get("mw", 0.0)) + float(target.get("mw", 0.0))
+    buyer["acres"] = float(buyer.get("acres", 0.0)) + float(target.get("acres", 0.0))
+    for raw in target.get("asic_lots", []):
+        var lot: Dictionary = raw
+        _asic_add(buyer["asic_lots"], lot, int(lot["count"]))
+    buyer["machines"] = int(buyer.get("machines", 0)) + int(target.get("machines", 0))
+    for s in range(rgn_sites.size()):
+        if int((rgn_sites[s] as Dictionary).get("rival_owner", -1)) == target_idx:
+            (rgn_sites[s] as Dictionary)["rival_owner"] = buyer_idx
+    var was_ally := bool(_founder_memory(target).get("ally", false))
+    target["merged"] = true
+    target["receivership"] = false
+    target["acquired_by"] = buyer_idx
+    _founder_note(target, "Taken over by %s" % String(buyer["name"]))
+    var returns: Array = player.get("founder_returns", [])
+    returns.append({"idx": target_idx, "day": elapsed_campaign_days + FOUNDER_RETURN_DAYS, "cash": maxf(250000.0, price * 0.3), "grudge": false})
+    player["founder_returns"] = returns
+    var text := "HOSTILE TAKEOVER: %s swallows %s for %s" % [String(buyer["name"]), String(target["name"]), _v193_short(price)]
+    _v193_post(text)
+    _rgn_news("%s. %s" % [text, _founder_says(buyer, "dominant")])
+    if was_ally:
+        _rgn_news("You lost an ally: %s is gone." % _founder_tag(target))
+    _clock_alert(text + ("; you lost an ally." if was_ally else "."), "pause")
+
+# -- the clock on screen ------------------------------------------------------------
+
+func _clock_build_hud() -> void:
+    clock_layer = CanvasLayer.new()
+    clock_layer.layer = 26
+    clock_layer.name = "CampaignClock"
+    add_child(clock_layer)
+    clock_panel = Panel.new()
+    clock_panel.position = Vector2(1040.0, 48.0)
+    clock_panel.size = Vector2(370.0, 128.0)
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color(0.03, 0.07, 0.09, 0.9)
+    style.border_color = Color("3ad6ff")
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(8)
+    clock_panel.add_theme_stylebox_override("panel", style)
+    clock_layer.add_child(clock_panel)
+    clock_time_label = Label.new()
+    clock_time_label.position = Vector2(10.0, 3.0)
+    clock_time_label.size = Vector2(350.0, 20.0)
+    clock_time_label.add_theme_font_size_override("font_size", 14)
+    clock_time_label.add_theme_color_override("font_color", Color("ffffff"))
+    clock_panel.add_child(clock_time_label)
+    for i in range(GameClock.SPEEDS.size()):
+        var b := Button.new()
+        b.text = String(GameClock.speed(i)["label"])
+        b.position = Vector2(10.0 + 50.0 * i, 25.0)
+        b.size = Vector2(46.0, 24.0)
+        b.focus_mode = Control.FOCUS_NONE
+        b.add_theme_font_size_override("font_size", 11)
+        b.tooltip_text = "%s  (P pause/play, < slower, > faster)" % String(GameClock.speed(i)["name"])
+        b.pressed.connect(clock_set_speed.bind(i))
+        clock_panel.add_child(b)
+        clock_speed_buttons.append(b)
+    clock_policy_button = Button.new()
+    clock_policy_button.position = Vector2(262.0, 25.0)
+    clock_policy_button.size = Vector2(98.0, 24.0)
+    clock_policy_button.focus_mode = Control.FOCUS_NONE
+    clock_policy_button.add_theme_font_size_override("font_size", 10)
+    clock_policy_button.tooltip_text = "Which hours the fleet mines: always, skip the 4-9 pm price peak, or only hours that pay."
+    clock_policy_button.pressed.connect(clock_cycle_policy)
+    clock_panel.add_child(clock_policy_button)
+    clock_info_label = Label.new()
+    clock_info_label.position = Vector2(10.0, 53.0)
+    clock_info_label.size = Vector2(350.0, 72.0)
+    clock_info_label.add_theme_font_size_override("font_size", 11)
+    clock_info_label.add_theme_color_override("font_color", Color("dffaff"))
+    clock_panel.add_child(clock_info_label)
+    clock_modulate = CanvasModulate.new()
+    clock_modulate.name = "DayNight"
+    add_child(clock_modulate)
+    night_lights = NightLights.new()
+    add_child(night_lights)
+
+func _clock_refresh_hud() -> void:
+    if not is_inside_tree() or not run_ready:
+        return
+    if clock_layer == null:
+        _clock_build_hud()
+    # The whole-map overview proof frames the map only.
+    clock_layer.visible = not bool(get_meta("hashrace_whole_map_capture_camera", false))
+    var t := clock_now()
+    var hour := int(GameClock.hour_of(t))
+    clock_time_label.text = "%s %s  •  %s  •  %s" % [GameClock.weekday(t), GameClock.clock_text(t), rgn_date_text(t), String(GameClock.speed(clock_speed)["name"])]
+    for i in range(clock_speed_buttons.size()):
+        (clock_speed_buttons[i] as Button).modulate = Color("64ff8c") if i == clock_speed else Color(1, 1, 1)
+    var short := {"always": "RUN: ALWAYS", "skip_peak": "RUN: SKIP PEAK", "smart": "RUN: SMART"}
+    clock_policy_button.text = String(short.get(clock_policy(), "RUN"))
+    var share := 0.0
+    if network_hashrate_th > 0.0:
+        share = _hashrate_th() / network_hashrate_th * (block_subsidy_btc + average_fees_btc)
+    var next_block := GameClock.seconds_to_block(t, clock_speed)
+    var block_line := "BLOCK %s  •  %s  •  you +%s BTC/block" % [_rgn_group(rgn_block_height(t)),
+        ("next in %ds" % int(ceil(next_block))) if next_block < 3600.0 else "paused", _rgn_btc_text(share)]
+    var cm := Intraday.curtail_mult(t, player.get("econ_curtail", []))
+    var price_now := Intraday.price(hour) * cm
+    var tag := "GRID CALL" if cm > 1.0 else ("PEAK" if Intraday.is_peak(hour) else "")
+    var temp := Intraday.temperature(t, GameClock.hour_of(t), _econ_effect("heat", 0.0))
+    var power_line := "POWER $%.3f/kWh %s  •  %d C  •  SUN %d%%  WIND %d%%" % [
+        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, int(round(temp)),
+        int(round(Intraday.solar(GameClock.hour_of(t)) * 100.0)), int(round(Intraday.wind(GameClock.hour_of(t)) / 1.25 * 100.0))]
+    var today := clock_day_rate * maxf(0.0, t - elapsed_campaign_days)
+    var names: Array = []
+    for raw in _econ_active():
+        names.append(String(WorldEvents.find(String((raw as Dictionary)["id"]))["name"]))
+    var nh := rgn_next_halving_day()
+    var halving := ""
+    if nh >= 0.0 and nh - t < 1.0:
+        halving = "  •  HALVING IN %d BLOCKS" % GameClock.blocks_between(t, nh)
+    clock_info_label.text = "%s\n%s\nTODAY %s%s%s" % [block_line, power_line, ("+" if today >= 0.0 else "-") + _rgn_money(absf(today)),
+        halving, ("  •  " + ", ".join(PackedStringArray(names))) if not names.is_empty() else ""]
+    if is_instance_valid(rgn_calendar_label) and t > elapsed_campaign_days:
+        var lines := rgn_calendar_label.text.split("\n")
+        if lines.size() > 0:
+            lines[0] = "%s  •  BLOCK %s" % [rgn_date_text(t), _rgn_group(rgn_block_height(t))]
+            rgn_calendar_label.text = "\n".join(lines)
+    if is_instance_valid(clock_modulate):
+        var tint := GameClock.light(t, clock_speed if clock_speed != GameClock.PAUSE else clock_resume_speed)
+        clock_modulate.color = tint
+        # The terrain shader is unshaded, so it takes the tint as modulate.
+        if is_instance_valid(campus_terrain_layer):
+            campus_terrain_layer.modulate = tint
+    _night_refresh(t)
+
+## Deliveries, builds and contracts settle at their own moment under the
+## clock; announce each with the time it happened.
+func _rgn_advance(days: float) -> Array:
+    var notes: Array = super._rgn_advance(days)
+    if clock_quiet:
+        for n in notes:
+            _rgn_toast("%s  %s" % [GameClock.clock_text(elapsed_campaign_days), String(n)])
+    return notes
+
+# -- electric light after dark -------------------------------------------------
+# Street lamps, lit windows, equipment status lights and the mining racks glow
+# at night. Glows are additive and unshaded (scripts/night_lights.gd), so they
+# stay bright while the CanvasModulate darkens everything else. Only things
+# with power light up: a rival in receivership or taken over goes dark, and
+# the HQ racks switch off when the run policy or a grid call stops the fleet.
+
+const NIGHT_LAMP_HEAD := Vector2(7.0, -55.0)
+const NIGHT_WARM := Color(1.0, 0.80, 0.46, 0.95)
+const NIGHT_LAMP := Color(1.0, 0.86, 0.55, 1.0)
+const NIGHT_RACK := Color(0.30, 1.0, 0.55, 0.85)
+const NIGHT_POWERED_PROPS := {
+    "ats": Color(0.35, 1.0, 0.5), "cooling_unit": Color(0.4, 0.85, 1.0), "electrical_unit": Color(1.0, 0.75, 0.3),
+    "energy_unit": Color(0.35, 1.0, 0.5), "harmonic_filter": Color(0.4, 0.85, 1.0), "load_bank": Color(1.0, 0.45, 0.3),
+    "mv_equipment": Color(1.0, 0.75, 0.3), "mv_termination": Color(1.0, 0.75, 0.3), "diagnostic_station": Color(0.4, 0.85, 1.0),
+    "weather_station": Color(1.0, 0.35, 0.3), "power_service": Color(0.35, 1.0, 0.5), "cooling_service": Color(0.4, 0.85, 1.0),
+    "security_firewall": Color(1.0, 0.35, 0.3), "cctv": Color(1.0, 0.3, 0.3), "statcom": Color(0.35, 1.0, 0.5),
+    "fiber_pedestal": Color(0.4, 0.85, 1.0), "gate_control": Color(1.0, 0.9, 0.7), "telecom": Color(1.0, 0.35, 0.3),
+    "compressed_air": Color(0.35, 1.0, 0.5),
+}
+
+var night_lights: Node2D
+var night_breakeven := 99.0
+var night_level := -1.0
+var night_hour := -1
+var night_racks_on := true
+
+func _night_level(t: float) -> float:
+    return GameClock.night(t, clock_speed if clock_speed != GameClock.PAUSE else clock_resume_speed)
+
+## Is the fleet hashing at this moment? Follows the run policy and grid calls.
+func night_fleet_running(t: float) -> bool:
+    if _hashrate_th() <= 0.0:
+        return false
+    var hour := int(GameClock.hour_of(t))
+    var cm := Intraday.curtail_mult(t, player.get("econ_curtail", []))
+    return Intraday.runs(clock_policy(), hour, Intraday.price(hour) * cm, night_breakeven, cm > 1.0, rgn_dr_enrolled)
+
+func _night_refresh(t: float) -> void:
+    if not is_instance_valid(night_lights):
+        return
+    var level := _night_level(t)
+    var hour := int(GameClock.hour_of(t))
+    var racks := night_fleet_running(t)
+    if absf(level - night_level) < 0.01 and hour == night_hour and racks == night_racks_on:
+        return
+    night_level = level
+    night_hour = hour
+    night_racks_on = racks
+    night_lights.call("set_lights", night_light_points(t) if level > 0.0 else [], level)
+    set_meta("hashrace_night_level", level)
+    set_meta("hashrace_night_light_count", (night_lights.get("lights") as Array).size())
+
+func night_light_points(t: float) -> Array:
+    var out: Array = []
+    var hour := int(GameClock.hour_of(t))
+    # Street lamps: a bright head and a pool of light on the pavement.
+    for tree in campus_trees:
+        if int(tree["kind"]) != CampusScenery.KIND_LAMP:
+            continue
+        var base: Vector2 = tree["base"]
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 30.0, "color": NIGHT_LAMP, "kind": "lamp"})
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 7.0, "color": Color(1.0, 0.97, 0.85, 1.0), "kind": "lamp_core"})
+        out.append({"shape": "pool", "pos": base + Vector2(6.0, 4.0), "size": Vector2(120.0, 52.0), "color": Color(1.0, 0.80, 0.48, 0.95), "kind": "lamp_pool"})
+    for e in entities:
+        _night_building(e as Dictionary, hour, t, out)
+    _night_equipment(out)
+    _night_props(out)
+    return out
+
+func _night_building_dark(e: Dictionary) -> bool:
+    if String(e.get("kind", "")) != "rival":
+        return false
+    var r: Dictionary = rivals[int(e.get("rival_idx", 0))]
+    return bool(r.get("merged", false)) or int(r.get("acquired_by", -1)) >= 0
+
+func _night_building(e: Dictionary, hour: int, t: float, out: Array) -> void:
+    var kind := String(e.get("kind", ""))
+    if not kind in ["hq", "rival", "partner", "machines", "power", "bank"]:
+        return
+    if _night_building_dark(e):
+        return
+    var pos := Vector2(e.get("pos", Vector2.ZERO))
+    var footprint: Vector2 = WorldScale.size_for_kind(kind)
+    var width := footprint.x * 0.92
+    var aspect := float(FacilityBuildingSheet.FRAME_SIZE.y) / float(FacilityBuildingSheet.FRAME_SIZE.x)
+    var height := width * aspect
+    if height > footprint.y * 1.08:
+        height = footprint.y * 1.08
+        width = height / aspect
+    var ground_y := pos.y + footprint.y * 0.38
+    var left := pos.x - width * 0.5
+    var unit := width / float(FacilityBuildingSheet.FRAME_SIZE.x)
+    var span := FacilityBuildingSheet.content_span(FacilityBuildingSheet.frame_for(e))
+    var x0 := left + span.x * unit + 10.0
+    var x1 := left + span.y * unit - 10.0
+    # Mining companies run all night; shops and offices thin out after 22:00.
+    var share := 0.85
+    if kind in ["partner", "machines", "bank", "power"]:
+        share = 0.7 if hour >= 18 and hour < 22 else 0.25
+    var seed := int(pos.x * 7.0 + pos.y * 13.0)
+    var cols := maxi(2, int((x1 - x0) / 26.0))
+    for row in range(2):
+        var y := ground_y - height * (0.30 + 0.20 * float(row))
+        for c in range(cols):
+            var h := absi(hash(Vector3i(seed, c * 3 + row, hour / 3))) % 100
+            if float(h) / 100.0 >= share:
+                continue
+            var x := x0 + (float(c) + 0.5) * (x1 - x0) / float(cols)
+            var warm := NIGHT_WARM if h % 5 != 0 else Color(0.7, 0.85, 1.0, 0.9)
+            out.append({"shape": "window", "pos": Vector2(x, y), "size": Vector2(7.0, 5.0), "color": warm, "kind": "window"})
+    # Entrance light over the door and on the walk.
+    out.append({"shape": "glow", "pos": Vector2(pos.x, ground_y - 14.0), "radius": 24.0, "color": NIGHT_WARM, "kind": "door"})
+    out.append({"shape": "pool", "pos": Vector2(pos.x, ground_y + 10.0), "size": Vector2(90.0, 34.0), "color": Color(1.0, 0.8, 0.5, 0.8), "kind": "door_pool"})
+    if kind == "hq" and night_racks_on:
+        # Rack lights along the HQ front while the fleet hashes.
+        var n := 9
+        for i in range(n):
+            var x := x0 + (float(i) + 0.5) * (x1 - x0) / float(n)
+            out.append({"shape": "glow", "pos": Vector2(x, ground_y - 6.0), "radius": 7.0, "color": NIGHT_RACK, "kind": "rack"})
+
+## Deployed campus equipment: amber beacons on top, a status light in front.
+func _night_equipment(out: Array) -> void:
+    var rects: Array = [ai_rack_rect, hydro_loop_rect, substation_rect, backup_rect, kva_transformer_rect,
+        fuel_tank_rect, cooler_rect, coal_rect, methane_rect, lpg_rect, geothermal_rect, pumpjack_rect, hydrogen_rect]
+    for raw in rects:
+        var r: Rect2 = raw
+        if r.size.x <= 1.0:
+            continue
+        out.append({"shape": "glow", "pos": Vector2(r.get_center().x, r.position.y + 6.0), "radius": 9.0, "color": Color(1.0, 0.45, 0.25, 0.9), "kind": "beacon"})
+        out.append({"shape": "glow", "pos": Vector2(r.position.x + r.size.x * 0.25, r.end.y - 10.0), "radius": 6.0, "color": NIGHT_RACK, "kind": "status"})
+        out.append({"shape": "pool", "pos": Vector2(r.get_center().x, r.end.y + 4.0), "size": Vector2(r.size.x * 0.9, 28.0), "color": Color(0.9, 0.85, 0.7, 0.55), "kind": "equipment_pool"})
+
+## Powered site props (switchgear, telecom, cameras) show small status lights.
+func _night_props(out: Array) -> void:
+    var props := get_node_or_null("ArchiveSpriteProps")
+    if props == null:
+        return
+    for child in props.get_children():
+        var sprite := child as Sprite2D
+        if sprite == null or sprite.texture == null:
+            continue
+        var id := String(sprite.name).trim_prefix("ArchiveProp_").to_snake_case()
+        if not NIGHT_POWERED_PROPS.has(id):
+            continue
+        var h := sprite.texture.get_size().y
+        var top := to_local(sprite.global_position) + Vector2(0.0, -h)
+        var c: Color = NIGHT_POWERED_PROPS[id]
+        out.append({"shape": "glow", "pos": top + Vector2(0.0, h * 0.35), "radius": 8.0, "color": Color(c.r, c.g, c.b, 0.9), "kind": "prop"})

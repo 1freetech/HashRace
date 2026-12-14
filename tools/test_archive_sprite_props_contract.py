@@ -71,19 +71,35 @@ def validate_png(path: Path, dims: tuple[int, int]) -> None:
 assert ART.is_dir(), ART
 assert sorted(p.name for p in ART.glob("*.png")) == sorted(EXPECTED), "live sprite-sheet directory must contain the exact 11 promoted PNGs"
 
+# The 32 px sheets stay as the source reference for each item's identity and
+# station grouping; the live game draws full-size site art instead.
 for name, dims in EXPECTED.items():
     path = ART / name
     validate_png(path, dims)
     assert name in SCRIPT, f"{name} is not wired into archive_sprite_props.gd"
 
-# Live rendering contract: preserve nearest-neighbor pixel art, crop each atlas
-# cell to its visible bounds, strip neutral edge-connected backgrounds, then
-# render support equipment large enough to read beside the player/world art.
+# Live rendering contract: every item is full-resolution pixel art drawn at its
+# final size (one image pixel per world pixel) by tools/generate_site_props.py.
+# Nothing is upscaled at runtime, so props stay as crisp as the campus kit.
+SITE = ROOT / "Godot" / "art" / "props" / "site_props"
+GENERATOR = (ROOT / "tools" / "generate_site_props.py").read_text()
+import re
+names = re.findall(r'"names":\[([^\]]*)\]', SCRIPT)
+items = [n.strip().strip('"') for group in names for n in group.split(",")]
+assert len(items) == 33 and len(set(items)) == 33, items
+for item in items:
+    png = SITE / f"{item}.png"
+    assert png.is_file(), f"missing full-size art for {item}"
+    data = png.read_bytes()
+    width, height = struct.unpack(">II", data[16:24])
+    assert width <= 96 and height <= 72, (item, width, height)
+    assert not (width < 18 and height < 18), (item, width, height)
+    assert f'"{item}": {item}' in GENERATOR, f"{item} has no drawing in generate_site_props.py"
+assert sorted(p.stem for p in SITE.glob("*.png")) == sorted(items), "site_props must hold exactly the 33 live items"
 for marker in [
+    'const SITE_PROP_DIR := "res://art/props/site_props/"',
+    "_site_prop_texture",
     "ImageTexture.create_from_image",
-    "_prepare_cell_image",
-    "_clear_connected_neutral_background",
-    "_visible_bounds",
     "CanvasItem.TEXTURE_FILTER_NEAREST",
     "y_sort_enabled = true",
     "collision_footprints",
@@ -91,13 +107,14 @@ for marker in [
     "loaded_sheet_count != SHEETS.size()",
     "const LIVE_PROP_TARGET_HEIGHT_PX := 72.0",
     "const LIVE_PROP_MAX_WIDTH_PX := 96.0",
-    "const LIVE_PROP_MIN_WIDTH_PX := 42.0",
-    "_resize_nearest_for_world(prepared, scale_factor)",
-    "result.resize(target.x, target.y, Image.INTERPOLATE_NEAREST)",
-    "sprite.offset = Vector2(0.0, -float(pixel_art.get_height()) * 0.5)",
+    'sprite.set_meta("hashrace_authored_scale", true)',
+    "sprite.offset = Vector2(0.0, -float(pixel_art.y) * 0.5)",
     "if sprite.scale != Vector2.ONE:",
 ]:
     assert marker in SCRIPT, marker
+for marker in ["_prepare_cell_image", "_resize_nearest_for_world", "_clear_connected_neutral_background"]:
+    assert marker not in SCRIPT, f"runtime upscaling pipeline is back: {marker}"
+assert 'sprite.get_meta("hashrace_authored_scale", false)' in LAYOUT, "layout must not rescale authored art"
 
 for marker in [
     "const UPPER_CLUSTER_COUNT := 5",
@@ -157,4 +174,4 @@ assert '[node name="ArchiveSpriteProps" type="Node2D" parent="."]' in SCENE
 assert 'res://scripts/archive_sprite_props.gd' in SCENE
 assert 'res://scripts/archive_sprite_interaction.gd' in SCENE
 assert '[node name="EquipmentSurvey" type="Node2D" parent="ArchiveSpriteProps"]' in SCENE
-print("HASH RACE ARCHIVE SPRITE CONTRACT OK: 11 PNG sheets / 33 readable live cells / inspect + fault + repair operations gameplay / uptime economics / v0.165 chain")
+print("HASH RACE ARCHIVE SPRITE CONTRACT OK: 11 reference sheets / 33 full-size site props / inspect + fault + repair operations gameplay / uptime economics / v0.165 chain")

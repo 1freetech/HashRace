@@ -345,6 +345,12 @@ func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String
     Input.parse_input_event(up)
     var title := world.get("dialog_title") as Label
     var actions := world.get("action_row") as Control
+    # The deal types sit behind MAKE A DEAL.
+    for node in actions.get_children():
+        if node is Button and not node.is_queued_for_deletion() and (node as Button).text == "MAKE A DEAL":
+            (node as Button).pressed.emit()
+            await _frames(2)
+            break
     var labels := []
     for node in actions.get_children():
         if node is Button and not node.is_queued_for_deletion():
