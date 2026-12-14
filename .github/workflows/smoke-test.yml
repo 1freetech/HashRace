@@ -76,6 +76,24 @@ jobs:
           timeout 240s godot --headless --path Godot --script res://tests/test_live_clock_economy.gd 2>&1 | tee /tmp/hashrace-clock.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CLOCK FAIL" /tmp/hashrace-clock.log; then exit 1; fi
           grep -q "LIVE CLOCK PASS" /tmp/hashrace-clock.log
+      - name: Validate rival representatives stand on dry land
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_npc_shore_placement.gd 2>&1 | tee /tmp/hashrace-shore.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-shore.log; then exit 1; fi
+          grep -q "SHORE PLACEMENT PASS" /tmp/hashrace-shore.log
+      - name: Validate every company has a clear oil pad
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_oil_pad_sites.gd 2>&1 | tee /tmp/hashrace-oil-pad.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|No clear oil system pad" /tmp/hashrace-oil-pad.log; then exit 1; fi
+          test "$(grep -c "Oil pad for company" /tmp/hashrace-oil-pad.log)" -eq 10
+      - name: Validate campus representative motion
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://scripts/validate_campus_npc_motion.gd 2>&1 | tee /tmp/hashrace-npc-motion.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-npc-motion.log; then exit 1; fi
+          grep -q "CAMPUS NPC MOTION PROOF PASS" /tmp/hashrace-npc-motion.log
       - name: Validate company standing from own books
         shell: bash
         run: |

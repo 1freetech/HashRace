@@ -4,7 +4,11 @@ Hash Race is a 2D Bitcoin mining strategy simulation built with Godot. Players b
 
 ## Gameplay
 
-v0.199 adds the halving campaign: choose a starting region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives modeled mining economics, distressed rivals and recovery-phase purchase prices. F5 saves locally, confirmed turns autosave, and LOAD SAVED CAMPAIGN restores the strategic state from setup. F6 reports phase, estimated operating margin, payback and break-even power cost. Save/load uses a backup slot and synchronizes equipment reliability dates before saving. The live regression exercises the first real subsidy cut and exact player/rival state restoration.
+Source version v0.199. The halving campaign: choose a starting company, region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives the mining economics, distressed rivals and recovery-phase prices.
+
+Time runs on a real-time clock that you pause or speed up (live, an hour, a day or a week per second). Each block is about 10 seconds at live speed and the books settle at midnight. Power prices, solar, wind and heat follow the hour of the day, and world events (energy crises, heatwaves, fee spikes, chip breakthroughs) come and go. Rival companies are run by founders who remember what you did to them: outbid one at auction and they undercut your power deals, rescue one and they become an ally. At night the street lights, windows and powered equipment light up.
+
+F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.
 

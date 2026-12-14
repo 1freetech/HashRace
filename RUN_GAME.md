@@ -1,35 +1,48 @@
 # Run Hash Race
 
-Hash Race does **not** need CMake, Visual Studio, WSL, or terminal commands to play the Unity prototype.
+Hash Race is a Godot 4.7.2 game. You can play a packaged build or run it
+from source.
 
-## First run
+## Play a packaged build
 
-1. Install a current Unity 6 editor through Unity Hub.
-2. In Unity Hub choose **Add project from disk** and select the cloned or downloaded `HashRace` folder.
-3. Open the project.
-4. Hash Race automatically creates `Assets/Scenes/Main.unity` the first time the editor finishes importing the project.
-5. Open `Main.unity` if it is not already open.
-6. Press the **Play** triangle at the top of Unity.
+Download the Windows or Linux build from the
+[GitHub Releases page](https://github.com/1freetech/HashRace/releases),
+extract it and start `HashRace`.
 
-The first screen is intentionally simple. It is the engineering and economy prototype, not the final art style.
+## Run from source
 
-## What you can do now
+1. Install [Godot 4.7.2](https://godotengine.org/download) (the standard
+   build; no .NET needed).
+2. In the Godot project manager choose **Import** and pick
+   `Godot/project.godot` from this repository.
+3. Press **F5** (Run Project). The game opens on campaign setup, where you
+   choose a company, region, market, power contract and goal.
 
-- Watch simulated days pass.
-- Change time to 1x, 5x, or 20x.
-- Buy the newest ASIC you have unlocked.
-- Sell hardware when you need cash.
-- Fund R&D.
-- Unlock increasingly powerful and efficient machine generations.
-- Watch Bitcoin price, network hashrate, and electricity price move over time.
-- Compete against three AI mining companies.
-- Buy rival companies when you have enough capital.
-- Race toward PH/s, 100 PH/s, sub-1 J/TH, and EH/s-scale milestones.
+From a terminal the same thing is:
 
-## If the Main scene is missing
+```bash
+godot --path Godot
+```
 
-Use the Unity menu:
+## Controls
 
-`Hash Race > Repair First Playable Setup`
+| Key | What it does |
+| --- | --- |
+| Arrow keys | Walk around the campus |
+| E / F | Inspect the equipment or person you are facing |
+| R | Repair faulty equipment you are standing at |
+| P | Pause or resume the clock |
+| , / . | Slow the clock down / speed it up |
+| G | Open the world map (or walk through a green gate) |
+| F5 | Save the campaign |
+| F6 | Company report |
+| Esc | Close the open panel |
 
-That command recreates the basic scene and adds it to the build settings.
+## Checks
+
+The CI workflows in `.github/workflows/` run the headless tests and the
+screenshot proofs. A single test runs like this:
+
+```bash
+godot --headless --path Godot --script res://tests/test_live_clock_economy.gd
+```
