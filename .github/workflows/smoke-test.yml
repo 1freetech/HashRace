@@ -180,6 +180,21 @@ jobs:
           name: hashrace-story-journal-proof
           path: visual-proof/hashrace-story-journal.png
           if-no-files-found: warn
+      - name: Render and verify negotiated ASIC lot transfer
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://tests/capture_deal_lot.gd 2>&1 | tee /tmp/hashrace-deal-lot.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|DEAL LOT PROOF FAIL" /tmp/hashrace-deal-lot.log; then exit 1; fi
+          grep -q "DEAL LOT PROOF PASS" /tmp/hashrace-deal-lot.log
+          test -s visual-proof/hashrace-deal-lot.png
+      - name: Upload negotiated ASIC lot proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hashrace-deal-lot-proof
+          path: visual-proof/hashrace-deal-lot.png
+          if-no-files-found: warn
       - name: Capture and validate gameplay screenshot
         shell: bash
         run: |

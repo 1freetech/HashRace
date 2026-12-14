@@ -1730,6 +1730,7 @@ func negotiation_character_looks(context: Dictionary) -> Dictionary:
     looks["position_score"] = float(pos_info["score"])
     looks["position_band"] = String(pos_info["band"])
     looks["position_reason"] = String(pos_info["reason"])
+    looks.merge(_release_deal_terms(context, pos_info), true)
     var rival_for_sale := int(context.get("rival_idx", -1))
     if rival_for_sale >= 0 and rival_for_sale < rivals.size() and not merger_used and String(pos_info["band"]) == "DISTRESSED":
         looks["fire_sale_price"] = _v193_rival_sale_price(rivals[rival_for_sale])
@@ -2123,6 +2124,18 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
             context["reward_mw"] = mw
             context["deal_label"] = "CAPACITY SWAP"
             context["target_asset_label"] = "%.2f MW FLEX CAPACITY" % mw
+    if deal_type == "asics":
+        var lot := _asic_rival_main_lot(rival)
+        var available := int(lot.get("count", 0))
+        if available <= 0:
+            _feedback("This rival has no ASICs available.")
+            return null
+        var qty := mini(available, int(context["reward_machines"]))
+        var unit := float(context["deal_value_usd"]) / maxf(1.0, float(context["reward_machines"]))
+        context["reward_machines"] = qty
+        context["deal_value_usd"] = unit * qty
+        context["target_asset_label"] = "%d %s ASICs" % [qty, String(lot["name"])]
+        context["sheet_lot_id"] = String(lot["id"])
     var founder_note := _founder_adjust_deal(rival_idx, deal_type, context)
     company_news = "%s opened %s talks. Relationship %d/100.%s" % [String(rival.get("name", "Rival")), String(context["deal_label"]), relationship, founder_note]
     _feedback(company_news)
@@ -2155,13 +2168,34 @@ func _on_negotiation_resolved(result: Dictionary) -> void:
         return
     var reward_mw := maxf(0.0, float(result.get("reward_mw", 0.0)))
     var reward_machines := maxi(0, int(result.get("reward_machines", 0)))
+    var rival: Dictionary = rivals[rival_idx]
+    if bool(rival.get("merged", false)):
+        _feedback("The counterparty is no longer available.")
+        return
+    if deal_type == "rival_asics" and reward_machines > 0:
+        _asic_rival_sync(rival)
+        var selected_id := String(result.get("sheet_lot_id", ""))
+        var chosen: Dictionary = {}
+        if selected_id == "":
+            chosen = _asic_rival_main_lot(rival)
+        else:
+            for raw in rival.get("asic_lots", []):
+                var lot: Dictionary = raw
+                if String(lot["id"]) == selected_id:
+                    chosen = lot
+                    break
+        if chosen.is_empty() or int(chosen.get("count", 0)) < reward_machines or int(rival.get("machines", 0)) < reward_machines:
+            _feedback("The quoted ASIC lot is no longer available. No cash moved.")
+            return
+        _asic_sync()
+        _asic_add(player["asic_lots"], chosen, reward_machines)
+        chosen["count"] = int(chosen["count"]) - reward_machines
+        rival["machines"] = int(rival["machines"]) - reward_machines
+        rival["asic_lots"] = (rival["asic_lots"] as Array).filter(func(l: Dictionary) -> bool: return int(l["count"]) > 0)
     player["cash"] = float(player.get("cash", 0.0)) - cost
     player["mw"] = float(player.get("mw", 0.0)) + reward_mw
     player["machines"] = int(player.get("machines", 0)) + reward_machines
-    var rival: Dictionary = rivals[rival_idx]
     rival["cash"] = float(rival.get("cash", 0.0)) + cost
-    if deal_type == "rival_asics" and reward_machines > 0:
-        rival["machines"] = maxi(0, int(rival.get("machines", 0)) - reward_machines)
     rivals[rival_idx] = rival
     _v165_set_rival_relationship(rival_idx, relationship + 7)
     _v165_record_rival_contract(result)
@@ -5516,3 +5550,29 @@ func _story_present(title: String, body: String, actions: Array) -> void:
     story_window.hide()
     add_child(story_window)
     story_window.popup_centered()
+
+# Reconciled #163 deal sheet. The mixed fleet and founder systems own state.
+func _release_deal_terms(context: Dictionary, position: Dictionary) -> Dictionary:
+    var kind := String(context.get("deal_type", ""))
+    var band := String(position.get("band", "STABLE"))
+    var reason := String(position.get("reason", "steady books"))
+    var label := String(context.get("target_asset_label", "Contract"))
+    var out := {"sheet_you_get": label, "sheet_you_give": "Cash",
+        "sheet_they_want": reason, "sheet_want_quote": reason}
+    if kind != "rival_asics":
+        return out
+    var idx := int(context.get("rival_idx", -1))
+    var qty := int(context.get("reward_machines", 0))
+    if idx < 0 or idx >= rivals.size() or qty <= 0:
+        return out
+    var rival: Dictionary = rivals[idx]
+    var lot := _asic_rival_main_lot(rival)
+    if String(lot.get("id", "")) != String(context.get("sheet_lot_id", "")):
+        return out
+    var max_qty := mini(int(lot.get("count", 0)), maxi(qty, qty * 3))
+    out.merge({"sheet_unit": "used ASIC", "sheet_qty": float(qty), "sheet_qty_min": 1.0,
+        "sheet_qty_max": float(max_qty), "sheet_qty_step": 1.0,
+        "sheet_unit_price": float(context.get("deal_value_usd", 0.0)) / qty,
+        "sheet_you_get": "{qty} • " + String(lot["name"]),
+        "sheet_they_want": "Cash to stabilize operations" if band in ["DISTRESSED", "STRETCHED"] else "Cash for the next upgrade cycle"}, true)
+    return out
