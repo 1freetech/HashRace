@@ -116,6 +116,21 @@ jobs:
         shell: bash
         run: |
           if ! command -v xvfb-run >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y xvfb; fi
+      - name: Render live campaign story journal
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://tests/capture_campaign_story.gd 2>&1 | tee /tmp/hashrace-story-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|STORY PROOF FAIL" /tmp/hashrace-story-proof.log; then exit 1; fi
+          grep -q "STORY PROOF PASS" /tmp/hashrace-story-proof.log
+          test -s visual-proof/hashrace-story-journal.png
+      - name: Upload campaign story proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hashrace-story-journal-proof
+          path: visual-proof/hashrace-story-journal.png
+          if-no-files-found: warn
       - name: Capture and validate gameplay screenshot
         shell: bash
         run: |

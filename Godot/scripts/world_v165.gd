@@ -3523,16 +3523,14 @@ func _story_open() -> void:
     elif stage == "complete":
         lines.append("Tutorial complete: expanded the active fleet and settled a profitable turn.")
     actions.append({"label": "STORY HISTORY", "call": Callable(self, "_story_history")})
-    _open_message("HASHWIRE • CAMPAIGN JOURNAL", "\n\n".join(lines))
-    _set_actions(actions)
+    _story_present("HASHWIRE • CAMPAIGN JOURNAL", "\n\n".join(lines), actions)
 
 func _story_history() -> void:
     var lines: Array[String] = []
     for raw in campaign_story.state["history"]:
         var entry: Dictionary = raw
         lines.append("%s • %s" % [rgn_date_text(float(entry["day"])), String(entry["text"])])
-    _open_message("HASHWIRE • STORY HISTORY", "\n".join(lines) if not lines.is_empty() else "Your company's story starts here.")
-    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+    _story_present("HASHWIRE • STORY HISTORY", "\n".join(lines) if not lines.is_empty() else "Your company's story starts here.", [{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
 
 func _story_decline() -> void:
     campaign_story.finish(elapsed_campaign_days, "Declined by player")
@@ -3542,11 +3540,15 @@ func _story_decline() -> void:
 func _story_power() -> void:
     if String(campaign_story.state["pending"].get("kind", "")) != "power":
         return
+    if rgn_fixed_price > 0.0:
+        campaign_story.finish(elapsed_campaign_days, "Existing contract already active")
+        _run_save()
+        _story_open()
+        return
     var note := rgn_sign_fixed(2)
     campaign_story.finish(elapsed_campaign_days, note)
     _run_save()
-    _open_message("HASHWIRE • POWER", note)
-    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+    _story_present("HASHWIRE • POWER", note, [{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
 
 func _story_research() -> void:
     campaign_story.finish(elapsed_campaign_days, "Player elected to visit Partner Ridge")
@@ -3561,6 +3563,8 @@ func _story_rival(idx: int) -> void:
         var entity: Dictionary = raw
         if String(entity.get("kind", "")) == "rival_rep" and int(entity.get("rival_idx", -1)) == idx:
             _open_rival_rep(entity)
+            if is_instance_valid(dialog_panel):
+                dialog_panel.show()
             return
     _rgn_toast("Visit the rival's representative to negotiate.")
 
@@ -3581,5 +3585,76 @@ func _story_install() -> void:
     var note := rgn_buy_miners(1)
     campaign_story.tutorial_progress(int(player.get("machines", 0)), _hashrate_th(), false, 0.0)
     _run_save()
-    _open_message("TUTORIAL • ASIC INSTALL", note)
-    _set_actions([{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+    _story_present("TUTORIAL • ASIC INSTALL", note, [{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+
+var story_window: Window
+
+func _story_close() -> void:
+    if is_instance_valid(story_window):
+        var closing := story_window
+        story_window = null
+        closing.hide()
+        closing.queue_free()
+
+func _story_choose(action: Callable) -> void:
+    _story_close()
+    action.call()
+
+func _story_window_input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+        _story_close()
+
+func _story_present(title: String, body: String, actions: Array) -> void:
+    _story_close()
+    story_window = Window.new()
+    story_window.name = "CampaignStoryWindow"
+    story_window.title = title
+    story_window.initial_position = Window.WINDOW_INITIAL_POSITION_CENTER_MAIN_WINDOW_SCREEN
+    story_window.size = Vector2i(720, 520)
+    story_window.min_size = Vector2i(400, 360)
+    story_window.transient = true
+    story_window.exclusive = true
+    story_window.close_requested.connect(_story_close)
+    story_window.window_input.connect(_story_window_input)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    for side in ["left", "right", "top", "bottom"]:
+        margin.add_theme_constant_override("margin_" + side, 18)
+    story_window.add_child(margin)
+    var layout := VBoxContainer.new()
+    layout.add_theme_constant_override("separation", 10)
+    margin.add_child(layout)
+    var heading := Label.new()
+    heading.text = title
+    heading.add_theme_color_override("font_color", Color("64ff8c"))
+    heading.add_theme_font_size_override("font_size", 20)
+    layout.add_child(heading)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    layout.add_child(scroll)
+    var contents := VBoxContainer.new()
+    contents.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    contents.add_theme_constant_override("separation", 8)
+    scroll.add_child(contents)
+    var description := Label.new()
+    description.name = "StoryDescription"
+    description.text = body
+    description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    description.add_theme_font_size_override("font_size", 16)
+    contents.add_child(description)
+    for raw in actions:
+        var action: Dictionary = raw
+        var button := Button.new()
+        button.text = String(action["label"])
+        button.custom_minimum_size.y = 36.0
+        button.pressed.connect(_story_choose.bind(action["call"]))
+        contents.add_child(button)
+    var close := Button.new()
+    close.text = "CLOSE (ESC)"
+    close.custom_minimum_size.y = 36.0
+    close.pressed.connect(_story_close)
+    layout.add_child(close)
+    story_window.hide()
+    add_child(story_window)
+    story_window.popup_centered()
