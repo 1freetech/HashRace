@@ -1,6 +1,6 @@
 extends SceneTree
 
-# BOLT, the tutorial robot: rolls up to the player on a new campaign, holds
+# BOLT, the tutorial robot: walks up to the player on a new campaign, holds
 # the clock and walking while it talks, pages with SPACE, finishes, parks by
 # the HQ, replays on E nearby, skips on Esc, and does not start on a loaded
 # campaign that already finished it.
@@ -55,7 +55,7 @@ func _run() -> void:
     var start_pos := bot.position
     var player: Vector2 = world.get("rep_pos")
     if start_pos.distance_to(player) < 150.0:
-        _fail("BOLT should roll in from a distance (started %.0f px away)" % start_pos.distance_to(player))
+        _fail("BOLT should walk in from a distance (started %.0f px away)" % start_pos.distance_to(player))
         return
     if not await _wait_state(world, "talk", 12.0):
         _fail("BOLT never reached the player (at %s, player %s)" % [bot.position, player])
@@ -130,5 +130,5 @@ func _run() -> void:
         _fail("E far from the robot should not start the tutorial")
         return
     Input.action_release("ui_right")
-    print("TUTORIAL BOT PASS: rolls in, holds clock and walking, %d pages on SPACE, parks by HQ, replays on E, skips on Esc" % pages.size())
+    print("TUTORIAL BOT PASS: walks in, holds clock and walking, %d pages on SPACE, parks by HQ, replays on E, skips on Esc" % pages.size())
     quit(0)

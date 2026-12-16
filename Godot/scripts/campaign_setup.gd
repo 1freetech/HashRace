@@ -467,7 +467,7 @@ func _run_menu() -> void:
     tutorial_check = CheckBox.new()
     tutorial_check.text = "Robot tutorial (BOLT)"
     tutorial_check.button_pressed = true
-    tutorial_check.tooltip_text = "BOLT rolls up and walks you through the game. You can replay it from the robot by your HQ."
+    tutorial_check.tooltip_text = "BOLT, a humanoid robot, walks up and talks you through the game. You can replay it from the robot by your HQ."
     box.add_child(tutorial_check)
     var load_button := Button.new()
     load_button.text = "LOAD SAVED CAMPAIGN"

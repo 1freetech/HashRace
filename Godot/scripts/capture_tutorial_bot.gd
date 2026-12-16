@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Tutorial robot proof: BOLT rolling up to the player, the dialogue box with
+# Tutorial robot proof: BOLT walking up to the player, the dialogue box with
 # a page fully typed, and BOLT parked by the HQ afterwards.
 
 const OUTPUT_DIR := "res://../visual-proof"

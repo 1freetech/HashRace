@@ -5304,7 +5304,7 @@ func _night_props(out: Array) -> void:
         out.append({"shape": "glow", "pos": top + Vector2(0.0, h * 0.35), "radius": 8.0, "color": Color(c.r, c.g, c.b, 0.9), "kind": "prop"})
 
 # -- BOLT, the tutorial robot ---------------------------------------------------
-# A new campaign started with "Robot tutorial" ticked has BOLT roll up to the
+# A new campaign started with "Robot tutorial" ticked has BOLT walk up to the
 # player and talk them through the game (scripts/tutorial_bot.gd). While it
 # talks the clock and walking hold still. Afterwards it parks by the HQ, where
 # E replays the tutorial. player["tutorial_done"] keeps a loaded save from

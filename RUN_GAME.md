@@ -26,8 +26,8 @@ godot --path Godot
 
 ## The tutorial robot
 
-On a new campaign BOLT, the campus assistant robot, rolls up to your
-character and walks you through the game. Press SPACE (or click) to finish
+On a new campaign BOLT, the campus assistant humanoid robot, walks up to
+your character and talks you through the game. Press SPACE (or click) to finish
 a line or turn the page, and Esc to skip. Untick "Robot tutorial (BOLT)" on
 the setup screen to start without it. BOLT then parks beside your HQ: walk
 up and press E to hear the tutorial again.

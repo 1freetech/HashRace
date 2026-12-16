@@ -1,7 +1,7 @@
 extends Node2D
 class_name HashRaceTutorialBot
 
-# BOLT, the campus assistant robot. On a new campaign it rolls up to the
+# BOLT, the campus assistant humanoid. On a new campaign it walks up to the
 # player and talks them through the game one page at a time: SPACE, Enter or
 # a click finishes the line or turns the page, and Esc skips. The clock and
 # walking hold still while it talks. Afterwards BOLT parks beside the HQ;
@@ -11,15 +11,23 @@ class_name HashRaceTutorialBot
 # clock and walking), start() and park().
 
 const SHEET_PATH := "res://art/characters/tutorial_bot.png"
-const FRAME := Vector2i(44, 58)
+const FRAME := Vector2i(48, 80)
 const F_IDLE := 0
 const F_BLINK := 1
 const F_TALK_A := 2
 const F_TALK_B := 3
-const F_ROLL_A := 4
-const F_ROLL_B := 5
+const F_WALK_A := 4
+const F_WALK_PASS := 5
 const F_WAVE := 6
-const SPEED := 170.0
+const F_WALK_C := 7
+# Four-beat walk: right foot up, pass, left foot up, pass.
+const WALK_CYCLE := [F_WALK_A, F_WALK_PASS, F_WALK_C, F_WALK_PASS]
+const SPEED := 150.0
+# World size: the same 4/3 pixel scale as the characters, so BOLT (76 art px)
+# stands about 101 px, a head taller than the player's 90.
+const DRAW_SCALE := 4.0 / 3.0
+const SOLE_ROW := 78
+const FOOT_DROP := 43.0
 const TALK_GAP := 58.0
 const REPLAY_RANGE := 76.0
 const CHARS_PER_SECOND := 55.0
@@ -148,7 +156,7 @@ func _build_dialog() -> void:
 func is_talking() -> bool:
     return state == State.APPROACH or state == State.TALK
 
-## Roll in from off to one side and walk up to the player.
+## Walk in from off to one side and walk up to the player.
 func start() -> void:
     var target := _talk_spot()
     var from := _entry_point(target)
@@ -215,7 +223,7 @@ func _talk_spot() -> Vector2:
     return player + Vector2(TALK_GAP, 0.0)
 
 func _entry_point(target: Vector2) -> Vector2:
-    # Far enough to watch it roll in, close enough to stay on screen.
+    # Far enough to watch it walk in, close enough to stay on screen.
     for dist in [360.0, 300.0, 240.0, 180.0]:
         for dir in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
             var p: Vector2 = target + dir * dist
@@ -243,7 +251,7 @@ func _process(delta: float) -> void:
         blink_timer = randf_range(2.0, 4.5)
     match state:
         State.APPROACH:
-            if _roll(delta):
+            if _walk(delta):
                 state = State.TALK
                 facing_left = _player_pos().x < position.x
                 talk_layer.visible = true
@@ -256,14 +264,14 @@ func _process(delta: float) -> void:
                 _refresh_text()
             facing_left = _player_pos().x < position.x
         State.LEAVE:
-            if _roll(delta):
+            if _walk(delta):
                 park(park_spot)
         State.PARKED:
             facing_left = _player_pos().x < position.x
     queue_redraw()
 
 ## Move along the path; true once arrived.
-func _roll(delta: float) -> bool:
+func _walk(delta: float) -> bool:
     var budget := SPEED * delta
     while budget > 0.0 and not path.is_empty():
         var next: Vector2 = path[0]
@@ -321,7 +329,7 @@ func _input(event: InputEvent) -> void:
 func _current_frame() -> int:
     match state:
         State.APPROACH, State.LEAVE:
-            return F_ROLL_A if int(anim * 8.0) % 2 == 0 else F_ROLL_B
+            return WALK_CYCLE[int(anim * 8.0) % WALK_CYCLE.size()]
         State.TALK:
             if shown < float(String(PAGES[page]).length()):
                 return F_TALK_A if int(anim * 9.0) % 2 == 0 else F_TALK_B
@@ -332,28 +340,30 @@ func _current_frame() -> int:
 func _draw() -> void:
     if frames.is_empty() or state == State.HIDDEN:
         return
-    var hover: float = 0.0 if state == State.APPROACH or state == State.LEAVE else round(sin(anim * 3.0))
-    # soft ground shadow
+    # A humanoid stands on its feet, level with the player's: characters draw
+    # their feet FOOT_DROP below their walk point. No hover bob; the walk
+    # frames carry the motion.
+    var foot := Vector2(0.0, FOOT_DROP)
     var pts := PackedVector2Array()
     for i in range(16):
         var a := TAU * float(i) / 16.0
-        pts.append(Vector2(cos(a) * 17.0, sin(a) * 5.0 + 1.0))
+        pts.append(foot + Vector2(cos(a) * 17.0, sin(a) * 5.0 - 1.0))
     draw_colored_polygon(pts, Color(0.02, 0.06, 0.04, 0.32))
     var tex := frames[_current_frame()]
-    var size := Vector2(FRAME)
-    var dest := Rect2(Vector2(-size.x * 0.5, -size.y + 2.0 + hover).round(), size)
+    var size := Vector2(FRAME) * DRAW_SCALE
+    var dest := Rect2((foot - Vector2(size.x * 0.5, float(SOLE_ROW + 1) * DRAW_SCALE)).round(), size)
     if facing_left:
         draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
-        dest.position.x = -size.x * 0.5
     draw_texture_rect(tex, dest, false)
     draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
     if state == State.PARKED and near_player():
         var font := ThemeDB.fallback_font
         var label := "[E] TUTORIAL"
         var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-        var box := Rect2(Vector2(-w * 0.5 - 6.0, -size.y - 22.0), Vector2(w + 12.0, 20.0))
+        var top := dest.position.y
+        var box := Rect2(Vector2(-w * 0.5 - 6.0, top - 18.0), Vector2(w + 12.0, 20.0))
         draw_rect(box, Color(0.0, 0.0, 0.0, 0.92), true)
         draw_rect(box, Color("39ff14"), false, 1.0)
-        draw_string(font, Vector2(-w * 0.5, -size.y - 7.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff7a1a"))
+        draw_string(font, Vector2(-w * 0.5, top - 3.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff7a1a"))
     if state == State.TALK and portrait != null:
         portrait.texture = frames[_current_frame()]
