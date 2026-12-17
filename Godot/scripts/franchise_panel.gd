@@ -1,19 +1,21 @@
 extends CanvasLayer
 ## The franchise hub (F7, or FRANCHISE + LEAGUE in NAV): league leaders with
 ## sortable statistics, the award race and history, your roster with player
-## development, prospects, training facilities and the record book.
+## development and contracts, free agency, the draft, training facilities and
+## the record book.
 ## The world owns the data; this layer only draws it and calls the world's
 ## franchise_* actions. The clock and walking hold while it is open.
 
 const FStaff = preload("res://systems/franchise_staff.gd")
 const FLeague = preload("res://systems/franchise_league.gd")
+const FContracts = preload("res://systems/franchise_contracts.gd")
 const GREEN := Color("39ff14")
 const ORANGE := Color("ff7a1a")
 const DIM := Color("7fae8a")
 const PANEL_POS := Vector2(30, 30)
 const PANEL_SIZE := Vector2(1380, 840)
 const TABS := [["leaders", "LEAGUE LEADERS"], ["awards", "AWARDS"], ["roster", "ROSTER"],
-    ["prospects", "PROSPECTS"], ["training", "TRAINING"], ["records", "RECORDS + HALL OF FAME"]]
+    ["free_agency", "FREE AGENCY"], ["draft", "DRAFT"], ["training", "TRAINING"], ["records", "RECORDS + HOF"]]
 
 var world: Node
 var panel: Panel
@@ -26,6 +28,10 @@ var scope := "season"
 var reverse := false
 var selected_emp := -1
 var confirm_release := -1
+var selected_fa := -1
+var selected_prospect := -1
+var term_years := 0
+var term_for := -1
 
 class CareerChart extends Control:
     var history: Array = []
@@ -73,7 +79,7 @@ func setup(owner_world: Node) -> void:
     title.name = "FranchiseTitle"
     for i in range(TABS.size()):
         var t: Array = TABS[i]
-        var b := _btn(panel, String(t[1]), Vector2(22 + i * 196, 52), Vector2(188, 34), _set_tab.bind(String(t[0])))
+        var b := _btn(panel, String(t[1]), Vector2(22 + i * 190, 52), Vector2(182, 34), _set_tab.bind(String(t[0])))
         b.name = "Tab_" + String(t[0])
     _btn(panel, "X", Vector2(PANEL_SIZE.x - 50, 10), Vector2(36, 32), close)
     status = _lbl(panel, "", Vector2(22, PANEL_SIZE.y - 34), Vector2(PANEL_SIZE.x - 44, 24), 13, ORANGE)
@@ -83,7 +89,10 @@ func setup(owner_world: Node) -> void:
     panel.add_child(body)
 
 func open(which: String = "leaders") -> void:
+    if which == "prospects":
+        which = "free_agency"
     tab = which
+    status.text = ""
     visible = true
     refresh()
 
@@ -100,6 +109,10 @@ func _set_tab(t: String) -> void:
     tab = t
     status.text = ""
     refresh()
+
+## A status line from the world (talks ended, a pick was made).
+func show_status(text: String) -> void:
+    status.text = text
 
 func _say(text: String) -> void:
     status.text = text
@@ -122,8 +135,10 @@ func refresh() -> void:
             _awards()
         "roster":
             _roster()
-        "prospects":
-            _prospects()
+        "free_agency", "prospects":
+            _free_agency()
+        "draft":
+            _draft()
         "training":
             _training()
         "records":
@@ -161,6 +176,7 @@ func _btn(parent: Control, text: String, pos: Vector2, size: Vector2, action: Ca
     b.add_theme_font_size_override("font_size", font_size)
     b.pressed.connect(action)
     parent.add_child(b)
+    b.size = size
     return b
 
 func _bar(parent: Control, pos: Vector2, width: float, frac: float, color: Color) -> void:
@@ -368,7 +384,7 @@ func _employee_card(emp: Dictionary) -> void:
     _lbl(body, String(emp["name"]), Vector2(x, 0), Vector2(440, 30), 22, ORANGE)
     var tag := "High-potential prospect" if _high_potential(int(emp["pot"]), ovr) else ("Elite professional" if ovr >= 88 else ("Veteran" if int(emp["experience"]) >= 15 else "Developing"))
     _lbl(body, "Age %d  •  %s  •  Experience %d yr%s  •  %s" % [int(emp["age"]), String(spec["name"]), int(emp["experience"]), "" if int(emp["experience"]) == 1 else "s", tag], Vector2(x, 32), Vector2(760, 20), 12)
-    _lbl(body, "%s  •  Salary %s/yr%s" % [String(emp["title"]), _money(FStaff.salary(emp)), "  •  founder (equity)" if bool(emp.get("founder", false)) else ""], Vector2(x, 52), Vector2(760, 20), 12, DIM)
+    _lbl(body, "%s  •  %s" % [String(emp["title"]), _contract_text(emp)], Vector2(x, 52), Vector2(760, 20), 12, DIM)
     _lbl(body, "OVR", Vector2(x + 560, 0), Vector2(60, 20), 12, DIM)
     _lbl(body, str(ovr), Vector2(x + 560, 14), Vector2(80, 44), 34, GREEN)
     _lbl(body, "POT", Vector2(x + 650, 0), Vector2(60, 20), 12, DIM)
@@ -392,7 +408,8 @@ func _employee_card(emp: Dictionary) -> void:
     var train_cost: float = world.call("franchise_training_cost")
     _btn(body, "FORMAL TRAINING  (%s, +100 XP × mult)" % _money(train_cost), Vector2(x, y), Vector2(300, 30), _train.bind(int(emp["id"])), 11)
     _btn(body, "AUTO-DEVELOP", Vector2(x + 308, y), Vector2(130, 30), _auto.bind(int(emp["id"])), 11)
-    _btn(body, "CONFIRM RELEASE" if confirm_release == int(emp["id"]) else "RELEASE", Vector2(x + 446, y), Vector2(160, 30), _release.bind(int(emp["id"])), 11)
+    _btn(body, "CONFIRM RELEASE" if confirm_release == int(emp["id"]) else "RELEASE", Vector2(x + 446, y), Vector2(110, 30), _release.bind(int(emp["id"])), 11)
+    _extension_box(emp, Vector2(x, y + 40))
     # Career: OVR by season, titles, stats, awards.
     var chart := CareerChart.new()
     chart.position = Vector2(x + 560, 126)
@@ -434,44 +451,235 @@ func _release(id: int) -> void:
     selected_emp = -1
     _say(String(world.call("franchise_release", id)))
 
-# -- prospects ----------------------------------------------------------------------------
+# -- contracts ------------------------------------------------------------------------------
 
-func _prospects() -> void:
+func _year() -> int:
+    return int(_fr().get("year", 2027))
+
+func _contract_text(emp: Dictionary) -> String:
+    if bool(emp.get("founder", false)):
+        return "Founder (equity, no salary)"
+    var c: Dictionary = emp.get("contract", {})
+    if c.is_empty():
+        return "Asking about %s/yr" % _money(FStaff.salary(emp))
+    var left := FContracts.years_left(emp, _year())
+    return "%s/yr through %d (%d yr%s left, %s)%s" % [_money(float(c["salary"])), int(c["end"]), left, "" if left == 1 else "s", String(c.get("kind", "signed")),
+        "  •  EXPIRING" if left <= 1 else ""]
+
+## Term picker shared by free agency and extensions.
+func _term_picker(emp: Dictionary, pos: Vector2, min_years: int = 1) -> int:
+    var id := int(emp["id"])
+    var top := FContracts.market_max_years(emp)
+    if term_for != id:
+        term_for = id
+        term_years = int(world.call("franchise_default_years", emp))
+    term_years = clampi(maxi(term_years, min_years), mini(min_years, top), top)
+    var r := FContracts.term_range(emp)
+    _btn(body, "−", pos, Vector2(34, 30), _term.bind(-1, top), 16)
+    _lbl(body, "%d YEAR%s" % [term_years, "" if term_years == 1 else "S"], pos + Vector2(42, 2), Vector2(110, 26), 17, ORANGE)
+    _btn(body, "+", pos + Vector2(150, 0), Vector2(34, 30), _term.bind(1, top), 16)
+    var fit := FContracts.term_fit(emp, term_years)
+    _lbl(body, "Wants %s  •  longest offered: %d  •  fit %d%%" % [("%d-%d yrs" % [r.x, r.y]) if r.x != r.y else ("%d yr%s" % [r.x, "" if r.x == 1 else "s"]), top, int(fit * 100.0)],
+        pos + Vector2(196, 6), Vector2(420, 22), 12, GREEN if fit >= 1.0 else ORANGE)
+    return term_years
+
+func _term(step: int, top: int) -> void:
+    term_years = clampi(term_years + step, 1, top)
+    refresh()
+
+func _extension_box(emp: Dictionary, pos: Vector2) -> void:
+    if bool(emp.get("founder", false)):
+        return
+    var left := FContracts.years_left(emp, _year())
+    _lbl(body, "CONTRACT", pos, Vector2(200, 22), 14, ORANGE)
+    var p := FContracts.persona(emp)
+    _wrap(body, "%s: wants %s." % [String(p["name"]), String(p["want"])], pos + Vector2(0, 22), Vector2(540, 34), 11, DIM)
+    if left > 2:
+        _lbl(body, "Extensions open in the last two years of a deal (%d left)." % left, pos + Vector2(0, 58), Vector2(540, 22), 12, DIM)
+        return
+    var years := _term_picker(emp, pos + Vector2(0, 58), left)
+    var ask: Dictionary = world.call("franchise_ask", int(emp["id"]), years)
+    if ask.is_empty():
+        return
+    _lbl(body, "Ask about %s/yr + %s bonus%s" % [_money(float(ask["salary"])), _money(float(ask["bonus"])),
+        ("  •  market interest: %s" % String(ask["best"]["company"])) if not (ask["best"] as Dictionary).is_empty() else ""], pos + Vector2(0, 94), Vector2(560, 22), 12)
+    _btn(body, "NEGOTIATE EXTENSION", pos + Vector2(0, 120), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
+
+func _negotiate(id: int) -> void:
+    _say(String(world.call("franchise_negotiate", id, term_years)))
+
+# -- free agency --------------------------------------------------------------------------
+
+func _fa_line(p: Dictionary) -> String:
+    var fa: Dictionary = p.get("fa", {})
+    var days := int(ceil(float(fa.get("decide", 0.0)) - float(world.get("elapsed_campaign_days"))))
+    var n := (fa.get("offers", []) as Array).size()
+    return "%s%s  •  %s  •  %d OVR  •  POT %s  •  %d offer%s  •  %s" % ["★ " if _high_potential(int(p.get("pot_hi", p["pot"])), FStaff.overall(p)) else "",
+        String(p["name"]), _spec_short(p), FStaff.overall(p), _pot_text(p), n, "" if n == 1 else "s", ("decides in %dd" % days) if days > 0 else "deciding"]
+
+func _spec_short(p: Dictionary) -> String:
+    return String(FStaff.SPECIALTIES[String(p["specialty"])]["name"]).replace(" Engineering", "").replace("Mining ", "")
+
+func _pot_text(p: Dictionary) -> String:
+    var lo := int(p.get("pot_lo", p["pot"]))
+    var hi := int(p.get("pot_hi", p["pot"]))
+    return str(lo) if lo == hi else "%d-%d" % [lo, hi]
+
+func _free_agency() -> void:
     var me := _me()
     var staff: Array = me.get("staff", [])
     var cap: int = world.call("franchise_roster_cap")
-    _lbl(body, "PROSPECTS  •  roster %d / %d  •  prestige %.0f" % [staff.size(), cap, float(me.get("prestige", 0.0))], Vector2(0, 0), Vector2(700, 24), 16, ORANGE)
-    _btn(body, "SCOUT NEW PROSPECTS  (%s)" % _money(float(world.call("franchise_scout_cost"))), Vector2(900, 0), Vector2(400, 30), _scout, 12)
-    _wrap(body, "Potential shows as a scouting range; a better training facility narrows it. Awards raise prestige, and prestige brings better prospects. Signing costs a one-time bonus; salary joins payroll. The roster grows with your fleet.", Vector2(0, 30), Vector2(1300, 40), 12, DIM)
-    var prospects: Array = _fr().get("prospects", [])
-    for i in range(mini(prospects.size(), 10)):
-        var p: Dictionary = prospects[i]
-        var col := i % 2
-        @warning_ignore("integer_division")
-        var row := i / 2
-        var x := col * 660
-        var y := 80 + row * 116
-        var box := Panel.new()
-        box.position = Vector2(x, y)
-        box.size = Vector2(645, 108)
-        body.add_child(box)
-        var ovr := FStaff.overall(p)
-        var hi := int(p.get("pot_hi", p["pot"]))
-        var lo := int(p.get("pot_lo", p["pot"]))
-        var star := "★ HIGH-POTENTIAL  " if _high_potential(hi, ovr) else ""
-        _lbl(box, "%s%s" % [star, String(p["name"])], Vector2(10, 6), Vector2(440, 24), 16, ORANGE)
-        _lbl(box, "Age %d  •  %s  •  %d yr%s experience%s" % [int(p["age"]), String(FStaff.SPECIALTIES[String(p["specialty"])]["name"]), int(p["experience"]), "" if int(p["experience"]) == 1 else "s", ("  •  ex-" + String(p["from"])) if p.has("from") else ""], Vector2(10, 32), Vector2(470, 20), 12)
-        _lbl(box, "Salary %s/yr  •  Signing bonus %s" % [_money(FStaff.salary(p)), _money(FStaff.signing_bonus(p))], Vector2(10, 54), Vector2(470, 20), 12, DIM)
-        _lbl(box, "Top skill: %s" % String(FStaff.ATTRIBUTE_NAMES[String(FStaff.SPECIALTIES[String(p["specialty"])]["primary"])]), Vector2(10, 76), Vector2(470, 20), 11, DIM)
-        _lbl(box, "OVR %d" % ovr, Vector2(470, 6), Vector2(160, 26), 18, GREEN)
-        _lbl(box, ("POT %d" % lo) if lo == hi else ("POT %d-%d" % [lo, hi]), Vector2(470, 32), Vector2(160, 26), 18, ORANGE)
-        _btn(box, "SIGN", Vector2(500, 66), Vector2(130, 32), _hire.bind(i), 12)
+    var pool: Array = _fr().get("prospects", []).duplicate()
+    pool.sort_custom(func(a, b) -> bool: return FStaff.overall(a) > FStaff.overall(b))
+    _lbl(body, "FREE AGENCY  •  roster %d / %d  •  %d on the market" % [staff.size(), cap, pool.size()], Vector2(0, 0), Vector2(560, 24), 16, ORANGE)
+    _btn(body, "SCOUT THE MARKET (%s)" % _money(float(world.call("franchise_scout_cost"))), Vector2(0, 28), Vector2(270, 28), _scout, 11)
+    _wrap(body, "Open all year. Rivals bid too; each agent signs the offer that suits them on their decision day.", Vector2(280, 28), Vector2(290, 40), 10, DIM)
+    if selected_fa < 0 or pool.filter(func(e) -> bool: return int(e["id"]) == selected_fa).is_empty():
+        selected_fa = int(pool[0]["id"]) if not pool.is_empty() else -1
+    for i in range(mini(pool.size(), 16)):
+        var p: Dictionary = pool[i]
+        var b := _btn(body, ("▶ " if int(p["id"]) == selected_fa else "") + _fa_line(p), Vector2(0, 72 + i * 38), Vector2(560, 34), _pick_fa.bind(int(p["id"])), 11)
+        b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    if selected_fa >= 0:
+        var who: Dictionary = world.call("franchise_person", selected_fa)
+        if not who.is_empty():
+            _agent_card(who["emp"], false)
 
-func _hire(i: int) -> void:
-    _say(String(world.call("franchise_hire", i)))
+func _pick_fa(id: int) -> void:
+    selected_fa = id
+    status.text = ""
+    refresh()
+
+## The right-hand card: who they are, the scouting report, offers and terms.
+func _agent_card(p: Dictionary, draft: bool) -> void:
+    var x := 590
+    var ovr := FStaff.overall(p)
+    var spec: Dictionary = FStaff.SPECIALTIES[String(p["specialty"])]
+    _lbl(body, String(p["name"]), Vector2(x, 0), Vector2(520, 30), 22, ORANGE)
+    var origin := ""
+    if draft:
+        origin = "%s, %s" % [String(p.get("degree", "")), String(p.get("school", ""))]
+    else:
+        var fa: Dictionary = p.get("fa", {})
+        origin = String(fa.get("origin", "free agent")).capitalize() + ((" (ex-%s)" % String(p["from"])) if p.has("from") else "")
+    _lbl(body, "Age %d  •  %s  •  %s" % [int(p["age"]), String(spec["name"]), origin], Vector2(x, 32), Vector2(560, 20), 12)
+    _lbl(body, "OVR", Vector2(x + 600, 0), Vector2(60, 20), 12, DIM)
+    _lbl(body, str(ovr), Vector2(x + 600, 14), Vector2(80, 44), 32, GREEN)
+    _lbl(body, "POT", Vector2(x + 680, 0), Vector2(60, 20), 12, DIM)
+    _lbl(body, _pot_text(p), Vector2(x + 680, 14), Vector2(80, 44), 26 if _pot_text(p).length() > 2 else 32, ORANGE)
+    _lbl(body, "SCOUTING REPORT%s" % ("  (scouted)" if bool(p.get("scouted", false)) else ""), Vector2(x, 58), Vector2(400, 22), 14, ORANGE)
+    var report: Array = world.call("franchise_report", int(p["id"]))
+    var rep := _wrap(body, "\n".join(report), Vector2(x, 82), Vector2(740, 190), 12)
+    rep.clip_text = true
+    if not bool(p.get("scouted", false)):
+        _btn(body, "SCOUTING VISIT (%s): real ceiling + work ethic" % _money(float(world.call("franchise_scout_person_cost"))), Vector2(x, 276), Vector2(400, 28), _scout_person.bind(int(p["id"])), 11)
+    if draft:
+        return
+    var y := 316
+    _lbl(body, "COMPETING OFFERS", Vector2(x, y), Vector2(300, 22), 14, ORANGE)
+    var offers: Array = (p.get("fa", {}) as Dictionary).get("offers", [])
+    var otext := ""
+    for o in offers.slice(0, 4):
+        otext += "%s: %s/yr for %d year%s\n" % [String(o["company"]), _money(float(o["salary"])), int(o["years"]), "" if int(o["years"]) == 1 else "s"]
+    _wrap(body, otext if otext != "" else "No offers yet. Rivals bid on agents who fill a need at a price they can afford.", Vector2(x, y + 24), Vector2(740, 90), 12, GREEN if otext != "" else DIM)
+    y += 120
+    _lbl(body, "YOUR OFFER", Vector2(x, y), Vector2(300, 22), 14, ORANGE)
+    var years := _term_picker(p, Vector2(x, y + 26))
+    var ask: Dictionary = world.call("franchise_ask", int(p["id"]), years)
+    if ask.is_empty():
+        return
+    var best: Dictionary = ask["best"]
+    _wrap(body, "Their number: %s a year + %s signing bonus (fair value for %d years: %s). Face to face they open higher and you talk them down; SIGN AT ASK pays exactly this.%s" % [_money(float(ask["salary"])), _money(float(ask["bonus"])), years, _money(float(ask["market"])),
+        ("  Best rival offer by their measure: %s." % String(best["company"])) if not best.is_empty() else ""], Vector2(x, y + 62), Vector2(740, 40), 12)
+    _btn(body, "NEGOTIATE  (face to face)", Vector2(x, y + 108), Vector2(280, 36), _negotiate.bind(int(p["id"])), 13)
+    _btn(body, "SIGN AT ASK", Vector2(x + 292, y + 108), Vector2(180, 36), _sign_at_ask.bind(int(p["id"])), 13)
+
+func _scout_person(id: int) -> void:
+    _say(String(world.call("franchise_scout_person", id)))
+
+func _sign_at_ask(id: int) -> void:
+    var who: Dictionary = world.call("franchise_person", id)
+    if who.is_empty():
+        return
+    _say(String(world.call("franchise_hire", int(who["idx"]), term_years)))
 
 func _scout() -> void:
     _say(String(world.call("franchise_scout")))
+
+# -- the draft -------------------------------------------------------------------------------
+
+func _draft() -> void:
+    var d: Dictionary = _fr().get("draft", {})
+    var dates: Dictionary = world.call("franchise_draft_dates", -1)
+    var state := String(d.get("state", ""))
+    var this_year := int(d.get("year", 0)) == int(dates["year"])
+    if not this_year or state == "":
+        _lbl(body, "THE HASH RACE DRAFT", Vector2(0, 0), Vector2(600, 26), 18, ORANGE)
+        var next_year := int(dates["year"]) + (1 if float(world.get("elapsed_campaign_days")) >= float(dates["draft"]) else 0)
+        _wrap(body, "Every spring a new class graduates. The class is announced on 1 March and the draft is held on 1 June, right after graduation.\n\nCompanies pick in reverse order of last season's standings, two rounds. Drafted rookies sign rookie-scale deals (3-5 years; earlier picks earn more and sign longer). Undrafted graduates become free agents.\n\nNext class: 1 March %d.  Draft day: 1 June %d." % [next_year, next_year], Vector2(0, 34), Vector2(760, 200), 14)
+        _draft_log(d, Vector2(800, 0))
+        return
+    var avail: Array = world.call("franchise_draft_available")
+    var on_clock: String = world.call("franchise_draft_on_clock")
+    var order: Array = d.get("order", [])
+    var mine: Array = []
+    for i in range(order.size()):
+        if String(order[i]) == "player":
+            mine.append("#%d" % (i + 1))
+    var head := "%d DRAFT  •  %s  •  %d graduates  •  you pick %s" % [int(d["year"]), "1 JUNE" if state == "scouting" else ("LIVE" if state == "live" else "COMPLETE"), (d.get("class", []) as Array).size(), ", ".join(mine)]
+    _lbl(body, head, Vector2(0, 0), Vector2(780, 24), 16, ORANGE)
+    if on_clock == "player":
+        _lbl(body, "ON THE CLOCK: YOU, PICK #%d" % (int(d["pick"]) + 1), Vector2(0, 28), Vector2(560, 26), 17, GREEN)
+        _btn(body, "AUTO-PICK", Vector2(330, 26), Vector2(110, 28), _draft_auto, 11)
+        _btn(body, "PASS", Vector2(450, 26), Vector2(110, 28), _draft_pass, 11)
+    elif state == "scouting":
+        _lbl(body, "BIG BOARD (your scouts' ranking). Scout visits sharpen it.", Vector2(0, 30), Vector2(560, 22), 12, DIM)
+    else:
+        _lbl(body, "The draft is over. Undrafted graduates are in FREE AGENCY.", Vector2(0, 30), Vector2(560, 22), 12, DIM)
+    var board := avail.duplicate()
+    board.sort_custom(func(a, b) -> bool: return float(world.call("_fr_board_value", a)) > float(world.call("_fr_board_value", b)))
+    if selected_prospect < 0 or board.filter(func(e) -> bool: return int(e["id"]) == selected_prospect).is_empty():
+        selected_prospect = int(board[0]["id"]) if not board.is_empty() else -1
+    for i in range(mini(board.size(), 15)):
+        var p: Dictionary = board[i]
+        var text := "%d. %s  •  %s  •  %s  •  %d OVR  •  POT %s%s" % [i + 1, String(p["name"]), _spec_short(p), String(p.get("school", "")).replace(" University", " U.").replace(" Institute of Technology", " Tech"),
+            FStaff.overall(p), _pot_text(p), "  ✓" if bool(p.get("scouted", false)) else ""]
+        var b := _btn(body, ("▶ " if int(p["id"]) == selected_prospect else "") + text, Vector2(0, 62 + i * 38), Vector2(560, 34), _pick_prospect.bind(int(p["id"])), 11)
+        b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    if selected_prospect >= 0 and state != "done":
+        var who: Dictionary = world.call("franchise_person", selected_prospect)
+        if not who.is_empty():
+            _agent_card(who["emp"], true)
+            var p: Dictionary = who["emp"]
+            if on_clock == "player":
+                _btn(body, "DRAFT %s" % String(p["name"]).to_upper(), Vector2(590, 316), Vector2(400, 40), _draft_pick.bind(int(p["id"])), 14)
+    _draft_log(d, Vector2(590, 370) if state != "done" else Vector2(590, 0))
+
+func _draft_log(d: Dictionary, pos: Vector2) -> void:
+    var picks: Array = d.get("picks", [])
+    _lbl(body, "PICKS" if not picks.is_empty() else "", pos, Vector2(300, 22), 14, ORANGE)
+    var text := ""
+    var start := maxi(0, picks.size() - 12)
+    for i in range(picks.size() - 1, start - 1, -1):
+        var p: Dictionary = picks[i]
+        text += "#%d  %s%s: %s%s\n" % [int(p["pick"]), String(p["company"]), " (YOU)" if String(p["key"]) == "player" else "", String(p["name"]),
+            (" (%s, %d OVR)" % [_spec_short(p), int(p["ovr"])]) if int(p["ovr"]) > 0 else ""]
+    var l := _wrap(body, text, pos + Vector2(0, 24), Vector2(740, 300), 12)
+    l.clip_text = true
+
+func _pick_prospect(id: int) -> void:
+    selected_prospect = id
+    status.text = ""
+    refresh()
+
+func _draft_pick(id: int) -> void:
+    _say(String(world.call("franchise_draft_pick", id)))
+
+func _draft_auto() -> void:
+    _say(String(world.call("franchise_draft_auto")))
+
+func _draft_pass() -> void:
+    _say(String(world.call("franchise_draft_pass")))
 
 # -- training facilities ---------------------------------------------------------------
 

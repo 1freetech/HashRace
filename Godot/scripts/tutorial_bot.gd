@@ -66,6 +66,10 @@ var talk_page_label: Label
 var talk_hint: Label
 var portrait: TextureRect
 var pages_seen := 0
+## What BOLT is saying: the tutorial, or a short script (draft class, front
+## office tour) with its id so the world knows which one finished.
+var pages: Array = PAGES
+var script_id := ""
 
 func setup(owner_world: Node2D) -> void:
     world = owner_world
@@ -156,8 +160,19 @@ func _build_dialog() -> void:
 func is_talking() -> bool:
     return state == State.APPROACH or state == State.TALK
 
+## Walk up and say a short script instead of the tutorial.
+func start_script(id: String, lines: Array) -> void:
+    script_id = id
+    pages = lines.duplicate()
+    _begin()
+
 ## Walk in from off to one side and walk up to the player.
 func start() -> void:
+    script_id = ""
+    pages = PAGES
+    _begin()
+
+func _begin() -> void:
     var target := _talk_spot()
     var from := _entry_point(target)
     position = from if state == State.HIDDEN else position
@@ -184,12 +199,12 @@ func park(spot: Vector2) -> void:
 func advance() -> void:
     if state != State.TALK:
         return
-    var text: String = PAGES[page]
+    var text: String = pages[page]
     if shown < float(text.length()):
         shown = float(text.length())
         _refresh_text()
         return
-    if page + 1 < PAGES.size():
+    if page + 1 < pages.size():
         page += 1
         shown = 0.0
         _refresh_text()
@@ -198,7 +213,10 @@ func advance() -> void:
 
 func finish() -> void:
     talk_layer.visible = false
-    world.call("tutorial_finished", pages_seen)
+    if script_id != "":
+        world.call("tutorial_script_finished", script_id)
+    else:
+        world.call("tutorial_finished", pages_seen)
     state = State.LEAVE
     path = _route(position, park_spot)
     world.set_meta("hashrace_tutorial_state", "leave")
@@ -258,7 +276,7 @@ func _process(delta: float) -> void:
                 _refresh_text()
                 world.set_meta("hashrace_tutorial_state", "talk")
         State.TALK:
-            var text: String = PAGES[page]
+            var text: String = pages[page]
             if shown < float(text.length()):
                 shown = minf(float(text.length()), shown + CHARS_PER_SECOND * delta)
                 _refresh_text()
@@ -288,14 +306,14 @@ func _walk(delta: float) -> bool:
     return path.is_empty()
 
 func _refresh_text() -> void:
-    var text: String = PAGES[page]
+    var text: String = pages[page]
     talk_text.text = text
     talk_text.visible_characters = int(shown)
-    talk_page_label.text = "%d / %d" % [page + 1, PAGES.size()]
+    talk_page_label.text = "%d / %d" % [page + 1, pages.size()]
     var done := shown >= float(text.length())
     if done:
         pages_seen = maxi(pages_seen, page + 1)
-    talk_hint.text = ("SPACE  ▸  %s      ESC  skip" % ("finish" if page + 1 == PAGES.size() else "next")) if done else "SPACE  ▸  show all      ESC  skip"
+    talk_hint.text = ("SPACE  ▸  %s      ESC  skip" % ("finish" if page + 1 == pages.size() else "next")) if done else "SPACE  ▸  show all      ESC  skip"
 
 # -- input -------------------------------------------------------------------------
 
@@ -331,9 +349,9 @@ func _current_frame() -> int:
         State.APPROACH, State.LEAVE:
             return WALK_CYCLE[int(anim * 8.0) % WALK_CYCLE.size()]
         State.TALK:
-            if shown < float(String(PAGES[page]).length()):
+            if shown < float(String(pages[page]).length()):
                 return F_TALK_A if int(anim * 9.0) % 2 == 0 else F_TALK_B
-            if page == 0 or page + 1 == PAGES.size():
+            if page == 0 or page + 1 == pages.size():
                 return F_WAVE if int(anim * 2.0) % 2 == 0 else F_IDLE
     return F_BLINK if blink_timer < 0.0 else F_IDLE
 

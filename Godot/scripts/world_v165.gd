@@ -2131,6 +2131,9 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
     return negotiation_manager.call("launch", self, context) as Node
 
 func _on_negotiation_resolved(result: Dictionary) -> void:
+    if String(result.get("deal_type", "")) == "franchise_contract":
+        _fr_resolve_contract(result)
+        return
     _v193_post_player_deal(result)
     var deal_type := String(result.get("deal_type", ""))
     if deal_type == "partner_contract":
@@ -2273,6 +2276,8 @@ func _process(delta: float) -> void:
         franchise["ceremony_pending"] = false
         var cer: Dictionary = franchise.get("last_ceremony", {})
         _open_message("%d HASH RACE AWARDS" % int(cer.get("year", 0)), "\n".join(cer.get("lines", [])) + "\n\nTrophies go in your HQ trophy case. F7 opens the franchise hub.")
+    if run_ready and not franchise.is_empty():
+        _fr_process_front_office()
     _clock_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
@@ -3370,7 +3375,7 @@ func _input(event: InputEvent) -> void:
         if franchise_open():
             franchise_panel.call("close")
         else:
-            open_franchise("leaders")
+            franchise_request_open("leaders")
         get_viewport().set_input_as_handled()
         return
     if key.keycode == KEY_F6 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active():
@@ -5443,6 +5448,7 @@ func franchise_ensure() -> void:
     if not franchise.is_empty() and int(franchise.get("version", 0)) == FRANCHISE_VERSION:
         if franchise.has("rng_state"):
             franchise_rng.state = int(franchise["rng_state"])
+        _fr_contracts_migrate()
         _fr_refresh_fx()
         return
     franchise_rng.seed = hash("hashrace-franchise-%d-%s" % [int(get_tree().get_meta("hashrace_company_idx", 0)), String(player.get("name", ""))])
@@ -5469,10 +5475,11 @@ func franchise_ensure() -> void:
         var cash := float(rival.get("cash", 0.0))
         c["facility"] = 2 if cash > 1000000.0 else (1 if cash > 500000.0 else 0)
         companies["r%d" % i] = c
-    _fr_refresh_prospects()
+    _fr_refill_market()
     _fr_refresh_fx()
     for key in companies:
         FLeague.sample(companies[key]["acc"], _fr_snapshot(key), 0.0, {})
+    _fr_contracts_migrate()
     franchise["rng_state"] = franchise_rng.state
 
 func _fr_company(key: String) -> Dictionary:
@@ -5691,6 +5698,9 @@ func _franchise_after_settle(days: float) -> void:
         flows["rnd_spend"] = rnd
         FLeague.sample(c["acc"], snap, days, flows)
     _fr_player_events(days, p1)
+    if franchise_year() == int(franchise["year"]):
+        _fr_market_tick(days)
+        _fr_draft_tick()
     _fr_refresh_fx()
     if franchise_year() > int(franchise["year"]):
         _franchise_close_season()
@@ -5746,19 +5756,17 @@ func _fr_check_mergers() -> void:
         c["active"] = false
         var staff: Array = c["staff"]
         staff.sort_custom(func(a, b) -> bool: return FStaff.overall(a) > FStaff.overall(b))
-        var prospects: Array = franchise["prospects"]
-        for k in range(mini(2, staff.size())):
-            var emp: Dictionary = staff[k]
-            emp["from"] = String(c["name"])
-            emp["pot_lo"] = int(emp["pot"])
-            emp["pot_hi"] = int(emp["pot"])
-            prospects.append(emp)
+        for k in range(mini(4, staff.size())):
+            _fr_to_market(staff[k], "company folded", String(c["name"]), "r%d" % i)
         c["staff"] = []
         _fr_log("TALENT MARKET: %s's top engineers are looking for work." % String(c["name"]))
 
 # -- seasons, awards and careers ------------------------------------------------------
 
 func _franchise_close_season() -> void:
+    # A draft still waiting on your pick at the new year: the scouts finish it.
+    if String((franchise.get("draft", {}) as Dictionary).get("state", "")) == "live":
+        _fr_draft_run(true)
     var year := int(franchise["year"])
     var companies: Dictionary = franchise["companies"]
     var table := {}
@@ -5808,11 +5816,13 @@ func _franchise_close_season() -> void:
                     _fr_log("HALL OF FAME: %s retires (peak %d OVR) and stays on as %s." % [String(emp["name"]), int(emp.get("peak_ovr", 0)), role.to_lower()])
             elif key == "player":
                 _fr_log("RETIREMENT: %s retires after %d years." % [String(emp["name"]), int(emp["experience"])])
+        _fr_expire_contracts(key, next_year)
         if key != "player" and bool(c.get("active", true)):
             _fr_rival_offseason(key)
         c["acc"] = FLeague.new_acc()
     franchise["year"] = next_year
-    _fr_refresh_prospects()
+    _fr_refill_market()
+    _fr_contract_year_notice(next_year)
     _fr_refresh_fx()
     for key in companies:
         if bool(companies[key].get("active", true)):
@@ -5885,29 +5895,27 @@ func _fr_rival_offseason(key: String) -> void:
     while (c["staff"] as Array).size() < mini(cap, 12) and guard < 4:
         guard += 1
         var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(21, 30), quality)
+        FContracts.ensure_profile(emp, franchise_rng)
+        var r := FContracts.term_range(emp)
+        var yrs := franchise_rng.randi_range(r.x, r.y)
+        emp["contract"] = FContracts.make_contract(FContracts.market_salary(emp, yrs), yrs, franchise_year(), "signed")
         (c["staff"] as Array).append(emp)
 
-## Scouting pool: quality follows prestige; potential shows as a range whose
-## width shrinks with the training facility (better evaluators).
-func _fr_refresh_prospects(quality_boost: float = 0.0) -> void:
+## Keep the free-agent market stocked with people between jobs. Quality
+## follows your prestige; potential shows as a range whose width shrinks with
+## your training facility and prestige (better evaluators).
+func _fr_refill_market(quality_boost: float = 0.0, extra: int = 0) -> void:
     var c := _fr_company("player")
     var prestige := float(c.get("prestige", 0.0)) if not c.is_empty() else 0.0
     var quality := clampf(0.35 + prestige * 0.04 + quality_boost, 0.3, 0.9)
-    var keep: Array = []
-    for p in franchise.get("prospects", []):
-        if (p as Dictionary).has("from"):
-            keep.append(p)
-    var out: Array = keep.duplicate()
-    var target := FRANCHISE_PROSPECTS + mini(keep.size(), 4)
-    var level := int(c.get("facility", 0)) if not c.is_empty() else 0
-    while out.size() < target:
-        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(20, 34), quality)
-        var spread := maxi(1, 8 - level - int(prestige * 0.3))
-        var lo := maxi(FStaff.overall(emp), int(emp["pot"]) - franchise_rng.randi_range(0, spread))
-        emp["pot_lo"] = lo
-        emp["pot_hi"] = mini(FStaff.MAX_RATING, lo + spread)
-        out.append(emp)
-    franchise["prospects"] = out
+    var pool: Array = franchise.get("prospects", [])
+    franchise["prospects"] = pool
+    var target := maxi(pool.size() + extra, FContracts.FA_POOL_MIN) if extra > 0 else FContracts.FA_POOL_MIN
+    var guard := 0
+    while pool.size() < target and guard < 30:
+        guard += 1
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(22, 48), quality)
+        _fr_to_market(emp, "between jobs", "", "", 10.0, 50.0)
 
 # -- player actions (the panel calls these) -----------------------------------------
 
@@ -5920,28 +5928,21 @@ func _fr_find(emp_id: int) -> Dictionary:
 func franchise_roster_cap() -> int:
     return FStaff.roster_cap(int(player.get("machines", 0)))
 
-func franchise_hire(prospect_idx: int) -> String:
+## SIGN AT ASK: take a free agent's asking terms for `years` (default: the
+## middle of what they want) without sitting down to negotiate.
+func franchise_hire(prospect_idx: int, years: int = -1) -> String:
     franchise_ensure()
-    var prospects: Array = franchise["prospects"]
-    if prospect_idx < 0 or prospect_idx >= prospects.size():
-        return "No such prospect."
-    var staff: Array = _fr_company("player")["staff"]
-    if staff.size() >= franchise_roster_cap():
-        return "Roster full (%d). Grow the fleet to carry more staff, or release someone." % franchise_roster_cap()
-    var emp: Dictionary = prospects[prospect_idx]
-    var bonus := FStaff.signing_bonus(emp)
-    if float(player.get("cash", 0.0)) < bonus:
-        return "Need %s for the signing bonus." % _rgn_money(bonus)
-    player["cash"] = float(player["cash"]) - bonus
-    prospects.remove_at(prospect_idx)
-    emp.erase("pot_lo")
-    emp.erase("pot_hi")
-    emp["hired_year"] = franchise_year()
-    staff.append(emp)
-    _fr_refresh_fx()
-    _refresh_ui()
-    _fr_log("SIGNED: %s, %s (%d OVR, %d POT) for %s." % [String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), int(emp["pot"]), _rgn_money(bonus)])
-    return "Signed %s. Salary %s a year." % [String(emp["name"]), _rgn_money(FStaff.salary(emp))]
+    var pool: Array = franchise["prospects"]
+    if prospect_idx < 0 or prospect_idx >= pool.size():
+        return "No such free agent."
+    var emp: Dictionary = pool[prospect_idx]
+    if years <= 0:
+        years = franchise_default_years(emp)
+    var why := _fr_sign_blocker(emp)
+    if why != "":
+        return why
+    var ask := franchise_ask(int(emp["id"]), years)
+    return _fr_sign_player(emp, float(ask["salary"]), years, "free agent")
 
 func franchise_release(emp_id: int) -> String:
     var staff: Array = _fr_company("player")["staff"]
@@ -6013,15 +6014,16 @@ func franchise_upgrade_facility() -> String:
 func franchise_scout_cost() -> float:
     return 5000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
 
+## SCOUT THE MARKET: your scouts bring three better-than-usual agents in.
 func franchise_scout() -> String:
     var cost := franchise_scout_cost()
     if float(player.get("cash", 0.0)) < cost:
         return "Scouting costs %s." % _rgn_money(cost)
     player["cash"] = float(player["cash"]) - cost
     franchise["scouted"] = int(franchise.get("scouted", 0)) + 1
-    _fr_refresh_prospects(0.08)
+    _fr_refill_market(0.1, 3)
     _refresh_ui()
-    return "Scouts found %d new prospects." % FRANCHISE_PROSPECTS
+    return "Scouts brought in 3 new free agents."
 
 # -- league tables for the panel -------------------------------------------------------
 
@@ -6059,7 +6061,7 @@ func franchise_leaders(stat_id: String, scope: String) -> Array:
     return rows.slice(0, 12) if scope == "records" else rows
 
 func _open_league_standings() -> void:
-    open_franchise("leaders")
+    franchise_request_open("leaders")
 
 func open_franchise(tab: String = "leaders") -> void:
     if not run_ready:
@@ -6095,3 +6097,687 @@ func franchise_hq_anchor() -> Vector2:
 
 func franchise_open() -> bool:
     return is_instance_valid(franchise_panel) and bool(franchise_panel.get("visible"))
+
+# ==========================================================================
+# v0.202 Front office: contracts, free agency and the draft.
+# Everyone signs a 1-20 year contract shaped by talent and their own story.
+# Free agency runs all year (rivals bid; each agent signs where the offer fits
+# them best), contract talks use the negotiation screen, and the draft runs
+# every 1 June with the class announced on 1 March. Rules live in
+# systems/franchise_contracts.gd.
+# ==========================================================================
+
+const FContracts = preload("res://systems/franchise_contracts.gd")
+const FRANCHISE_CONTRACTS_REV := 1
+const FRANCHISE_SCRIPT_INTRO := [
+    "Beep! Before you walk into the front office, boss, a quick tour. This is where companies turn into dynasties.",
+    "LEAGUE LEADERS ranks every company on 27 stats. When the season closes on 31 December, nine awards go out, and our trophies go in the case by the HQ.",
+    "Your people have OVR, POT and a story. They earn XP from real work, and on the ROSTER tab you spend 100 XP per attribute point.",
+    "Everyone signs a contract of 1 to 20 years. Stars want long deals; others want a short one to prove themselves. You can extend anyone in their last two years.",
+    "FREE AGENCY runs all year. Rivals bid on the same people, and each agent signs the offer that suits them best on their decision day. Read the scouting report: it says what they want.",
+    "NEGOTIATE sits you down with them face to face, the same way you deal with companies. SIGN AT ASK takes their number if you just want them now.",
+    "Every 1 March a graduating class is announced, and the DRAFT is held on 1 June. The worst record picks first. Scout the class to see past the hype.",
+    "That's the front office! Press F7 any time. Now go build a dynasty.",
+]
+
+func _fr_day_of(year: int, month: int, day: int) -> float:
+    var unix := int(Time.get_unix_time_from_datetime_dict({"year": year, "month": month, "day": day, "hour": 0, "minute": 0, "second": 0}))
+    return float(unix - rgn_start_unix) / 86400.0
+
+## Older saves and new campaigns: profiles and contracts for everybody.
+func _fr_contracts_migrate() -> void:
+    if int(franchise.get("contracts_rev", 0)) >= FRANCHISE_CONTRACTS_REV:
+        return
+    var year := franchise_year()
+    for key in franchise.get("companies", {}):
+        for emp in franchise["companies"][key]["staff"]:
+            FContracts.ensure_profile(emp, franchise_rng)
+            if not (emp as Dictionary).has("contract"):
+                emp["contract"] = FContracts.initial_contract(emp, franchise_rng, year)
+    var pool: Array = franchise.get("prospects", [])
+    for emp in pool:
+        FContracts.ensure_profile(emp, franchise_rng)
+        if not (emp as Dictionary).has("fa"):
+            emp["fa"] = {"since": elapsed_campaign_days, "decide": elapsed_campaign_days + franchise_rng.randf_range(14.0, 50.0),
+                "offers": [], "origin": "between jobs", "desperation": 0.0}
+    franchise["prospects"] = pool
+    if not franchise.has("draft"):
+        franchise["draft"] = {}
+    franchise["contracts_rev"] = FRANCHISE_CONTRACTS_REV
+
+## Put someone on the open market.
+func _fr_to_market(emp: Dictionary, origin: String, from_name: String, from_key: String, decide_min: float = 14.0, decide_max: float = 60.0) -> void:
+    if emp.has("contract"):
+        emp["last_contract"] = emp["contract"]
+        emp.erase("contract")
+    FContracts.ensure_profile(emp, franchise_rng)
+    emp["fa"] = {"since": elapsed_campaign_days, "decide": elapsed_campaign_days + franchise_rng.randf_range(decide_min, decide_max),
+        "offers": [], "origin": origin, "desperation": 0.0}
+    if from_name != "":
+        emp["from"] = from_name
+        emp["from_key"] = from_key
+    if from_key == "player":
+        emp["pot_lo"] = int(emp["pot"])
+        emp["pot_hi"] = int(emp["pot"])
+    elif not emp.has("pot_lo"):
+        var c := _fr_company("player")
+        var spread := maxi(1, 7 - int(c.get("facility", 0)) - int(float(c.get("prestige", 0.0)) * 0.3))
+        FContracts.scout_range(emp, franchise_rng, spread)
+    var pool: Array = franchise.get("prospects", [])
+    pool.append(emp)
+    franchise["prospects"] = pool
+
+func _fr_machines(key: String) -> int:
+    if key == "player":
+        return int(player.get("machines", 0))
+    var idx := _fr_rival_idx(key)
+    return int(rivals[idx].get("machines", 0)) if idx >= 0 and idx < rivals.size() else 0
+
+func _fr_cash(key: String) -> float:
+    if key == "player":
+        return float(player.get("cash", 0.0))
+    var idx := _fr_rival_idx(key)
+    return float(rivals[idx].get("cash", 0.0)) if idx >= 0 and idx < rivals.size() else 0.0
+
+## What a company looks like to one particular person (see FContracts.appeal).
+func _fr_ctx(emp: Dictionary, key: String) -> Dictionary:
+    var c := _fr_company(key)
+    var recent := 0
+    for t in c.get("trophies", []):
+        if int((t as Dictionary)["year"]) >= int(franchise.get("year", 0)) - 1:
+            recent += 1
+    var loyal := String(emp.get("from_key", "")) == key
+    if key == "player" and not _fr_find(int(emp["id"])).is_empty():
+        loyal = true
+    return {"name": String(c.get("name", key)), "prestige": float(c.get("prestige", 0.0)), "trophies_recent": recent,
+        "facility": int(c.get("facility", 0)), "staff": c.get("staff", []), "loyal": loyal,
+        "small": 1.0 - clampf(float(_fr_machines(key)) / 600.0, 0.0, 1.0)}
+
+func _fr_ctx_all(emp: Dictionary) -> Dictionary:
+    var out := {}
+    for key in franchise.get("companies", {}):
+        if bool(franchise["companies"][key].get("active", true)):
+            out[key] = _fr_ctx(emp, key)
+    return out
+
+## Room on a rival's roster; the draft allows two rookies over the usual cap.
+func _fr_rival_room(key: String, slack: int = 0) -> bool:
+    return (_fr_company(key).get("staff", []) as Array).size() < mini(FStaff.roster_cap(_fr_machines(key)), 14) + slack
+
+## Anyone the front office can talk to: a free agent, a draft prospect or
+## someone on your roster. {emp, where: market|draft|roster, idx}.
+func franchise_person(emp_id: int) -> Dictionary:
+    var pool: Array = franchise.get("prospects", [])
+    for i in range(pool.size()):
+        if int(pool[i]["id"]) == emp_id:
+            return {"emp": pool[i], "where": "market", "idx": i}
+    var d: Dictionary = franchise.get("draft", {})
+    for e in d.get("class", []):
+        if int(e["id"]) == emp_id:
+            return {"emp": e, "where": "draft", "idx": -1}
+    var me := _fr_find(emp_id)
+    if not me.is_empty():
+        return {"emp": me, "where": "roster", "idx": -1}
+    return {}
+
+func franchise_default_years(emp: Dictionary) -> int:
+    var r := FContracts.term_range(emp)
+    @warning_ignore("integer_division")
+    return clampi((r.x + r.y) / 2, 1, FContracts.MAX_YEARS)
+
+## Their best alternative to you, by their own measure.
+func _fr_best_alternative(emp: Dictionary, extension: bool) -> Dictionary:
+    if not extension:
+        var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
+        return FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+    # An employee weighing an extension knows roughly what the market would pay.
+    var rng := RandomNumberGenerator.new()
+    rng.seed = hash("ext-%d-%d" % [int(emp["id"]), franchise_year()])
+    var offers: Array = []
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        var ctx := _fr_ctx(emp, key)
+        if FContracts.rival_interest(emp, ctx, _fr_cash(key)):
+            offers.append(FContracts.rival_offer(emp, ctx, key, rng, elapsed_campaign_days))
+    return FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+
+## Asking salary for a deal of `years`, with the bonus and what drives it.
+func franchise_ask(emp_id: int, years: int) -> Dictionary:
+    var who := franchise_person(emp_id)
+    if who.is_empty():
+        return {}
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    years = clampi(years, 1, FContracts.market_max_years(emp))
+    var best := _fr_best_alternative(emp, extension)
+    var desperation := float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0))
+    var salary := FContracts.asking_salary(emp, years, _fr_ctx(emp, "player"), float(best.get("utility", 0.0)), desperation)
+    return {"salary": salary, "bonus": FContracts.signing_bonus(salary, years), "years": years, "best": best,
+        "fit": FContracts.term_fit(emp, years), "range": FContracts.term_range(emp), "market": FContracts.market_salary(emp, years),
+        "max_years": FContracts.market_max_years(emp)}
+
+func _fr_sign_blocker(emp: Dictionary) -> String:
+    var staff: Array = _fr_company("player")["staff"]
+    if staff.size() >= franchise_roster_cap():
+        return "Roster full (%d). Grow the fleet to carry more staff, or release someone." % franchise_roster_cap()
+    var fa: Dictionary = emp.get("fa", {})
+    if elapsed_campaign_days < float(fa.get("cool_until", 0.0)):
+        return "%s isn't taking your calls until %s." % [String(emp["name"]), rgn_date_text(float(fa["cool_until"]))]
+    return ""
+
+## Sign a free agent (or extend your own) at `salary` for `years`.
+func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -> String:
+    var year := franchise_year()
+    var bonus := FContracts.signing_bonus(salary, years)
+    if float(player.get("cash", 0.0)) < bonus:
+        return "Need %s for the signing bonus." % _rgn_money(bonus)
+    player["cash"] = float(player["cash"]) - bonus
+    var staff: Array = _fr_company("player")["staff"]
+    if kind == "extension":
+        emp["contract"] = FContracts.make_contract(salary, years, year, "extension", bonus)
+        _fr_log("EXTENDED: %s, %d years at %s a year." % [String(emp["name"]), years, _rgn_money(salary)])
+        _v193_post("%s extends %s: %d years, %s a year" % [String(player.get("name", "You")), String(emp["name"]), years, _v193_short(salary)])
+    else:
+        (franchise["prospects"] as Array).erase(emp)
+        emp.erase("fa")
+        emp.erase("pot_lo")
+        emp.erase("pot_hi")
+        emp["hired_year"] = year
+        emp["contract"] = FContracts.make_contract(salary, years, year, kind, bonus)
+        staff.append(emp)
+        _fr_log("SIGNED: %s, %s (%d OVR) for %d years at %s a year (+%s bonus)." % [String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), years, _rgn_money(salary), _rgn_money(bonus)])
+        _v193_post("%s signs %s (%d OVR): %d years, %s a year" % [String(player.get("name", "You")), String(emp["name"]), FStaff.overall(emp), years, _v193_short(salary)])
+    _fr_refresh_fx()
+    _refresh_ui()
+    return "%s signed: %d years at %s a year, %s bonus." % [String(emp["name"]), years, _rgn_money(salary), _rgn_money(bonus)]
+
+## Sit down face to face on the negotiation screen.
+func franchise_negotiate(emp_id: int, years: int) -> String:
+    franchise_ensure()
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) == "draft":
+        return "You can only negotiate with free agents and your own staff."
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    if extension:
+        if bool(emp.get("founder", false)):
+            return "Founders work for equity."
+        if FContracts.years_left(emp, franchise_year()) > 2:
+            return "%s still has %d years left. Extensions open in the last two." % [String(emp["name"]), FContracts.years_left(emp, franchise_year())]
+        if elapsed_campaign_days < float(emp.get("ext_cool_until", 0.0)):
+            return "%s wants some space before talking again (from %s)." % [String(emp["name"]), rgn_date_text(float(emp["ext_cool_until"]))]
+        years = maxi(years, FContracts.years_left(emp, franchise_year()))
+    else:
+        var why := _fr_sign_blocker(emp)
+        if why != "":
+            return why
+    if not is_instance_valid(negotiation_manager):
+        _install_negotiation_manager()
+    if not is_instance_valid(negotiation_manager) or _negotiation_is_active():
+        return "Finish the current negotiation first."
+    var ask := franchise_ask(emp_id, years)
+    years = int(ask["years"])
+    var p := FContracts.persona(emp)
+    var best: Dictionary = ask["best"]
+    var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
+    var notes: Array = []
+    if not best.is_empty():
+        notes.append("For the record, %s offered %s a year for %d years." % [String(best["company"]), _rgn_money(float(best["salary"])), int(best["years"])])
+    var r: Vector2i = ask["range"]
+    if float(ask["fit"]) < 1.0:
+        notes.append("And %d years isn't what I had in mind. I'm looking at %d to %d. That costs you." % [years, r.x, r.y])
+    var band := "STABLE"
+    var reason := "open market"
+    if offers.size() >= 2 or (extension and not best.is_empty()):
+        band = "STRONG"
+        reason = "%d competing offers" % maxi(1, offers.size())
+    elif float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0)) >= 0.15:
+        band = "STRETCHED"
+        reason = "unsigned for a while"
+    var lines := FContracts.negotiation_lines(emp, extension)
+    var yrs_text := "%d year%s" % [years, "" if years == 1 else "s"]
+    for k in lines:
+        var bank: Array = []
+        for line in lines[k]:
+            bank.append(String(line).replace("{years}", yrs_text))
+        lines[k] = bank
+    var ovr := FStaff.overall(emp)
+    var context := {
+        "deal_type": "franchise_contract",
+        "source_kind": "free_agent",
+        "fr_emp_id": emp_id,
+        "fr_years": years,
+        "fr_mode": "extend" if extension else "sign",
+        "opponent_name": String(emp["name"]),
+        "opponent_company": ("Your %s" % String(emp["title"])) if extension else ("Free agent • %s" % String(p["name"])),
+        "counterparty_role": "%s  %d OVR" % ["YOUR EMPLOYEE" if extension else "FREE AGENT", ovr],
+        "player_company": String(player.get("name", "You")),
+        "opponent_power": clampi(30 + offers.size() * 8 + int(float(ovr - 50) * 0.8), 5, 90),
+        "opponent_greed": clampi(int(p["greed"]) + offers.size() * 3, 5, 90),
+        "player_reputation": int(_player_offer_profile()["reputation"]),
+        "player_leverage": clampi(40 + int(float(_fr_company("player").get("prestige", 0.0)) * 3.0) + int(_fr_company("player").get("facility", 0)) * 4, 0, 100),
+        "player_cash_usd": maxf(0.0, float(player.get("cash", 0.0))),
+        "deal_value_usd": float(ask["salary"]),
+        "reward_mw": 0.0,
+        "reward_machines": 0,
+        "deal_label": "CONTRACT EXTENSION" if extension else "FREE AGENT CONTRACT",
+        "target_asset_label": "%d-YEAR DEAL, SALARY PER YEAR" % years,
+        "position_score": 0.35 if band == "STRONG" else (-0.25 if band == "STRETCHED" else 0.0),
+        "position_band": band,
+        "position_reason": reason,
+        "lines": lines,
+        "opening_notes": notes,
+    }
+    franchise["talks"] = {"id": emp_id, "tab": "roster" if extension else "free_agency"}
+    if is_instance_valid(franchise_panel):
+        franchise_panel.call("close")
+    negotiation_manager.call("launch", self, context)
+    return "Talks with %s started." % String(emp["name"])
+
+func _fr_resolve_contract(result: Dictionary) -> void:
+    var who := franchise_person(int((franchise.get("talks", {}) as Dictionary).get("id", -1)))
+    var ctx: Dictionary = negotiation_manager.get("active_context") if is_instance_valid(negotiation_manager) else {}
+    var years := int(ctx.get("fr_years", 1))
+    if who.is_empty():
+        return
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    var message := ""
+    if bool(result.get("success", false)):
+        var salary := float(result.get("final_cost_usd", 0.0))
+        message = _fr_sign_player(emp, salary, years, "extension" if extension else "free agent")
+    else:
+        var walked := String(result.get("outcome", "")) == "they_walked"
+        if extension:
+            emp["ext_cool_until"] = elapsed_campaign_days + (45.0 if walked else 14.0)
+            message = "%s will test free agency if nothing changes." % String(emp["name"]) if walked else "No extension yet."
+        else:
+            var fa: Dictionary = emp.get("fa", {})
+            fa["cool_until"] = elapsed_campaign_days + (30.0 if walked else 7.0)
+            if walked and not (fa.get("offers", []) as Array).is_empty():
+                fa["decide"] = minf(float(fa.get("decide", 0.0)), elapsed_campaign_days + 3.0)
+            message = ("%s walked out and is weighing other offers." % String(emp["name"])) if walked else "You left the table."
+        _v193_post("Talks between %s and %s end without a deal" % [String(player.get("name", "You")), String(emp["name"])])
+    franchise["talks"]["message"] = message
+
+## Rivals bid on free agents; agents sign on their decision day.
+func _fr_market_tick(days: float) -> void:
+    var pool: Array = franchise.get("prospects", [])
+    var year := franchise_year()
+    for emp in pool.duplicate():
+        var fa: Dictionary = emp["fa"]
+        var offers: Array = []
+        for o in fa.get("offers", []):
+            if elapsed_campaign_days - float(o["day"]) <= 45.0 and _fr_rival_room(String(o["key"])):
+                offers.append(o)
+        if offers.size() < 4:
+            for i in range(rivals.size()):
+                var key := "r%d" % i
+                var c := _fr_company(key)
+                if offers.size() >= 4 or c.is_empty() or not bool(c.get("active", true)) or not _fr_rival_room(key):
+                    continue
+                var has := false
+                for o in offers:
+                    has = has or String(o["key"]) == key
+                if has or franchise_rng.randf() >= minf(0.9, 0.03 * days):
+                    continue
+                var ctx := _fr_ctx(emp, key)
+                if FContracts.rival_interest(emp, ctx, _fr_cash(key)):
+                    offers.append(FContracts.rival_offer(emp, ctx, key, franchise_rng, elapsed_campaign_days))
+        fa["offers"] = offers
+        if elapsed_campaign_days < float(fa["decide"]):
+            continue
+        if offers.is_empty():
+            fa["decide"] = elapsed_campaign_days + 30.0
+            fa["desperation"] = minf(0.3, float(fa.get("desperation", 0.0)) + 0.08)
+            continue
+        var best := FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+        _fr_sign_rival(emp, best, year)
+    if pool.size() < FContracts.FA_POOL_MIN:
+        _fr_refill_market()
+
+func _fr_sign_rival(emp: Dictionary, offer: Dictionary, year: int) -> void:
+    var key := String(offer["key"])
+    var c := _fr_company(key)
+    (franchise["prospects"] as Array).erase(emp)
+    var talked := int((franchise.get("talks", {}) as Dictionary).get("id", -1)) == int(emp["id"])
+    emp.erase("fa")
+    emp.erase("pot_lo")
+    emp.erase("pot_hi")
+    var years := int(offer["years"])
+    var salary := float(offer["salary"])
+    var bonus := FContracts.signing_bonus(salary, years)
+    emp["contract"] = FContracts.make_contract(salary, years, year, "free agent", bonus)
+    emp["hired_year"] = year
+    (c["staff"] as Array).append(emp)
+    var idx := _fr_rival_idx(key)
+    if idx >= 0 and idx < rivals.size():
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - bonus
+    var line := "%s signs %d OVR %s (%s): %d years, %s a year" % [String(c["name"]), FStaff.overall(emp), String(emp["name"]),
+        String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), years, _v193_short(salary)]
+    _v193_post(line)
+    if talked or FStaff.overall(emp) >= 66 or String(emp.get("from_key", "")) == "player":
+        _fr_log("SIGNING: " + line + ".")
+
+## Contracts that ran out at the end of the season.
+func _fr_expire_contracts(key: String, next_year: int) -> void:
+    var c := _fr_company(key)
+    var staff: Array = c["staff"]
+    var avg := FStaff.average_ovr(staff)
+    for emp in staff.duplicate():
+        if bool(emp.get("founder", false)) or FContracts.years_left(emp, next_year) > 0:
+            continue
+        if key != "player" and bool(c.get("active", true)) and float(FStaff.overall(emp)) >= avg - 3.0 \
+                and franchise_rng.randf() < 0.6 and _fr_cash(key) > FContracts.market_salary(emp, 3) * 4.0:
+            var offer := FContracts.rival_offer(emp, _fr_ctx(emp, key), key, franchise_rng, elapsed_campaign_days)
+            emp["contract"] = FContracts.make_contract(float(offer["salary"]), int(offer["years"]), next_year, "re-signed")
+            continue
+        staff.erase(emp)
+        _fr_to_market(emp, "contract expired", String(c["name"]), key, 10.0, 45.0)
+        if key == "player":
+            _fr_log("FREE AGENT: %s's contract ran out. They are on the market (FREE AGENCY tab) and remember you." % String(emp["name"]))
+
+func _fr_contract_year_notice(year: int) -> void:
+    var names: Array = []
+    for emp in _fr_company("player").get("staff", []):
+        if FContracts.expiring(emp, year):
+            names.append(String(emp["name"]))
+    if not names.is_empty():
+        _fr_log("CONTRACT YEAR: %s enter%s the last year of their deal%s. Extend from ROSTER before 31 Dec." % [", ".join(names), "s" if names.size() == 1 else "", "" if names.size() == 1 else "s"])
+
+# -- the draft ---------------------------------------------------------------------------
+
+func franchise_draft_dates(year: int = -1) -> Dictionary:
+    var y := franchise_year() if year < 0 else year
+    return {"announce": _fr_day_of(y, FContracts.DRAFT_ANNOUNCE.x, FContracts.DRAFT_ANNOUNCE.y),
+        "draft": _fr_day_of(y, FContracts.DRAFT_DAY.x, FContracts.DRAFT_DAY.y), "year": y}
+
+## Worst first: last season's Company of the Year scores, or this season's so far.
+func _fr_draft_order() -> Array:
+    var hist: Array = franchise.get("history", [])
+    var table := {}
+    if not hist.is_empty():
+        table = (hist[-1] as Dictionary)["table"]
+    else:
+        for key in franchise["companies"]:
+            var c: Dictionary = franchise["companies"][key]
+            if bool(c.get("active", true)):
+                table[key] = FLeague.season_values(c["acc"], _fr_snapshot(key))
+    var scores := FLeague.coty_scores(table)
+    var keys: Array = []
+    for k in scores:
+        if bool(_fr_company(String(k)).get("active", true)):
+            keys.append(String(k))
+    keys.sort_custom(func(a, b) -> bool: return float(scores[a]) < float(scores[b]))
+    return keys
+
+func _fr_draft_tick() -> void:
+    var dates := franchise_draft_dates()
+    var d: Dictionary = franchise.get("draft", {})
+    var year := int(dates["year"])
+    if int(d.get("year", 0)) != year and elapsed_campaign_days >= float(dates["announce"]) and elapsed_campaign_days < float(dates["draft"]) + 30.0:
+        _fr_draft_announce(year)
+        d = franchise["draft"]
+    if String(d.get("state", "")) == "scouting" and elapsed_campaign_days >= float(dates["draft"]):
+        d["state"] = "live"
+        _fr_log("DRAFT DAY: the %d Hash Race Draft is under way." % year)
+        _fr_draft_run(false)
+
+func _fr_draft_announce(year: int) -> void:
+    var base := _fr_draft_order()
+    var order: Array = []
+    for r in range(FContracts.DRAFT_ROUNDS):
+        order += base
+    var c := _fr_company("player")
+    var quality := clampf(0.42 + float(year - RGN_START_YEAR) * 0.005, 0.4, 0.55)
+    var klass := FContracts.draft_class(franchise_rng, _fr_next_id, year, order.size() + 8, quality)
+    var spread := maxi(2, 9 - int(c.get("facility", 0)) - int(float(c.get("prestige", 0.0)) * 0.3))
+    for emp in klass:
+        FContracts.scout_range(emp, franchise_rng, spread)
+    klass.sort_custom(func(a, b) -> bool: return _fr_board_value(a) > _fr_board_value(b))
+    franchise["draft"] = {"year": year, "state": "scouting", "class": klass, "order": order, "pick": 0, "picks": [], "waiting": false}
+    var mine: Array = []
+    for i in range(order.size()):
+        if String(order[i]) == "player":
+            mine.append(i + 1)
+    _fr_log("DRAFT CLASS: %d graduates declared for the %d draft (1 June). You pick %s. Scout them in FRANCHISE ▸ DRAFT." % [klass.size(), year,
+        ", ".join(mine.map(func(n) -> String: return "#%d" % n))])
+    var top: Dictionary = klass[0]
+    franchise["bolt_pending"] = {"id": "draft_class", "pages": [
+        "Boss! The %d draft class just graduated: %d engineers and analysts. The headliner is %s, a %s out of %s." % [year, klass.size(), String(top["name"]), String(FStaff.SPECIALTIES[String(top["specialty"])]["name"]).to_lower(), String(top["school"])],
+        "Draft day is 1 June, and we pick %s. The worst record picks first, so losing this season has one silver lining." % ", ".join(mine.map(func(n) -> String: return "#%d" % n)),
+        "Open FRANCHISE (F7) and go to DRAFT. A scouting visit narrows a prospect's ceiling and tells you how hard they work. Potential on paper isn't everything!",
+    ]}
+
+## Mock-draft board value as your scouts see it.
+func _fr_board_value(emp: Dictionary) -> float:
+    return float(int(emp.get("pot_lo", emp["pot"])) + int(emp.get("pot_hi", emp["pot"]))) * 0.5 * 0.65 + float(FStaff.overall(emp)) * 0.35
+
+func franchise_draft_available() -> Array:
+    var out: Array = []
+    for e in (franchise.get("draft", {}) as Dictionary).get("class", []):
+        if not (e as Dictionary).has("drafted_by"):
+            out.append(e)
+    return out
+
+func franchise_draft_on_clock() -> String:
+    var d: Dictionary = franchise.get("draft", {})
+    if String(d.get("state", "")) != "live" or int(d.get("pick", 0)) >= (d.get("order", []) as Array).size():
+        return ""
+    return String(d["order"][int(d["pick"])])
+
+## Run picks until it's your turn (or to the end with `auto_player`).
+func _fr_draft_run(auto_player: bool) -> void:
+    var d: Dictionary = franchise["draft"]
+    var order: Array = d["order"]
+    while int(d["pick"]) < order.size():
+        var key := String(order[int(d["pick"])])
+        if franchise_draft_available().is_empty():
+            break
+        if key == "player":
+            if not auto_player:
+                d["waiting"] = true
+                franchise["draft_open_pending"] = true
+                return
+            _fr_draft_take("player", _fr_draft_best("player"), true)
+            continue
+        if not bool(_fr_company(key).get("active", true)) or not _fr_rival_room(key, 2):
+            _fr_draft_record_pass(key)
+            continue
+        _fr_draft_take(key, _fr_draft_best(key), false)
+    _fr_draft_finish()
+
+func _fr_draft_best(key: String) -> Dictionary:
+    var best: Dictionary = {}
+    var best_v := -1.0
+    var staff: Array = _fr_company(key).get("staff", [])
+    for e in franchise_draft_available():
+        var v := FContracts.draft_value(e, staff, franchise_rng) if key != "player" else _fr_board_value(e)
+        if v > best_v:
+            best_v = v
+            best = e
+    return best
+
+func _fr_draft_take(key: String, emp: Dictionary, auto: bool) -> void:
+    var d: Dictionary = franchise["draft"]
+    var pick := int(d["pick"]) + 1
+    d["pick"] = pick
+    if emp.is_empty():
+        return
+    var c := _fr_company(key)
+    var year := int(d["year"])
+    var contract := FContracts.rookie_contract(emp, pick, year)
+    emp["drafted_by"] = key
+    var per_round := maxi(1, int(float((d["order"] as Array).size()) / float(FContracts.DRAFT_ROUNDS)))
+    var rnd := 1 + int(float(pick - 1) / float(per_round))
+    (d["picks"] as Array).append({"pick": pick, "round": rnd, "key": key, "company": String(c["name"]), "name": String(emp["name"]),
+        "ovr": FStaff.overall(emp), "pot": int(emp["pot"]), "specialty": String(emp["specialty"]), "auto": auto, "school": String(emp.get("school", ""))})
+    var rookie := emp.duplicate(true)
+    rookie.erase("drafted_by")
+    rookie.erase("pot_lo")
+    rookie.erase("pot_hi")
+    rookie["contract"] = contract
+    rookie["hired_year"] = year
+    rookie["drafted"] = {"year": year, "pick": pick, "round": rnd}
+    (c["staff"] as Array).append(rookie)
+    if key == "player":
+        player["cash"] = float(player.get("cash", 0.0)) - float(contract["bonus"])
+        _fr_log("DRAFTED #%d: %s, %s from %s (%d OVR). Rookie deal: %d years at %s a year.%s" % [pick, String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"]), FStaff.overall(emp), int(contract["years"]),
+            _rgn_money(float(contract["salary"])), "  (your scouts made the pick)" if auto else ""])
+    _v193_post("DRAFT #%d: %s selects %s (%s, %s)" % [pick, String(c["name"]), String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"])])
+    _fr_refresh_fx()
+
+func _fr_draft_finish() -> void:
+    var d: Dictionary = franchise["draft"]
+    if String(d.get("state", "")) == "done":
+        return
+    d["state"] = "done"
+    d["waiting"] = false
+    franchise["draft_open_pending"] = false
+    var undrafted := franchise_draft_available()
+    for e in undrafted:
+        e["drafted_by"] = "undrafted"
+        var free := (e as Dictionary).duplicate(true)
+        free.erase("drafted_by")
+        _fr_to_market(free, "undrafted graduate", "", "", 5.0, 35.0)
+    var lines: Array = []
+    for p in d["picks"]:
+        if int(p["round"]) == 1 or String(p["key"]) == "player":
+            lines.append("#%d %s%s: %s, %s (%d OVR)" % [int(p["pick"]), String(p["company"]), " (YOU)" if String(p["key"]) == "player" else "",
+                String(p["name"]), String(FStaff.SPECIALTIES[String(p["specialty"])]["name"]), int(p["ovr"])])
+    lines.append("%d undrafted graduates are now free agents." % undrafted.size())
+    franchise["draft_summary"] = {"year": int(d["year"]), "lines": lines}
+    franchise["draft_summary_pending"] = true
+    _fr_log("DRAFT COMPLETE: %d picks. Undrafted graduates join free agency." % (d["picks"] as Array).size())
+
+## Your pick. Returns a status line.
+func franchise_draft_pick(emp_id: int) -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    var target: Dictionary = {}
+    for e in franchise_draft_available():
+        if int(e["id"]) == emp_id:
+            target = e
+    if target.is_empty():
+        return "That prospect is gone."
+    if (_fr_company("player")["staff"] as Array).size() >= franchise_roster_cap():
+        return "Roster full (%d). Release someone or PASS." % franchise_roster_cap()
+    var bonus := float(FContracts.rookie_contract(target, int(franchise["draft"]["pick"]) + 1, int(franchise["draft"]["year"]))["bonus"])
+    if float(player.get("cash", 0.0)) < bonus:
+        return "The rookie signing bonus is %s. PASS if you can't cover it." % _rgn_money(bonus)
+    franchise["draft"]["waiting"] = false
+    var name := String(target["name"])
+    _fr_draft_take("player", target, false)
+    _fr_draft_run(false)
+    return "You drafted %s." % name
+
+func franchise_draft_pass() -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    franchise["draft"]["waiting"] = false
+    _fr_draft_record_pass("player")
+    _fr_draft_run(false)
+    return "You passed."
+
+func _fr_draft_record_pass(key: String) -> void:
+    var d: Dictionary = franchise["draft"]
+    (d["picks"] as Array).append({"pick": int(d["pick"]) + 1, "round": 0, "key": key, "company": String(_fr_company(key).get("name", key)),
+        "name": "(pass)", "ovr": 0, "pot": 0, "specialty": "mining_ops", "auto": false, "school": ""})
+    d["pick"] = int(d["pick"]) + 1
+
+func franchise_draft_auto() -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    var best := _fr_draft_best("player")
+    return franchise_draft_pick(int(best["id"])) if not best.is_empty() else franchise_draft_pass()
+
+## A scouting visit: the real ceiling (within a point) and work ethic.
+func franchise_scout_person(emp_id: int) -> String:
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) == "roster":
+        return "Nobody to scout."
+    var emp: Dictionary = who["emp"]
+    if bool(emp.get("scouted", false)):
+        return "Already scouted."
+    var cost := 2500.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+    if float(player.get("cash", 0.0)) < cost:
+        return "A scouting visit costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    emp["scouted"] = true
+    var pot := int(emp["pot"])
+    emp["pot_lo"] = maxi(FStaff.overall(emp), pot - 1)
+    emp["pot_hi"] = mini(FStaff.MAX_RATING, pot + 1)
+    _refresh_ui()
+    return "Scouted %s: POT %d-%d. %s." % [String(emp["name"]), int(emp["pot_lo"]), int(emp["pot_hi"]), FContracts.ethic_text(emp)]
+
+func franchise_scout_person_cost() -> float:
+    return 2500.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+func franchise_report(emp_id: int) -> Array:
+    var who := franchise_person(emp_id)
+    if who.is_empty():
+        return []
+    var hof: Array = []
+    for h in franchise.get("hof", []):
+        hof.append(String(h["name"]))
+    var emp: Dictionary = who["emp"]
+    return FContracts.report(emp, franchise_year(), bool(emp.get("scouted", false)) or String(who["where"]) == "roster", hof)
+
+# -- the front office: BOLT's scripts, draft day, talks closing ------------------------------
+
+## F7 and the drawer: BOLT gives the tour the first time.
+func franchise_request_open(tab: String = "leaders") -> void:
+    if not bool(player.get("franchise_intro_done", false)) and _fr_bolt_say("franchise_intro", FRANCHISE_SCRIPT_INTRO):
+        franchise["after_script_tab"] = tab
+        return
+    open_franchise(tab)
+
+func _fr_bolt_say(id: String, pages: Array) -> bool:
+    if not is_instance_valid(tutorial_bot) or not tutorial_bot.has_method("start_script") or not tutorial_can_start() or tutorial_talking():
+        return false
+    if DisplayServer.get_name() == "headless":
+        return false
+    tutorial_bot.call("start_script", id, pages)
+    return true
+
+## BOLT finished (or was skipped) on a franchise script.
+func tutorial_script_finished(id: String) -> void:
+    if id == "franchise_intro":
+        player["franchise_intro_done"] = true
+        open_franchise(String(franchise.get("after_script_tab", "leaders")))
+
+func _fr_process_front_office() -> void:
+    if live_quarter_confirmation_pending or _negotiation_is_active() or tutorial_talking():
+        return
+    var talks: Dictionary = franchise.get("talks", {})
+    if not talks.is_empty():
+        franchise["talks"] = {}
+        open_franchise(String(talks.get("tab", "free_agency")))
+        if is_instance_valid(franchise_panel) and String(talks.get("message", "")) != "":
+            franchise_panel.call("show_status", String(talks["message"]))
+        return
+    var d: Dictionary = franchise.get("draft", {})
+    if bool(franchise.get("draft_open_pending", false)):
+        franchise["draft_open_pending"] = false
+        open_franchise("draft")
+        return
+    # Left the draft while on the clock: the scouts make the pick.
+    if bool(d.get("waiting", false)) and not franchise_open():
+        d["waiting"] = false
+        _fr_draft_take("player", _fr_draft_best("player"), true)
+        _fr_draft_run(false)
+        return
+    if bool(franchise.get("draft_summary_pending", false)) and not franchise_open():
+        franchise["draft_summary_pending"] = false
+        var sm: Dictionary = franchise.get("draft_summary", {})
+        _open_message("%d HASH RACE DRAFT" % int(sm.get("year", 0)), "\n".join(sm.get("lines", [])) + "\n\nRookies are on your ROSTER. F7 ▸ DRAFT for every pick.")
+        return
+    var bolt: Dictionary = franchise.get("bolt_pending", {})
+    if not bolt.is_empty() and not franchise_open() and not (is_instance_valid(dialog_panel) and dialog_panel.visible):
+        if _fr_bolt_say(String(bolt["id"]), bolt["pages"]) or DisplayServer.get_name() == "headless":
+            franchise["bolt_pending"] = {}

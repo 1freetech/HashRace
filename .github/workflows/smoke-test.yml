@@ -76,6 +76,13 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://tests/test_franchise.gd 2>&1 | tee /tmp/hashrace-franchise.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE FAIL" /tmp/hashrace-franchise.log; then exit 1; fi
           grep -q "FRANCHISE PASS" /tmp/hashrace-franchise.log
+      - name: Validate contracts, free agency and the draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_front_office.gd 2>&1 | tee /tmp/hashrace-front-office.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRONT OFFICE FAIL" /tmp/hashrace-front-office.log; then exit 1; fi
+          grep -q "FRONT OFFICE PASS" /tmp/hashrace-front-office.log
       - name: Validate real-time clock, hours of the day and living economy
         shell: bash
         run: |
@@ -271,6 +278,14 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE PROOF FAIL" /tmp/hashrace-franchise-proof.log; then exit 1; fi
           grep -q "FRANCHISE PROOF PASS" /tmp/hashrace-franchise-proof.log
           test -s visual-proof/franchise-leaders.png
+      - name: Render front office proof (free agency, contract talks, draft)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_front_office.gd 2>&1 | tee /tmp/hashrace-front-office-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRONT OFFICE PROOF FAIL" /tmp/hashrace-front-office-proof.log; then exit 1; fi
+          grep -q "FRONT OFFICE PROOF PASS" /tmp/hashrace-front-office-proof.log
+          test -s visual-proof/front-office-draft-day.png
       - name: Render real-time clock proof (day, evening peak, night)
         shell: bash
         run: |

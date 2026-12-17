@@ -41,12 +41,19 @@ func _run() -> void:
 		guard += 1
 		world.call("settle_days", 30.0)
 		await process_frame
+		# Draft day stops on your pick: let the scouts choose.
+		if String(world.call("franchise_draft_on_clock")) == "player":
+			world.call("franchise_draft_auto")
+			world.call("close_top_screen")
+		await process_frame
+	for i in range(4):
+		await process_frame
 	await _shot("franchise-ceremony.png")
 	world.call("close_top_screen")
 	var staff: Array = world.get("franchise")["companies"]["player"]["staff"]
 	if not staff.is_empty():
 		staff[0]["xp"] = int(staff[0]["xp"]) + 400
-	for t in ["leaders", "awards", "roster", "prospects", "training", "records"]:
+	for t in ["leaders", "awards", "roster", "free_agency", "draft", "training", "records"]:
 		world.call("open_franchise", t)
 		await _shot("franchise-%s.png" % t)
 	world.call("close_top_screen")

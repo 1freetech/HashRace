@@ -1,4 +1,4 @@
-# Franchise & Player Development (v0.201)
+# Franchise & Player Development (v0.201, front office v0.202)
 
 Statistics, league leaders, awards, staff development and corporate growth
 form one loop:
@@ -15,12 +15,15 @@ closes it, and the clock holds while it is open.
 | File | Role |
 | --- | --- |
 | `Godot/systems/franchise_staff.gd` | Employees: generation, OVR/POT, XP, training, aging, titles, retirement, Hall of Fame, team effects, facilities |
+| `Godot/systems/franchise_contracts.gd` | Contracts, personas, scouting reports, free-agent offers and decisions, the draft and rookie scale (v0.202) |
 | `Godot/systems/franchise_league.gd` | 27 stats in 8 categories, scopes, records, the 9 awards and Company of the Year scoring |
 | `Godot/scripts/world_v165.gd` (franchise section at the end) | Daily tick, XP events, settlement and preview effects, season close, rival offseason, save |
 | `Godot/scripts/franchise_panel.gd` | The hub: Leaders, Awards, Roster, Prospects, Training, Records + Hall of Fame |
 | `Godot/scripts/franchise_hq.gd` | Trophy case and training-facility sign beside your HQ |
 | `Godot/tests/test_franchise.gd` | Headless regression (`FRANCHISE PASS`) |
 | `Godot/scripts/capture_franchise.gd` | Screenshot proof (`FRANCHISE PROOF PASS`) |
+| `Godot/tests/test_front_office.gd` | Contracts, free agency and draft regression (`FRONT OFFICE PASS`) |
+| `Godot/scripts/capture_front_office.gd` | Front office screenshot proof (`FRONT OFFICE PROOF PASS`) |
 
 The franchise state is saved in the campaign file under `franchise`.
 
@@ -65,9 +68,70 @@ Retirement comes between 60 and 68. Retirees with a peak of 90+ or two
 awards enter the Hall of Fame, and elite alumni stay on as consultants,
 trainers or board members.
 
-Your founding crew of three draws no salary. Hires cost a signing bonus and
-a salary that joins the daily ops cost. The roster cap grows with the fleet
-(4 + 1 per 120 machines, up to 30).
+Your founding crew of three works for equity and never needs a contract.
+The roster cap grows with the fleet (4 + 1 per 120 machines, up to 30).
+
+## Contracts (v0.202)
+
+Everyone else signs for 1 to 20 years. The longest deal anyone would offer
+grows with talent (the higher of OVR and POT: about 1 year at 52, 20 at 90+)
+and shrinks with age (nobody signs past about 64). Inside that range, a
+person's **persona** picks the part they want:
+
+| Persona | Wants | Term |
+| --- | --- | --- |
+| Security seeker | a long deal; trades salary for years | longest 40% |
+| Bets on themself | a short deal and a real role | shortest 20% |
+| Top dollar | the biggest salary | middle |
+| Wants to win | trophies in the case (your prestige) | short-middle |
+| Lifelong learner | your training facility | middle |
+| Wants to lead | to be the best in their field on your roster | middle |
+| Loyal | the company that backed them (hometown discount) | long |
+| Startup builder | a smaller company | middle |
+
+Salary is fixed for the contract. Fair value comes from the rating, and a
+long deal for someone still growing pays for part of that growth. A
+signing bonus is paid up front. In the last two years of a deal you can
+negotiate an extension; when a deal runs out at the end of the season, the
+person goes to the market and remembers you (loyalty counts for your
+offers). Rivals re-sign most of their good people and let the rest go.
+
+## Free agency
+
+The market is open all year and always holds at least seven people:
+people between jobs, staff from folded rivals, expired contracts and
+undrafted graduates. Each has a unique scouting report (background, best
+tools, weakness, ceiling, persona and quote, the term they want). Potential
+shows as a range; a scouting visit narrows it to within a point and
+reveals work ethic, a hidden learning-speed factor (0.8-1.25×).
+
+Rivals with roster room bid on agents who fill a need or have upside (up to
+four offers each). On their decision day an agent takes the best offer by
+their own measure: money relative to fair value, how well the term fits,
+and your prestige, facility, role, loyalty and company size weighted by
+persona. With no offers they wait and their price slowly drops.
+
+Your options: **NEGOTIATE** opens the negotiation screen with the agent,
+who speaks for themself, quotes the best rival offer and pushes back on a
+term they don't want; or **SIGN AT ASK** pays their number. Their number
+is whatever beats the best rival offer by their measure. Walk away or let
+them walk out and they stop taking your calls for a while.
+
+## The draft
+
+A graduating class (ages 21-23, no experience, with schools and degrees)
+is announced every 1 March: two picks per company plus eight. The draft
+is held on 1 June. Companies pick in reverse order of last season's
+Company of the Year scores (this season's before the first one closes),
+two rounds. When you're on the clock the hub opens on DRAFT: pick, AUTO-PICK
+or PASS. If you leave, your scouts pick for you. Rookies sign rookie-scale
+deals (5 years for picks 1-5, 4 to pick 12, then 3; earlier picks earn
+more). Undrafted graduates become free agents.
+
+## BOLT's scripts
+
+The first F7 brings BOLT over for a tour of the front office, and BOLT
+calls you over when each draft class is announced. Esc skips.
 
 ## Training facilities
 

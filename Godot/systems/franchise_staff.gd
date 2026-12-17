@@ -121,11 +121,18 @@ static func generate(rng: RandomNumberGenerator, next_id: int, year: int, specia
     log_season(emp, year)
     return emp
 
-## The salary an employee earns a year, by rating. Founders work for equity.
+## The salary an employee earns a year: their contract, or the market rate by
+## rating for people without one. Founders work for equity.
 static func salary(emp: Dictionary) -> float:
     if bool(emp.get("founder", false)):
         return 0.0
-    var o := float(overall(emp))
+    var c: Dictionary = emp.get("contract", {})
+    if not c.is_empty():
+        return float(c.get("salary", 0.0))
+    return salary_for_rating(float(overall(emp)))
+
+## Market pay for a rating: $9K at 40 OVR, about $50K at 94.
+static func salary_for_rating(o: float) -> float:
     return round((9000.0 + maxf(0.0, o - 40.0) * maxf(0.0, o - 40.0) * 14.0) / 500.0) * 500.0
 
 static func signing_bonus(emp: Dictionary) -> float:
@@ -195,7 +202,8 @@ static func learn_rate(emp: Dictionary) -> float:
     var age_f := clampf(1.35 - float(age - 22) * 0.025, 0.55, 1.35)
     var gap := float(int(emp.get("pot", 70)) - overall(emp))
     var pot_f := clampf(0.85 + gap * 0.02, 0.7, 1.4)
-    return age_f * pot_f
+    # Work ethic (scouted, hidden until then) is the part potential can't see.
+    return age_f * pot_f * float(emp.get("work_ethic", 1.0))
 
 static func add_xp(emp: Dictionary, amount: float) -> int:
     var gained := int(round(maxf(0.0, amount) * learn_rate(emp)))

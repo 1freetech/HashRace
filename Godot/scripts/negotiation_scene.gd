@@ -512,7 +512,9 @@ func _start_talks() -> void:
     patience = clampi(4 + int((100 - opponent_greed) / 25) + int(player_reputation / 50) - int(roundf(position_score * 2.0)) + (1 if _you_can_rescue_them() else 0), 2, 10)
     opponent_offer = _opening_ask()
     _log(opponent_name, _line(_opening_lines()))
-    _log(opponent_name, _line(ASK_LINES).format({"ask": _money(opponent_offer)}))
+    _log(opponent_name, _line(_bank("ask", ASK_LINES)).format({"ask": _money(opponent_offer)}))
+    for note in _context.get("opening_notes", []):
+        _log(opponent_name, String(note))
     if fire_sale_price > 0.0:
         _log(opponent_name, "Off the record: our board would sell the whole company, somewhere around %s. Ask me about a merger." % _money(fire_sale_price))
     elif _you_need_it_more():
@@ -531,10 +533,18 @@ func _opening_lines() -> Array:
         bank = DISTRESSED_OPENERS
     elif _is_strong():
         bank = STRONG_OPENERS
+    bank = _bank("openers", bank)
     var out: Array = []
     for line in bank:
         out.append(String(line).format(vars))
     return out
+
+## A line bank from the context (e.g. a person negotiating their own contract)
+## or the default corporate one.
+func _bank(key: String, fallback: Array) -> Array:
+    var lines: Dictionary = _context.get("lines", {})
+    var custom: Array = lines.get(key, [])
+    return custom if not custom.is_empty() else fallback
 
 func _line(bank: Array) -> String:
     return String(bank[_rng.randi_range(0, bank.size() - 1)])
@@ -547,7 +557,7 @@ func _negotiate() -> void:
         _start_talks()
         return
     talk_count += 1
-    _log("YOU", _line(PITCH_LINES))
+    _log("YOU", _line(_bank("pitch", PITCH_LINES)))
     _lunge("player")
     var chance := 40.0 + float(player_leverage) * 0.35 + float(player_reputation) * 0.20
     chance -= float(opponent_greed) * 0.30 + float(opponent_power) * 0.10
@@ -558,10 +568,10 @@ func _negotiate() -> void:
     if chance >= 50.0 and opponent_offer > floor_price:
         var before := opponent_offer
         opponent_offer = maxf(floor_price, _round_money(opponent_offer - deal_value_usd * _rng.randf_range(0.03, 0.07)))
-        _opponent_says(_line(DISTRESSED_TALK_WIN if _is_distressed() else TALK_WIN_LINES).format({"ask": _money(opponent_offer)}), "-%s" % _money(before - opponent_offer), Color("8dffad"))
+        _opponent_says(_line(_bank("talk_win", DISTRESSED_TALK_WIN if _is_distressed() else TALK_WIN_LINES)).format({"ask": _money(opponent_offer)}), "-%s" % _money(before - opponent_offer), Color("8dffad"))
     else:
         patience -= 1
-        var bank: Array = FLOOR_LINES if opponent_offer <= floor_price else (STRONG_TALK_LOSE if _is_strong() else TALK_LOSE_LINES)
+        var bank: Array = _bank("floor", FLOOR_LINES) if opponent_offer <= floor_price else _bank("talk_lose", STRONG_TALK_LOSE if _is_strong() else TALK_LOSE_LINES)
         _opponent_says(_line(bank).format({"ask": _money(opponent_offer)}), "PATIENCE -1", Color("ffb36b"))
     _after_round()
 
@@ -601,31 +611,31 @@ func _submit_offer(amount: float) -> void:
         return
     if amount < opponent_offer * (0.60 + 0.08 * position_score):
         patience -= 2
-        _opponent_says(_line(LOWBALL_LINES).format({"amount": _money(amount)}), "PATIENCE -2", Color("ff7a6b"))
+        _opponent_says(_line(_bank("lowball", LOWBALL_LINES)).format({"amount": _money(amount)}), "PATIENCE -2", Color("ff7a6b"))
     else:
         patience -= 1
         var gap := opponent_offer - amount
         var step := maxf(deal_value_usd * 0.04, gap * (0.20 + float(100 - opponent_greed) * 0.003)) * (1.0 - 0.45 * position_score)
         opponent_offer = maxf(maxf(floor_price, amount), _round_money(opponent_offer - step))
-        _opponent_says(_line(COUNTER_LINES).format({"ask": _money(opponent_offer)}), _money(opponent_offer), Color("ffb36b"))
+        _opponent_says(_line(_bank("counter", COUNTER_LINES)).format({"ask": _money(opponent_offer)}), _money(opponent_offer), Color("ffb36b"))
     _after_round()
 
 func _close(price: float, outcome: String) -> void:
-    _log(opponent_name, _line(ACCEPT_LINES).format({"you": player_company}))
+    _log(opponent_name, _line(_bank("accept", ACCEPT_LINES)).format({"you": player_company}))
     _resolve(true, outcome, price, 1)
 
 func _after_round() -> void:
     if resolved:
         return
     if patience <= 0:
-        _log(opponent_name, _line(WALKOUT_LINES))
+        _log(opponent_name, _line(_bank("walkout", WALKOUT_LINES)))
         var t := create_tween()
         t.tween_property(stage, "opponent_fade", 0.0, 0.5)
         _resolve(false, "they_walked", 0.0, 0)
         return
     if patience == 1 and not final_offer_made:
         final_offer_made = true
-        _log(opponent_name, _line(FINAL_LINES).format({"ask": _money(opponent_offer)}))
+        _log(opponent_name, _line(_bank("final", FINAL_LINES)).format({"ask": _money(opponent_offer)}))
     _refresh_amount_suggestion()
     _refresh_offer_state()
 
