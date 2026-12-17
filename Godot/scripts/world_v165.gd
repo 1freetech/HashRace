@@ -2265,6 +2265,14 @@ func _process(delta: float) -> void:
     super._process(delta)
     if run_ready and tutorial_bot == null:
         _tutorial_setup()
+    if run_ready and not franchise_ui_ready:
+        franchise_ensure()
+        _fr_install_ui()
+    if run_ready and bool(franchise.get("ceremony_pending", false)) and not live_quarter_confirmation_pending \
+            and not _negotiation_is_active() and not tutorial_talking():
+        franchise["ceremony_pending"] = false
+        var cer: Dictionary = franchise.get("last_ceremony", {})
+        _open_message("%d HASH RACE AWARDS" % int(cer.get("year", 0)), "\n".join(cer.get("lines", [])) + "\n\nTrophies go in your HQ trophy case. F7 opens the franchise hub.")
     _clock_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
@@ -2536,6 +2544,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
     preview["power_cost"] = float(preview["power_cost"]) - credit
     preview["profit"] = float(preview["profit"]) + credit
     preview["fuel_draw_mwh"] = fuel_draw
+    _franchise_apply_preview(preview, days)
     return preview
 
 func _end_quarter() -> void:
@@ -2559,6 +2568,7 @@ func _end_quarter() -> void:
             call("_apply_elapsed_life", advanced)
         _econ_after_settle(advanced)
         _clock_after_settle()
+        _franchise_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -3330,6 +3340,9 @@ func _v196_close(target: Node) -> void:
 
 ## Closes the screen on top. Returns false when nothing was open.
 func close_top_screen() -> bool:
+    if franchise_open():
+        franchise_panel.call("close")
+        return true
     for target in _v196_targets():
         if _v196_is_open(target):
             _v196_close(target)
@@ -3351,6 +3364,13 @@ func _input(event: InputEvent) -> void:
         return
     if key.keycode == KEY_F5:
         _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
+        get_viewport().set_input_as_handled()
+        return
+    if key.keycode == KEY_F7 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active() and not tutorial_talking():
+        if franchise_open():
+            franchise_panel.call("close")
+        else:
+            open_franchise("leaders")
         get_viewport().set_input_as_handled()
         return
     if key.keycode == KEY_F6 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active():
@@ -3375,7 +3395,7 @@ const RUN_FIELDS := ["company_idx", "campaign_years", "campaign_complete", "turn
     "player_personality", "player_culture_days", "company_news", "rgn_sites", "rgn_orders",
     "rgn_dr_enrolled", "rgn_fixed_price", "rgn_fixed_until_day", "rgn_event_mode", "rgn_news",
     "rgn_deals", "rgn_tech", "rgn_leased_miners", "rgn_lots", "rgn_order_seq",
-    "v193_news", "v193_market", "v193_days", "rep_pos"]
+    "v193_news", "v193_market", "v193_days", "rep_pos", "franchise"]
 var run_goal := "survive"
 var run_market := "bull"
 var run_region := "center"
@@ -4644,7 +4664,7 @@ func clock_set_speed(idx: int) -> void:
 func _clock_can_run() -> bool:
     if campaign_complete or live_quarter_confirmation_pending or _negotiation_is_active():
         return false
-    if tutorial_talking():
+    if tutorial_talking() or franchise_open():
         return false
     if is_instance_valid(dialog_panel) and dialog_panel.visible:
         return false
@@ -5358,7 +5378,7 @@ func tutorial_finished(pages_seen: int) -> void:
     _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
 
 func _walk_input() -> Vector2:
-    if tutorial_talking():
+    if tutorial_talking() or franchise_open():
         return Vector2.ZERO
     return super._walk_input()
 
@@ -5377,3 +5397,701 @@ func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_si
     draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), NeonStyle.GREEN, true)
     var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
     draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, NeonStyle.ORANGE)
+
+# -- Franchise: league statistics, awards and staff development (v0.201) --------
+# One integrated loop: staff ratings drive company results, results drive the
+# statistics database, statistics decide the annual awards, and awards bring
+# prestige that attracts better prospects. Pure logic lives in
+# systems/franchise_league.gd and systems/franchise_staff.gd; the panel is
+# scripts/franchise_panel.gd. Every company (you and each rival) has a roster,
+# a training facility and a season line. Effects are bounded and physical:
+# staff never change machine specs or bypass power limits.
+const FStaff = preload("res://systems/franchise_staff.gd")
+const FLeague = preload("res://systems/franchise_league.gd")
+const FranchisePanel = preload("res://scripts/franchise_panel.gd")
+const FranchiseHQ = preload("res://scripts/franchise_hq.gd")
+const FRANCHISE_VERSION := 1
+const FRANCHISE_PROSPECTS := 6
+const FRANCHISE_TRAIN_COOLDOWN_DAYS := 60.0
+const FRANCHISE_RIVAL_DEBT_RATE := 0.08
+var franchise: Dictionary = {}
+var franchise_rng := RandomNumberGenerator.new()
+var franchise_panel: Node
+var franchise_hq: Node2D
+var franchise_fx: Dictionary = {}
+var franchise_ui_ready := false
+
+func franchise_year() -> int:
+    return int(rgn_date_dict(elapsed_campaign_days).get("year", RGN_START_YEAR))
+
+func _fr_rng() -> RandomNumberGenerator:
+    return franchise_rng
+
+func _fr_next_id() -> int:
+    var id := int(franchise.get("next_id", 1))
+    franchise["next_id"] = id + 1
+    return id
+
+func _fr_new_company(name: String) -> Dictionary:
+    return {"name": name, "staff": [], "facility": 0, "prestige": 0.0, "research_pts": 0.0, "patents": 0,
+        "trophies": [], "acc": FLeague.new_acc(), "career": {}, "active": true, "alumni": [], "rnd_pending": 0.0}
+
+## Build the franchise state on first use (new campaign or an older save).
+func franchise_ensure() -> void:
+    if player.is_empty():
+        return
+    if not franchise.is_empty() and int(franchise.get("version", 0)) == FRANCHISE_VERSION:
+        if franchise.has("rng_state"):
+            franchise_rng.state = int(franchise["rng_state"])
+        _fr_refresh_fx()
+        return
+    franchise_rng.seed = hash("hashrace-franchise-%d-%s" % [int(get_tree().get_meta("hashrace_company_idx", 0)), String(player.get("name", ""))])
+    var year := franchise_year()
+    franchise = {"version": FRANCHISE_VERSION, "year": year, "next_id": 1, "companies": {}, "history": [],
+        "records": {}, "hof": [], "prospects": [], "log": [], "last_repairs": int(player.get("equipment_faults_resolved", 0)),
+        "last_builds": _fr_build_count(), "scouted": 0}
+    var companies: Dictionary = franchise["companies"]
+    var me := _fr_new_company(String(player.get("name", "You")))
+    # The founding crew: works for equity, covers the essentials.
+    for spec in ["mining_ops", "electrical", ["network", "mechanical", "semiconductor"][franchise_rng.randi_range(0, 2)]]:
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), year, spec, -1, 0.45)
+        emp["founder"] = true
+        (me["staff"] as Array).append(emp)
+    companies["player"] = me
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        var c := _fr_new_company(String(rival["name"]))
+        var quality := clampf(0.35 + float(rival.get("tech_level", 0)) * 0.05 + float(rival.get("cash", 0.0)) / 4000000.0, 0.3, 0.7)
+        var n := clampi(3 + int(float(rival.get("machines", 0)) / 120.0), 3, 9)
+        for k in range(n):
+            var spec: String = FStaff.SPECIALTY_ORDER[k % FStaff.SPECIALTY_ORDER.size()] if k < 4 else ""
+            (c["staff"] as Array).append(FStaff.generate(franchise_rng, _fr_next_id(), year, spec, -1, quality))
+        var cash := float(rival.get("cash", 0.0))
+        c["facility"] = 2 if cash > 1000000.0 else (1 if cash > 500000.0 else 0)
+        companies["r%d" % i] = c
+    _fr_refresh_prospects()
+    _fr_refresh_fx()
+    for key in companies:
+        FLeague.sample(companies[key]["acc"], _fr_snapshot(key), 0.0, {})
+    franchise["rng_state"] = franchise_rng.state
+
+func _fr_company(key: String) -> Dictionary:
+    return (franchise.get("companies", {}) as Dictionary).get(key, {})
+
+func _fr_rival_idx(key: String) -> int:
+    return int(key.substr(1)) if key.begins_with("r") else -1
+
+func _fr_rival_gone(rival: Dictionary) -> bool:
+    return bool(rival.get("merged", false)) or int(rival.get("acquired_by", -1)) >= 0
+
+func _fr_alumni_bonus(c: Dictionary) -> Dictionary:
+    var out := {}
+    for a in c.get("alumni", []):
+        if String((a as Dictionary)["role"]) == "Consultant":
+            var spec := String((a as Dictionary)["specialty"])
+            out[spec] = minf(6.0, float(out.get(spec, 0.0)) + 3.0)
+    return out
+
+func _fr_trainer_mult(c: Dictionary) -> float:
+    var n := 0
+    for a in c.get("alumni", []):
+        if String((a as Dictionary)["role"]) == "Trainer":
+            n += 1
+    return 1.0 + minf(0.15, 0.05 * float(n))
+
+func _fr_refresh_fx() -> void:
+    franchise_fx.clear()
+    for key in franchise.get("companies", {}):
+        var c: Dictionary = franchise["companies"][key]
+        franchise_fx[key] = FStaff.team_effects(c["staff"], int(c.get("patents", 0)), _fr_alumni_bonus(c))
+
+func franchise_effects(key: String = "player") -> Dictionary:
+    if franchise_fx.has(key):
+        return franchise_fx[key]
+    return FStaff.team_effects([], 0)
+
+## XP multiplier: training facility, leadership and alumni trainers.
+func franchise_xp_mult(key: String = "player") -> float:
+    var c := _fr_company(key)
+    if c.is_empty():
+        return 1.0
+    return float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects(key)["xp_mult"]) * _fr_trainer_mult(c)
+
+# -- the simulation hooks ---------------------------------------------------------
+
+func _uptime() -> float:
+    var base: float = super._uptime()
+    if franchise.is_empty():
+        return base
+    return clampf(base + float(franchise_effects("player")["uptime_bonus"]), 0.5, 0.999)
+
+## Equipment fault chance multiplier (electrical + mechanical staff).
+func franchise_fault_mult() -> float:
+    return float(franchise_effects("player")["fault_mult"]) if not franchise.is_empty() else 1.0
+
+func rgn_module_quote(i: int, tier: int, style: String) -> Dictionary:
+    var q: Dictionary = super.rgn_module_quote(i, tier, style)
+    if not franchise.is_empty():
+        var m := float(franchise_effects("player")["build_mult"])
+        q["days"] = float(q["days"]) * m
+        q["cost"] = float(q["cost"]) * (1.0 - (1.0 - m) * 0.4)
+    return q
+
+## Settlement: payroll, firmware power tuning and finance staff, all bounded.
+func _franchise_apply_preview(p: Dictionary, days: float) -> void:
+    if franchise.is_empty() or days <= 0.0 or not p.has("profit"):
+        return
+    var fx := franchise_effects("player")
+    var power := float(p.get("power_cost", 0.0))
+    var saved := power * (1.0 - float(fx["power_mult"]))
+    var debt := float(p.get("debt_cost", 0.0))
+    var debt_saved := debt * (1.0 - float(fx["debt_mult"]))
+    var payroll := FStaff.payroll_per_day(_fr_company("player").get("staff", [])) * days
+    p["power_cost"] = power - saved
+    p["debt_cost"] = debt - debt_saved
+    p["payroll"] = payroll
+    p["ops_cost"] = float(p.get("ops_cost", 0.0)) + payroll
+    p["profit"] = float(p["profit"]) + saved + debt_saved - payroll
+
+func _fr_build_count() -> int:
+    var n := 0
+    for raw in rgn_sites:
+        var site: Dictionary = raw
+        if bool(site.get("claimed", false)):
+            n += 1
+        for m in site.get("modules", []):
+            if float((m as Dictionary).get("days_left", 0.0)) <= 0.0:
+                n += 1
+    return n
+
+# -- snapshots: one row of live statistics per company ----------------------------
+
+func _fr_lot_stats(lots: Array, year: int) -> Dictionary:
+    var th := 0.0
+    var kw := 0.0
+    var count := 0
+    var age := 0.0
+    var models := _asic_models()
+    for raw in lots:
+        var lot: Dictionary = raw
+        var n := int(lot.get("count", 0))
+        th += float(lot["th"]) * n
+        kw += float(lot["kw"]) * n
+        count += n
+        var model := AsicCatalog.find(models, String(lot["id"]))
+        var made := int(model.get("year", year)) if not model.is_empty() else year
+        age += float(maxi(0, year - made)) * n
+    return {"th": th, "kw": kw, "count": count, "age": age / float(count) if count > 0 else 0.0}
+
+func _fr_snapshot(key: String) -> Dictionary:
+    var c := _fr_company(key)
+    var staff: Array = c.get("staff", [])
+    var fx := franchise_effects(key)
+    var year := franchise_year()
+    var snap := {"employees": staff.size(), "avg_ovr": FStaff.average_ovr(staff),
+        "avg_exp": FStaff.average_experience(staff), "patents": int(c.get("patents", 0))}
+    var mech := FStaff.skill(float((fx["ratings"] as Dictionary)["mechanical"]))
+    if key == "player":
+        _asic_sync()
+        var lots: Array = player.get("asic_lots", [])
+        var ls := _fr_lot_stats(lots, year)
+        var up := _uptime()
+        snap.merge({"total_hash": float(ls["th"]) / 1000.0, "op_hash": float(ls["th"]) * up / 1000.0,
+            "net_share": float(ls["th"]) / maxf(1.0, network_hashrate_th), "fleet_jth": CompanyStanding.fleet_jth(lots),
+            "pue": clampf(1.12 - 0.025 * float(player.get("cooling_level", 0)) - 0.02 * maxf(0.0, mech), 1.03, 1.2),
+            "uptime": up, "installed_mw": float(player.get("mw", 0.0)),
+            "utilized_mw": minf(float(player.get("mw", 0.0)), float(ls["kw"]) / 1000.0 * up),
+            "power_cost": _effective_power_cost() * float(fx["power_mult"]), "asic_count": int(player.get("machines", 0)),
+            "avg_th": float(ls["th"]) / float(ls["count"]) if int(ls["count"]) > 0 else 0.0, "equip_age": float(ls["age"]),
+            "assets": _asset_value(), "debt": float(player.get("debt", 0.0)), "btc_reserve": float(player.get("sats", 0.0)) / SATS_PER_BTC,
+            "facilities": 1 + _fr_build_count(), "land": float(player.get("acres", 0.0)),
+            "rack_capacity": int(float(player.get("mw", 0.0)) * 1000.0 / 3.5)})
+        return snap
+    var idx := _fr_rival_idx(key)
+    if idx < 0 or idx >= rivals.size():
+        return snap
+    var rival: Dictionary = rivals[idx]
+    _asic_rival_sync(rival)
+    var rl := _fr_lot_stats(rival.get("asic_lots", []), year)
+    var tech := float(rival.get("tech_level", 0))
+    var rup := clampf(0.95 + 0.004 * tech + float(fx["uptime_bonus"]), 0.85, 0.995)
+    snap.merge({"total_hash": float(rl["th"]) / 1000.0, "op_hash": float(rl["th"]) * rup / 1000.0,
+        "net_share": float(rl["th"]) / maxf(1.0, network_hashrate_th), "fleet_jth": CompanyStanding.fleet_jth(rival.get("asic_lots", [])),
+        "pue": clampf(1.11 - 0.01 * tech - 0.02 * maxf(0.0, mech), 1.03, 1.2), "uptime": rup,
+        "installed_mw": float(rival.get("mw", 0.0)), "utilized_mw": minf(float(rival.get("mw", 0.0)), float(rl["kw"]) / 1000.0 * rup),
+        "power_cost": _asic_rival_power() * float(fx["power_mult"]), "asic_count": int(rival.get("machines", 0)),
+        "avg_th": float(rl["th"]) / float(rl["count"]) if int(rl["count"]) > 0 else 0.0, "equip_age": float(rl["age"]),
+        "assets": _rival_asset_value(rival), "debt": float(rival.get("debt", 0.0)), "btc_reserve": float(rival.get("sats", 0.0)) / SATS_PER_BTC,
+        "facilities": 1 + int(float(rival.get("mw", 0.0)) / 2.5), "land": float(rival.get("acres", 0.0)),
+        "rack_capacity": int(float(rival.get("mw", 0.0)) * 1000.0 / 3.5)})
+    return snap
+
+## A rival's money for `days`: mining revenue at its uptime, power, opex,
+## payroll and interest. Staff results reach the rival's real cash.
+func _fr_rival_flows(key: String, snap: Dictionary, days: float) -> Dictionary:
+    var rival: Dictionary = rivals[_fr_rival_idx(key)]
+    var revenue := float(snap["total_hash"]) * 1000.0 * float(snap["uptime"]) * _asic_hashprice() * days
+    var power := float(snap["utilized_mw"]) * 1000.0 * 24.0 * float(snap["power_cost"]) * days
+    var payroll := FStaff.payroll_per_day(_fr_company(key)["staff"]) * days
+    var interest := float(rival.get("debt", 0.0)) * FRANCHISE_RIVAL_DEBT_RATE * float(franchise_effects(key)["debt_mult"]) / 365.0 * days
+    var net := revenue - power - float(snap["asic_count"]) * 0.38 * days - payroll - interest
+    # The existing rival model books mining at a flat uptime; staff move it.
+    var staff_edge := revenue * float(franchise_effects(key)["uptime_bonus"]) - payroll
+    rival["cash"] = float(rival.get("cash", 0.0)) + staff_edge
+    return {"revenue": revenue, "net_income": net}
+
+# -- daily tick ---------------------------------------------------------------------
+
+func _franchise_after_settle(days: float) -> void:
+    if not run_ready or days <= 0.0:
+        return
+    franchise_ensure()
+    if franchise.is_empty():
+        return
+    var companies: Dictionary = franchise["companies"]
+    _fr_check_mergers()
+    var p1 := _scaled_financial_preview(1.0)
+    for key in companies:
+        var c: Dictionary = companies[key]
+        if not bool(c.get("active", true)):
+            continue
+        var staff: Array = c["staff"]
+        var fx := franchise_effects(key)
+        var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"])
+        FStaff.daily_xp(staff, days, fac, float(fx["xp_mult"]) * _fr_trainer_mult(c))
+        # Research: semiconductor staff push chip development toward patents.
+        var pts := float(fx["research_per_day"]) * days * fac
+        c["research_pts"] = float(c.get("research_pts", 0.0)) + pts
+        for emp in staff:
+            if String((emp as Dictionary)["specialty"]) == "semiconductor":
+                var st: Dictionary = emp["stats"]
+                st["research"] = float(st.get("research", 0.0)) + pts
+        var rnd := float(c.get("rnd_pending", 0.0))
+        c["rnd_pending"] = 0.0
+        for emp in staff:
+            if String((emp as Dictionary)["specialty"]) == "semiconductor":
+                rnd += FStaff.salary(emp) / 365.0 * days
+        while float(c["research_pts"]) >= FLeague.PATENT_POINTS:
+            c["research_pts"] = float(c["research_pts"]) - FLeague.PATENT_POINTS
+            c["patents"] = int(c.get("patents", 0)) + 1
+            if key == "player":
+                _fr_log("PATENT GRANTED: your silicon team's firmware work (%d patents)." % int(c["patents"]))
+        var snap := _fr_snapshot(key)
+        var flows := {}
+        if key == "player":
+            flows = {"revenue": (float(p1.get("mining_revenue", 0.0)) + float(p1.get("partner_income", 0.0)) + float(p1.get("deal_income", 0.0)) + float(p1.get("biz_revenue", 0.0))) * days,
+                "net_income": float(p1.get("profit", 0.0)) * days}
+        else:
+            flows = _fr_rival_flows(key, snap, days)
+            # Rivals develop their people on their own.
+            for emp in staff:
+                if int((emp as Dictionary)["xp"]) >= 300:
+                    FStaff.auto_develop(emp)
+        flows["research"] = pts
+        flows["rnd_spend"] = rnd
+        FLeague.sample(c["acc"], snap, days, flows)
+    _fr_player_events(days, p1)
+    _fr_refresh_fx()
+    if franchise_year() > int(franchise["year"]):
+        _franchise_close_season()
+    franchise["rng_state"] = franchise_rng.state
+    if is_instance_valid(franchise_hq):
+        franchise_hq.queue_redraw()
+    if is_instance_valid(franchise_panel) and franchise_panel.visible:
+        franchise_panel.call("refresh")
+
+func _fr_log(line: String) -> void:
+    var log: Array = franchise.get("log", [])
+    log.append("%s  %s" % [rgn_date_text(elapsed_campaign_days), line])
+    while log.size() > 40:
+        log.remove_at(0)
+    franchise["log"] = log
+    _rgn_news(line)
+
+## Repairs, finished builds and security incidents earn XP for the people
+## who handled them.
+func _fr_player_events(days: float, p1: Dictionary) -> void:
+    var c := _fr_company("player")
+    var staff: Array = c["staff"]
+    var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects("player")["xp_mult"])
+    var repairs := int(player.get("equipment_faults_resolved", 0))
+    for i in range(maxi(0, repairs - int(franchise.get("last_repairs", 0)))):
+        var who := FStaff.event_xp(staff, ["diagnostics", "electrical", "mechanical"], 40.0, "repairs", fac)
+        if who != "":
+            _fr_log("%s logged the repair (+XP)." % who)
+    franchise["last_repairs"] = repairs
+    var builds := _fr_build_count()
+    for i in range(maxi(0, builds - int(franchise.get("last_builds", 0)))):
+        var who := FStaff.event_xp(staff, ["construction", "electrical"], 80.0, "projects", fac)
+        if who != "":
+            _fr_log("%s completed a construction project (+XP)." % who)
+    franchise["last_builds"] = builds
+    # Security incidents: the cyber team makes them rarer; an incident costs
+    # a day of mining revenue and gives the responders experience.
+    var chance := float(franchise_effects("player")["incident_chance"]) / 30.0 * days
+    if int(player.get("machines", 0)) > 0 and franchise_rng.randf() < chance:
+        var loss := maxf(0.0, float(p1.get("mining_revenue", 0.0)))
+        player["cash"] = float(player.get("cash", 0.0)) - loss
+        var who := FStaff.event_xp(staff, ["security", "networking"], 60.0, "outages", fac)
+        _fr_log("SECURITY INCIDENT: pool credentials attacked; %s of mining lost.%s" % [_rgn_money(loss), (" %s led the response (+XP)." % who) if who != "" else ""])
+        c["incidents"] = int(c.get("incidents", 0)) + 1
+
+## A rival that is merged or bought out stops competing; its best people come
+## onto the market.
+func _fr_check_mergers() -> void:
+    for i in range(rivals.size()):
+        var c := _fr_company("r%d" % i)
+        if c.is_empty() or not bool(c.get("active", true)) or not _fr_rival_gone(rivals[i]):
+            continue
+        c["active"] = false
+        var staff: Array = c["staff"]
+        staff.sort_custom(func(a, b) -> bool: return FStaff.overall(a) > FStaff.overall(b))
+        var prospects: Array = franchise["prospects"]
+        for k in range(mini(2, staff.size())):
+            var emp: Dictionary = staff[k]
+            emp["from"] = String(c["name"])
+            emp["pot_lo"] = int(emp["pot"])
+            emp["pot_hi"] = int(emp["pot"])
+            prospects.append(emp)
+        c["staff"] = []
+        _fr_log("TALENT MARKET: %s's top engineers are looking for work." % String(c["name"]))
+
+# -- seasons, awards and careers ------------------------------------------------------
+
+func _franchise_close_season() -> void:
+    var year := int(franchise["year"])
+    var companies: Dictionary = franchise["companies"]
+    var table := {}
+    for key in companies:
+        var c: Dictionary = companies[key]
+        if not bool(c.get("active", true)):
+            continue
+        var values := FLeague.season_values(c["acc"], _fr_snapshot(key))
+        values["name"] = String(c["name"])
+        table[key] = values
+        FLeague.add_career(c["career"], values, float((c["acc"] as Dictionary).get("days", 0.0)))
+    var awards := FLeague.decide_awards(table)
+    var lines: Array = []
+    for a in awards:
+        var c: Dictionary = companies[String(a["key"])]
+        (c["trophies"] as Array).append({"year": year, "id": String(a["id"]), "name": String(a["name"])})
+        c["prestige"] = float(c.get("prestige", 0.0)) + FLeague.award_prestige(String(a["id"]))
+        lines.append("%s: %s (%s)" % [String(a["name"]), String(a["company"]), FLeague.award_value_text(a)])
+        if String(a["key"]) == "player":
+            _fr_award_rewards(String(a["id"]))
+    var staff_awards := _fr_staff_awards(year)
+    for sa in staff_awards:
+        lines.append("%s: %s, %s" % [String(sa["award"]), String(sa["name"]), String(sa["company"])])
+    var broken := FLeague.update_records(franchise["records"], table, year)
+    (franchise["history"] as Array).append({"year": year, "table": table, "awards": awards, "staff_awards": staff_awards})
+    # New year: ages, potential, decline, retirements, Hall of Fame.
+    var next_year := franchise_year()
+    for key in companies:
+        var c: Dictionary = companies[key]
+        for emp in c["staff"]:
+            for attr in FStaff.ATTRIBUTES:
+                if int((emp["attrs"] as Dictionary)[attr]) >= 80:
+                    var cert := "Certified: %s" % String(FStaff.ATTRIBUTE_NAMES[attr])
+                    if not (emp["certs"] as Array).has(cert):
+                        (emp["certs"] as Array).append(cert)
+        var retired := FStaff.new_year(c["staff"], franchise_rng, next_year, int(c.get("facility", 0)))
+        for emp in retired:
+            if FStaff.hall_of_fame(emp):
+                var role := FStaff.alumni_role(emp)
+                (franchise["hof"] as Array).append({"name": String(emp["name"]), "company": String(c["name"]),
+                    "specialty": String(emp["specialty"]), "peak": int(emp.get("peak_ovr", 0)), "title": String(emp["title"]),
+                    "awards": (emp["awards"] as Array).size(), "year": next_year, "role": role})
+                (c["alumni"] as Array).append({"name": String(emp["name"]), "role": role, "specialty": String(emp["specialty"])})
+                if role == "Board member":
+                    c["prestige"] = float(c.get("prestige", 0.0)) + 1.0
+                if key == "player":
+                    _fr_log("HALL OF FAME: %s retires (peak %d OVR) and stays on as %s." % [String(emp["name"]), int(emp.get("peak_ovr", 0)), role.to_lower()])
+            elif key == "player":
+                _fr_log("RETIREMENT: %s retires after %d years." % [String(emp["name"]), int(emp["experience"])])
+        if key != "player" and bool(c.get("active", true)):
+            _fr_rival_offseason(key)
+        c["acc"] = FLeague.new_acc()
+    franchise["year"] = next_year
+    _fr_refresh_prospects()
+    _fr_refresh_fx()
+    for key in companies:
+        if bool(companies[key].get("active", true)):
+            FLeague.sample(companies[key]["acc"], _fr_snapshot(key), 0.0, {})
+    for b in broken:
+        lines.append("RECORD: %s, %s %s" % [String(b["name"]), String(FLeague.stat(String(b["stat"]))["name"]), FLeague.fmt(String(b["stat"]), float(b["value"]))])
+    franchise["last_ceremony"] = {"year": year, "lines": lines}
+    _fr_log("%d HASH RACE AWARDS announced. Open FRANCHISE (F7) for the full results." % year)
+    # Settlement closes its own dialogs: hold the ceremony for the next frame.
+    franchise["ceremony_pending"] = true
+
+## Winning brings reputation, recruiting pull and investor interest.
+func _fr_award_rewards(id: String) -> void:
+    if player_personality.has("reputation"):
+        player_personality["reputation"] = clampi(int(player_personality["reputation"]) + (3 if id == "coty" else 1), 0, 99)
+    player["lender_spread_discount"] = minf(0.01, float(player.get("lender_spread_discount", 0.0)) + 0.0005)
+
+func _fr_staff_awards(year: int) -> Array:
+    var out: Array = []
+    var best: Dictionary = {}
+    var rookie: Dictionary = {}
+    var improved: Dictionary = {}
+    var best_gain := 0
+    var owner := {}
+    for key in franchise["companies"]:
+        var c: Dictionary = franchise["companies"][key]
+        if not bool(c.get("active", true)):
+            continue
+        for emp in c["staff"]:
+            owner[int(emp["id"])] = String(c["name"])
+            var o := FStaff.overall(emp)
+            if best.is_empty() or o > FStaff.overall(best):
+                best = emp
+            if int(emp.get("hired_year", 0)) == year and int(emp["age"]) <= 27 and (rookie.is_empty() or o > FStaff.overall(rookie)):
+                rookie = emp
+            var start := o
+            for h in emp.get("history", []):
+                if int((h as Dictionary)["year"]) == year:
+                    start = int(h["ovr"])
+                    break
+            if o - start > best_gain:
+                best_gain = o - start
+                improved = emp
+    for pair in [["Engineer of the Year", best], ["Rookie of the Year", rookie], ["Most Improved", improved]]:
+        var emp: Dictionary = pair[1]
+        if emp.is_empty():
+            continue
+        (emp["awards"] as Array).append({"year": year, "name": String(pair[0])})
+        out.append({"award": String(pair[0]), "name": String(emp["name"]), "company": String(owner.get(int(emp["id"]), "")),
+            "ovr": FStaff.overall(emp)})
+    return out
+
+## Rival AI between seasons: upgrade the training facility, hire to fill the
+## roster from its own scouting.
+func _fr_rival_offseason(key: String) -> void:
+    var idx := _fr_rival_idx(key)
+    if idx < 0 or idx >= rivals.size():
+        return
+    var rival: Dictionary = rivals[idx]
+    var c: Dictionary = _fr_company(key)
+    var level := int(c.get("facility", 0))
+    if level < 5:
+        var cost := float(FStaff.facility(level + 1)["cost"])
+        if float(rival.get("cash", 0.0)) > cost * 4.0:
+            rival["cash"] = float(rival["cash"]) - cost
+            c["facility"] = level + 1
+    var cap := FStaff.roster_cap(int(rival.get("machines", 0)))
+    var quality := clampf(0.35 + float(c.get("prestige", 0.0)) * 0.03, 0.3, 0.8)
+    var guard := 0
+    while (c["staff"] as Array).size() < mini(cap, 12) and guard < 4:
+        guard += 1
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(21, 30), quality)
+        (c["staff"] as Array).append(emp)
+
+## Scouting pool: quality follows prestige; potential shows as a range whose
+## width shrinks with the training facility (better evaluators).
+func _fr_refresh_prospects(quality_boost: float = 0.0) -> void:
+    var c := _fr_company("player")
+    var prestige := float(c.get("prestige", 0.0)) if not c.is_empty() else 0.0
+    var quality := clampf(0.35 + prestige * 0.04 + quality_boost, 0.3, 0.9)
+    var keep: Array = []
+    for p in franchise.get("prospects", []):
+        if (p as Dictionary).has("from"):
+            keep.append(p)
+    var out: Array = keep.duplicate()
+    var target := FRANCHISE_PROSPECTS + mini(keep.size(), 4)
+    var level := int(c.get("facility", 0)) if not c.is_empty() else 0
+    while out.size() < target:
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(20, 34), quality)
+        var spread := maxi(1, 8 - level - int(prestige * 0.3))
+        var lo := maxi(FStaff.overall(emp), int(emp["pot"]) - franchise_rng.randi_range(0, spread))
+        emp["pot_lo"] = lo
+        emp["pot_hi"] = mini(FStaff.MAX_RATING, lo + spread)
+        out.append(emp)
+    franchise["prospects"] = out
+
+# -- player actions (the panel calls these) -----------------------------------------
+
+func _fr_find(emp_id: int) -> Dictionary:
+    for emp in _fr_company("player").get("staff", []):
+        if int((emp as Dictionary)["id"]) == emp_id:
+            return emp
+    return {}
+
+func franchise_roster_cap() -> int:
+    return FStaff.roster_cap(int(player.get("machines", 0)))
+
+func franchise_hire(prospect_idx: int) -> String:
+    franchise_ensure()
+    var prospects: Array = franchise["prospects"]
+    if prospect_idx < 0 or prospect_idx >= prospects.size():
+        return "No such prospect."
+    var staff: Array = _fr_company("player")["staff"]
+    if staff.size() >= franchise_roster_cap():
+        return "Roster full (%d). Grow the fleet to carry more staff, or release someone." % franchise_roster_cap()
+    var emp: Dictionary = prospects[prospect_idx]
+    var bonus := FStaff.signing_bonus(emp)
+    if float(player.get("cash", 0.0)) < bonus:
+        return "Need %s for the signing bonus." % _rgn_money(bonus)
+    player["cash"] = float(player["cash"]) - bonus
+    prospects.remove_at(prospect_idx)
+    emp.erase("pot_lo")
+    emp.erase("pot_hi")
+    emp["hired_year"] = franchise_year()
+    staff.append(emp)
+    _fr_refresh_fx()
+    _refresh_ui()
+    _fr_log("SIGNED: %s, %s (%d OVR, %d POT) for %s." % [String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), int(emp["pot"]), _rgn_money(bonus)])
+    return "Signed %s. Salary %s a year." % [String(emp["name"]), _rgn_money(FStaff.salary(emp))]
+
+func franchise_release(emp_id: int) -> String:
+    var staff: Array = _fr_company("player")["staff"]
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if staff.size() <= 1:
+        return "Keep at least one employee."
+    staff.erase(emp)
+    _fr_refresh_fx()
+    return "%s released." % String(emp["name"])
+
+func franchise_upgrade(emp_id: int, attr: String) -> bool:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty() or not FStaff.upgrade(emp, attr):
+        return false
+    FStaff.update_title(emp)
+    _fr_refresh_fx()
+    return true
+
+func franchise_auto(emp_id: int) -> int:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return 0
+    var n := FStaff.auto_develop(emp)
+    FStaff.update_title(emp)
+    _fr_refresh_fx()
+    return n
+
+func franchise_training_cost() -> float:
+    return 2000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+## Formal training: costs cash, earns 100 XP times the XP multiplier, once a month.
+func franchise_train(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if elapsed_campaign_days < float(emp.get("train_ready_day", 0.0)):
+        return "%s is still applying the last course (ready %s)." % [String(emp["name"]), rgn_date_text(float(emp["train_ready_day"]))]
+    var cost := franchise_training_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "Training costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var gained := FStaff.add_xp(emp, 100.0 * franchise_xp_mult("player"))
+    emp["train_ready_day"] = elapsed_campaign_days + FRANCHISE_TRAIN_COOLDOWN_DAYS
+    var st: Dictionary = emp["stats"]
+    st["trainings"] = int(st.get("trainings", 0)) + 1
+    if String(emp["specialty"]) == "semiconductor":
+        _fr_company("player")["rnd_pending"] = float(_fr_company("player").get("rnd_pending", 0.0)) + cost
+    _refresh_ui()
+    return "%s completed training: +%d XP for %s." % [String(emp["name"]), gained, _rgn_money(cost)]
+
+func franchise_upgrade_facility() -> String:
+    var c := _fr_company("player")
+    var level := int(c.get("facility", 0))
+    if level >= 5:
+        return "Your Advanced Technology Institute is the best there is."
+    var next := FStaff.facility(level + 1)
+    if float(player.get("cash", 0.0)) < float(next["cost"]):
+        return "%s costs %s." % [String(next["name"]), _rgn_money(float(next["cost"]))]
+    player["cash"] = float(player["cash"]) - float(next["cost"])
+    c["facility"] = level + 1
+    _refresh_ui()
+    _fr_log("BUILT: %s (XP x%.2f)." % [String(next["name"]), float(next["mult"])])
+    if is_instance_valid(franchise_hq):
+        franchise_hq.queue_redraw()
+    return "%s open: staff earn XP x%.2f." % [String(next["name"]), float(next["mult"])]
+
+func franchise_scout_cost() -> float:
+    return 5000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+func franchise_scout() -> String:
+    var cost := franchise_scout_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "Scouting costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    franchise["scouted"] = int(franchise.get("scouted", 0)) + 1
+    _fr_refresh_prospects(0.08)
+    _refresh_ui()
+    return "Scouts found %d new prospects." % FRANCHISE_PROSPECTS
+
+# -- league tables for the panel -------------------------------------------------------
+
+## Rows for one stat and scope, best first: {key, name, value, player}.
+func franchise_leaders(stat_id: String, scope: String) -> Array:
+    franchise_ensure()
+    var rows: Array = []
+    var companies: Dictionary = franchise.get("companies", {})
+    match scope:
+        "season":
+            for key in companies:
+                var c: Dictionary = companies[key]
+                if bool(c.get("active", true)):
+                    var v := FLeague.season_values(c["acc"], _fr_snapshot(key))
+                    rows.append({"key": key, "name": String(c["name"]), "value": float(v.get(stat_id, 0.0))})
+        "last":
+            var hist: Array = franchise.get("history", [])
+            if not hist.is_empty():
+                var table: Dictionary = (hist[-1] as Dictionary)["table"]
+                for key in table:
+                    rows.append({"key": key, "name": String(table[key]["name"]), "value": float(table[key].get(stat_id, 0.0))})
+        "career":
+            for key in companies:
+                var career: Dictionary = companies[key]["career"]
+                if career.has(stat_id):
+                    rows.append({"key": key, "name": String(companies[key]["name"]), "value": float(career[stat_id])})
+        "records":
+            for h in franchise.get("history", []):
+                var table: Dictionary = (h as Dictionary)["table"]
+                for key in table:
+                    rows.append({"key": key, "name": "%s (%d)" % [String(table[key]["name"]), int(h["year"])], "value": float(table[key].get(stat_id, 0.0))})
+    rows.sort_custom(func(a, b) -> bool: return FLeague.better(stat_id, float(a["value"]), float(b["value"])))
+    for r in rows:
+        r["player"] = String(r["key"]) == "player"
+    return rows.slice(0, 12) if scope == "records" else rows
+
+func _open_league_standings() -> void:
+    open_franchise("leaders")
+
+func open_franchise(tab: String = "leaders") -> void:
+    if not run_ready:
+        return
+    franchise_ensure()
+    _fr_install_ui()
+    if is_instance_valid(franchise_panel):
+        franchise_panel.call("open", tab)
+
+func _fr_install_ui() -> void:
+    if franchise_ui_ready:
+        return
+    franchise_ui_ready = true
+    franchise_panel = FranchisePanel.new()
+    add_child(franchise_panel)
+    franchise_panel.call("setup", self)
+    franchise_hq = FranchiseHQ.new()
+    add_child(franchise_hq)
+    franchise_hq.call("setup", self)
+    for b in find_children("*", "Button", true, false):
+        if String((b as Button).text) == "LEAGUE STANDINGS":
+            (b as Button).text = "FRANCHISE + LEAGUE  [F7]"
+
+func franchise_hq_anchor() -> Vector2:
+    var hq := rep_pos
+    for e in entities:
+        if String((e as Dictionary).get("kind", "")) == "hq":
+            hq = Vector2((e as Dictionary)["pos"])
+            break
+    var footprint: Vector2 = WorldScale.size_for_kind("hq")
+    # Upper-left lawn of the HQ: clear of the road, the reps and BOLT's spot.
+    return hq + Vector2(-footprint.x * 0.5 - 62.0, -footprint.y * 0.05)
+
+func franchise_open() -> bool:
+    return is_instance_valid(franchise_panel) and bool(franchise_panel.get("visible"))

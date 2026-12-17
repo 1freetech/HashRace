@@ -69,6 +69,13 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_live_rival_founders.gd 2>&1 | tee /tmp/hashrace-founders.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE FOUNDERS FAIL" /tmp/hashrace-founders.log; then exit 1; fi
           grep -q "LIVE FOUNDERS PASS" /tmp/hashrace-founders.log
+      - name: Validate franchise, league leaders, awards and staff development
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_franchise.gd 2>&1 | tee /tmp/hashrace-franchise.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE FAIL" /tmp/hashrace-franchise.log; then exit 1; fi
+          grep -q "FRANCHISE PASS" /tmp/hashrace-franchise.log
       - name: Validate real-time clock, hours of the day and living economy
         shell: bash
         run: |
@@ -256,6 +263,14 @@ jobs:
           timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_founders.gd 2>&1 | tee /tmp/hashrace-founders-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FOUNDERS PROOF FAIL" /tmp/hashrace-founders-proof.log; then exit 1; fi
           grep -q "FOUNDERS PROOF PASS" /tmp/hashrace-founders-proof.log
+      - name: Render franchise hub and HQ trophy case proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_franchise.gd 2>&1 | tee /tmp/hashrace-franchise-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE PROOF FAIL" /tmp/hashrace-franchise-proof.log; then exit 1; fi
+          grep -q "FRANCHISE PROOF PASS" /tmp/hashrace-franchise-proof.log
+          test -s visual-proof/franchise-leaders.png
       - name: Render real-time clock proof (day, evening peak, night)
         shell: bash
         run: |

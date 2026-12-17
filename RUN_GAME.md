@@ -44,6 +44,7 @@ up and press E to hear the tutorial again.
 | G | Open the world map (or walk through a green gate) |
 | F5 | Save the campaign |
 | F6 | Company report |
+| F7 | Franchise hub: league leaders, awards, roster, prospects, training, records |
 | Esc | Close the open panel (or skip the tutorial) |
 | SPACE | Next tutorial line, while BOLT is talking |
 
