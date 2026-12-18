@@ -5,16 +5,14 @@ extends RefCounted
 # down/up. Every vehicle shares one scale with the traffic, sized against the
 # characters (vehicle_scale.gd).
 #
-# v0.207 The rider is built from the player's own sprite (the display atlas
-# cell for the facing), so the hair, headphones, suit, shoulder pads, knee
-# pads, gloves and sneakers on the bike are exactly the ones they walk in:
-# - side on: the head and torso sit on the seat; the arm is lifted off the
-#   sprite and reaches forward to the grip, its shoulder pad and glove moved
-#   with it; the thigh runs forward to the knee and the sprite's own lower leg
-#   (knee pad, shin, sneaker) stands on the foot peg, the far leg behind the
-#   engine;
-# - front and back: the whole sprite, its thighs shortened as a seated rider's
-#   are, the lower legs spread to the pegs and the gloves on the bars.
+# v0.208 The rider is the player's own riding pose: the last column of the
+# character sheet (tools/generate_character_variants.py, RIDE_POSE), posed
+# from the same parts as the walk, so the hair, headphones, suit, shoulder
+# pads, knee pads, gloves and sneakers are exactly the ones they walk in.
+# Side on the knees come up level with the hip, the boots stand on the pegs
+# and the near arm reaches forward to the grip; front and back the knees
+# spread round the bike. The pose's hip is pinned to the seat, and the bars
+# and pegs are laid to the pose's grip and sole (Palettes.RIDE_POINTS).
 # In the car the driver is inside. The motorcycle is a naked sport bike.
 
 const GridScenery = preload("res://scripts/grid_scenery.gd")
@@ -37,43 +35,13 @@ const GOLD := Color("d9a441")
 const CALIPER := Color("d8402e")
 const CARBON := Color("26292d")
 
-## Where the sprite is cut for a seated rider: the hip line, in cell pixels
-## (the 60x90 display cell: head and torso above, legs below).
-const HIP_CELL_Y := 62.0
 
-## The motorcycle's rider points, in the bike's art pixels for a rider facing
-## right (mirrored for left), scaled with the bike: hip on the seat, knee by
-## the tank, grip on the bars, peg under the sneaker. end_hip is the hip
-## height seen from the front or back.
+## The seat (where the riding pose's hip is pinned), in the bike's art
+## pixels for a bike facing right (mirrored for left), scaled with the bike;
+## end_hip is the hip height seen from the front or back.
 const SEATS := {
-    "motorcycle": {"hip": Vector2(-7.0, -28.5), "knee": Vector2(1.0, -24.5), "grip": Vector2(8.0, -34.0), "peg": Vector2(1.0, -15.0), "end_hip": -26.0},
+    "motorcycle": {"hip": Vector2(-2.5, -28.5), "end_hip": -26.0},
 }
-
-## Pieces of the side-facing sprite (the right cell; mirrored for the left
-## facing), in cell pixels: each rect and the point in it that is pinned.
-const NEAR_SHIN := Rect2(32, 68, 16, 18)
-const NEAR_KNEE := Vector2(39.5, 71.0)
-const FAR_SHIN := Rect2(16, 68, 18, 18)
-const FAR_KNEE := Vector2(24.5, 71.0)
-const GLOVE := Rect2(13, 62, 12, 10)
-const GLOVE_GRIP := Vector2(19.0, 66.0)
-const PAD := Rect2(16, 43, 12, 10)
-const PAD_CENTRE := Vector2(22.0, 47.5)
-## The arm hangs behind the torso in the standing cell; these columns (from
-## row ARM_TOP down) are left off so the arm can reach forward instead.
-const ARM_TOP := 43
-const TORSO_RIGHT := Vector2(27.0, 60.0)   # columns kept in the right cell
-const TORSO_LEFT := Vector2(0.0, 33.0)     # columns kept in the left cell
-## Shoulder, in right-cell pixels.
-const SHOULDER := Vector2(31.0, 48.0)
-
-## Front and back: rows the seated thighs lose, and the glove columns that
-## keep their full height.
-const END_CUT := 64.0
-const END_LEGS := 69.0
-const END_SPREAD := 4.0
-
-static var _colour_cache: Dictionary = {}
 
 ## Draws the vehicle at `foot` with the player seated on it. `atlas` is the
 ## player's display atlas (CharacterVariants.display_region cells); null
@@ -98,17 +66,17 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
         return
     # The motorcycle (the only bike).
     if side:
-        _rider_far_leg(canvas, p, right, atlas)
-        vehicle.call(func() -> void: _moto_side(canvas, Vector2.ZERO, right, col, t, moving))
-        _rider_side_body(canvas, p, right, atlas)
+        var grip := ride_point("grip", right)
+        var peg := ride_point("foot", right)
+        vehicle.call(func() -> void: _moto_side(canvas, Vector2.ZERO, right, col, t, moving, grip, peg))
+        _rider(canvas, p, facing, atlas)
         vehicle.call(func() -> void: _moto_front_side(canvas, Vector2.ZERO, right, col))
-        _rider_side_arm(canvas, p, right, atlas)
     elif facing == "down":
-        _rider_end(canvas, p, "down", atlas)
+        _rider(canvas, p, "down", atlas)
         vehicle.call(func() -> void: _moto_front(canvas, Vector2.ZERO, col, t))
     else:
         vehicle.call(func() -> void: _moto_back_bars(canvas, Vector2.ZERO))
-        _rider_end(canvas, p, "up", atlas)
+        _rider(canvas, p, "up", atlas)
         vehicle.call(func() -> void: _moto_back(canvas, Vector2.ZERO, col))
 
 ## Where the rider's hips sit on the bike (screen point), for tests.
@@ -120,142 +88,29 @@ static func seat_point(foot: Vector2, kind: String, facing: String) -> Vector2:
         return foot.round() + Vector2(hip.x * (1.0 if facing == "right" else -1.0), hip.y) * k
     return foot.round() + Vector2(0.0, float(seat["end_hip"]) * k)
 
-## A rider point (bike art pixels, right-facing) on screen.
-static func _at(p: Vector2, right: bool, v: Vector2) -> Vector2:
-    var k := VehicleScale.SCALE
-    return (p + Vector2(v.x * (1.0 if right else -1.0), v.y) * k).round()
+## A point of the riding pose ("grip" or "foot") in the bike's art pixels
+## for a bike facing right: the pose's offset from its hip, laid from the
+## seat (so the bars and pegs meet the hands and boots of the pose).
+static func ride_point(key: String, right: bool) -> Vector2:
+    var pts: Dictionary = Palettes.RIDE_POINTS.get("right" if right else "left", {})
+    var seat: Vector2 = SEATS["motorcycle"]["hip"]
+    if not pts.has(key):
+        return seat
+    var d: Vector2 = (pts[key] as Vector2) - (pts["hip"] as Vector2)
+    var k := Variants.WORLD_SCALE / VehicleScale.SCALE
+    return seat + Vector2(d.x * (1.0 if right else -1.0), d.y) * k
 
-# ---------------------------------------------------------------------------
-# The rider, cut from the player's sprite
-# ---------------------------------------------------------------------------
-
-## Draws `src` (cell pixels of the `facing` cell) so that the cell point
-## `pin` lands on screen point `at`, at the figure's world scale; `flip`
-## mirrors it about the pin.
-static func _blit(canvas: CanvasItem, atlas: Texture2D, facing: String, src: Rect2, pin: Vector2, at: Vector2, flip: bool = false, tint: Color = Color.WHITE) -> void:
-    var cell := Variants.display_region(facing, 0)
+## The player's riding pose with its hip on the seat.
+static func _rider(canvas: CanvasItem, p: Vector2, facing: String, atlas: Texture2D) -> void:
+    if atlas == null:
+        return
+    var pts: Dictionary = Palettes.RIDE_POINTS.get(facing, {})
+    var pin: Vector2 = pts.get("hip", Vector2(Palettes.CAST_FOOT.x, 62.0))
+    var hip := seat_point(p, "motorcycle", facing)
+    var cell := Variants.display_region(facing, Palettes.RIDE_POSE)
     var s := Variants.WORLD_SCALE
-    canvas.draw_set_transform(at, 0.0, Vector2(-s if flip else s, s))
-    canvas.draw_texture_rect_region(atlas, Rect2(src.position - pin, src.size), Rect2(cell.position + src.position, src.size), tint)
-    canvas.draw_set_transform(Vector2.ZERO)
-
-## The far leg, behind the bike: the sprite's other lower leg on the far peg.
-static func _rider_far_leg(canvas: CanvasItem, p: Vector2, right: bool, atlas: Texture2D) -> void:
-    if atlas == null:
-        return
-    var seat: Dictionary = SEATS["motorcycle"]
-    var knee := _at(p, right, seat["knee"]) + Vector2(-3.0 if right else 3.0, -1.0)
-    _blit(canvas, atlas, "right", FAR_SHIN, FAR_KNEE, knee, not right, Color(0.72, 0.74, 0.78))
-
-## Torso on the seat, the thigh forward to the knee, the near lower leg down
-## to the peg.
-static func _rider_side_body(canvas: CanvasItem, p: Vector2, right: bool, atlas: Texture2D) -> void:
-    if atlas == null:
-        return
-    var seat: Dictionary = SEATS["motorcycle"]
-    var hip := _at(p, right, seat["hip"])
-    var knee := _at(p, right, seat["knee"])
-    var facing := "right" if right else "left"
-    var pin := Vector2(float(Palettes.CAST_FOOT.x), HIP_CELL_Y)
-    var colours := figure_colours(atlas)
-    var pants: Color = colours["pants"]
-    # Thigh: a rounded seat and a tapered tube, outlined like the sprite.
-    canvas.draw_circle(hip + Vector2(0.0, 1.0), 8.5, OUTLINE)
-    canvas.draw_line(hip, knee, OUTLINE, 14.0)
-    canvas.draw_circle(hip + Vector2(0.0, 1.0), 6.5, pants)
-    canvas.draw_line(hip, knee, pants, 10.0)
-    canvas.draw_line(hip + Vector2(0.0, 3.0), knee + Vector2(0.0, 3.0), pants.darkened(0.22), 3.0)
-    canvas.draw_line(hip + Vector2(0.0, -3.0), knee + Vector2(0.0, -3.0), pants.lightened(0.5), 1.5)
-    # Head and torso; below ARM_TOP only the torso's columns, the arm is
-    # drawn reaching forward later.
-    var keep: Vector2 = TORSO_RIGHT if right else TORSO_LEFT
-    _blit(canvas, atlas, facing, Rect2(0, 0, 60, ARM_TOP), pin, hip)
-    _blit(canvas, atlas, facing, Rect2(keep.x, ARM_TOP, keep.y - keep.x, HIP_CELL_Y - ARM_TOP), pin, hip)
-    # The near lower leg: knee pad over the knee, sneaker on the peg.
-    _blit(canvas, atlas, "right", NEAR_SHIN, NEAR_KNEE, knee, not right)
-
-## The near arm: sleeve from the shoulder pad, bent a little at the elbow, to
-## the glove on the grip.
-static func _rider_side_arm(canvas: CanvasItem, p: Vector2, right: bool, atlas: Texture2D) -> void:
-    if atlas == null:
-        return
-    var seat: Dictionary = SEATS["motorcycle"]
-    var dir := 1.0 if right else -1.0
-    var hip := _at(p, right, seat["hip"])
-    var grip := _at(p, right, seat["grip"])
-    var s := Variants.WORLD_SCALE
-    var sh := hip + Vector2((SHOULDER.x - float(Palettes.CAST_FOOT.x)) * s * dir, (SHOULDER.y - HIP_CELL_Y) * s)
-    var elbow := (sh + grip) * 0.5 + Vector2(-2.0 * dir, 4.0)
-    var sleeve: Color = figure_colours(atlas)["pants"]
-    for seg in [[sh, elbow], [elbow, grip]]:
-        canvas.draw_line(seg[0], seg[1], OUTLINE, 12.0)
-    canvas.draw_circle(elbow, 6.0, OUTLINE)
-    for seg2 in [[sh, elbow], [elbow, grip]]:
-        canvas.draw_line(seg2[0], seg2[1], sleeve, 8.0)
-        canvas.draw_line(seg2[0] + Vector2(0.0, 2.5), seg2[1] + Vector2(0.0, 2.5), sleeve.darkened(0.22), 2.5)
-    canvas.draw_circle(elbow, 4.0, sleeve)
-    _blit(canvas, atlas, "right", PAD, PAD_CENTRE, sh, not right)
-    _blit(canvas, atlas, "right", GLOVE, GLOVE_GRIP, grip, not right)
-
-## Front or back: the whole sprite with the thighs shortened (rows END_CUT to
-## END_LEGS left out), the lower legs spread to the pegs, gloves kept whole
-## at the sides where the grips are.
-static func _rider_end(canvas: CanvasItem, p: Vector2, facing: String, atlas: Texture2D) -> void:
-    if atlas == null:
-        return
-    var seat: Dictionary = SEATS["motorcycle"]
-    var hip := (p + Vector2(0.0, float(seat["end_hip"]) * VehicleScale.SCALE)).round()
-    var pin := Vector2(float(Palettes.CAST_FOOT.x), HIP_CELL_Y)
-    var s := Variants.WORLD_SCALE
-    var lift := (END_LEGS - END_CUT) * s
-    # Lower legs, each spread out to its peg.
-    _blit(canvas, atlas, facing, Rect2(12, END_LEGS, 18, 90.0 - END_LEGS), pin, hip + Vector2(-END_SPREAD, -lift))
-    _blit(canvas, atlas, facing, Rect2(30, END_LEGS, 18, 90.0 - END_LEGS), pin, hip + Vector2(END_SPREAD, -lift))
-    # Head, torso and the tops of the thighs.
-    _blit(canvas, atlas, facing, Rect2(0, 0, 60, END_CUT), pin, hip)
-    # Arms and gloves at full length either side.
-    _blit(canvas, atlas, facing, Rect2(0, END_CUT, 20, 10), pin, hip)
-    _blit(canvas, atlas, facing, Rect2(40, END_CUT, 20, 10), pin, hip)
-
-## The suit (trouser) and boot colours of the player's sprite, read once per
-## atlas from the front-facing standing cell: the most common colour across
-## the thighs and across the boots.
-static func figure_colours(atlas: Texture2D) -> Dictionary:
-    var id := atlas.get_instance_id()
-    if _colour_cache.has(id):
-        return _colour_cache[id]
-    var out := {"pants": Color("e8ecef"), "boot": Color("3ad66b")}
-    var img := atlas.get_image()
-    if img != null:
-        if img.is_compressed():
-            img.decompress()
-        var cell := Variants.display_region("down", 0)
-        out["pants"] = _common(img, cell, 63, 68, out["pants"])
-        out["boot"] = _common(img, cell, 79, 84, out["boot"])
-    if _colour_cache.size() > 16:
-        _colour_cache.clear()
-    _colour_cache[id] = out
-    return out
-
-static func _common(img: Image, cell: Rect2, y0: int, y1: int, fallback: Color) -> Color:
-    var counts := {}
-    for y in range(y0, y1 + 1):
-        for x in range(20, 40):
-            var px := Vector2i(int(cell.position.x) + x, int(cell.position.y) + y)
-            if px.x >= img.get_width() or px.y >= img.get_height():
-                continue
-            var c := img.get_pixelv(px)
-            if c.a < 0.8 or c.get_luminance() < 0.12:
-                continue
-            var key := c.to_html(false)
-            counts[key] = int(counts.get(key, 0)) + 1
-    var best := ""
-    var n := 0
-    for key in counts:
-        if int(counts[key]) > n:
-            n = int(counts[key])
-            best = String(key)
-    return Color(best) if best != "" else fallback
+    var dest := Rect2((hip - pin * s).round(), (cell.size * s).round())
+    canvas.draw_texture_rect_region(atlas, dest, cell)
 
 static func _shadow(canvas: CanvasItem, p: Vector2, rx: float) -> void:
     var pts := PackedVector2Array()
@@ -316,9 +171,10 @@ static func _moto_wheel(canvas: CanvasItem, c: Vector2, r: float, t: float, movi
         canvas.draw_rect(Rect2(cp - Vector2(1.6, 1.4), Vector2(3.2, 2.8)), CALIPER, true)
         canvas.draw_rect(Rect2(cp - Vector2(1.6, 1.4), Vector2(3.2, 0.8)), CALIPER.lightened(0.35), true)
 
-## Side on, everything behind the rider's leg: wheels, swing arm, chain,
-## shock, exhaust, engine, radiator, trellis frame, tank, seat and tail.
-static func _moto_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t: float, moving: bool) -> void:
+## Side on, everything behind the rider: wheels, swing arm, chain, shock,
+## exhaust, engine, radiator, trellis frame, tank, seat, tail, and the bars
+## swept back to the pose's `grip` and the peg under its boot (`peg`).
+static func _moto_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t: float, moving: bool, grip: Vector2, peg: Vector2) -> void:
     var s := 1.0 if right else -1.0
     var P := func(x: float, y: float) -> Vector2: return VehicleParts.pt(p, s, x, y)
     var rear: Vector2 = P.call(-21.0, -10.5)
@@ -377,21 +233,21 @@ static func _moto_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, 
     canvas.draw_circle(P.call(-2.0, -17.0), 1.3, Color("3a3f44"))
     canvas.draw_circle(P.call(-2.0, -17.0), 0.6, VehicleParts.CHROME)
     # Side panel under the seat with the bike's number, then the subframe.
-    _poly(canvas, p, s, [[-3.5, -27], [-13, -27.5], [-12, -23.5], [-4, -22.5]], col.lightened(0.05), dark)
+    _poly(canvas, p, s, [[0, -27], [-13, -27.5], [-12, -23.5], [-1, -22.5]], col.lightened(0.05), dark)
     canvas.draw_line(P.call(-12.0, -23.5), P.call(-19.0, -26.5), Color("3a3f44"), 0.9)
     # Tank: sculpted, with a shoulder highlight, a race stripe and a badge.
-    _poly(canvas, p, s, [[-3, -28.5], [0, -33.5], [6, -35.5], [12, -35], [14.5, -31], [12, -27], [0, -26.5]], col.lightened(0.3), col.darkened(0.3))
-    canvas.draw_polyline(VehicleParts.pts(p, s, [[0.5, -33.2], [6, -35], [11.5, -34.6]]), Color(1, 1, 1, 0.6), 0.7)
-    canvas.draw_polyline(VehicleParts.pts(p, s, [[-1.5, -30.5], [5.5, -32.6], [13.2, -31.8]]), Color(1, 1, 1, 0.85), 1.0)
-    canvas.draw_polyline(VehicleParts.pts(p, s, [[1, -27.5], [11.5, -28]]), col.darkened(0.45), 0.5)
-    canvas.draw_rect(VehicleParts.rc(p, s, 6.5, -30.8, 3.0, 1.4), Color("e8ecee"), true)
-    canvas.draw_rect(VehicleParts.rc(p, s, 6.9, -30.5, 2.2, 0.8), col.darkened(0.2), true)
-    canvas.draw_rect(VehicleParts.rc(p, s, 8.0, -36.0, 2.0, 0.8), Color("2a2e33"), true)
+    _poly(canvas, p, s, [[1, -28.5], [3.5, -33.5], [8, -35.5], [12.5, -35], [14.5, -31], [12, -27], [2.5, -26.5]], col.lightened(0.3), col.darkened(0.3))
+    canvas.draw_polyline(VehicleParts.pts(p, s, [[4, -33.2], [8, -35], [12, -34.6]]), Color(1, 1, 1, 0.6), 0.7)
+    canvas.draw_polyline(VehicleParts.pts(p, s, [[2, -30.5], [7.5, -32.6], [13.4, -31.8]]), Color(1, 1, 1, 0.85), 1.0)
+    canvas.draw_polyline(VehicleParts.pts(p, s, [[3, -27.5], [11.5, -28]]), col.darkened(0.45), 0.5)
+    canvas.draw_rect(VehicleParts.rc(p, s, 8.5, -30.8, 3.0, 1.4), Color("e8ecee"), true)
+    canvas.draw_rect(VehicleParts.rc(p, s, 8.9, -30.5, 2.2, 0.8), col.darkened(0.2), true)
+    canvas.draw_rect(VehicleParts.rc(p, s, 9.5, -36.0, 2.0, 0.8), Color("2a2e33"), true)
     # Seat: the rider's pad and the pillion step.
-    _poly(canvas, p, s, [[-17, -29.5], [-4, -28.8], [-1.5, -27], [-4, -26.6], [-15, -26.5]], Color("33373c"), SEAT)
-    canvas.draw_line(P.call(-16.0, -29.2), P.call(-4.0, -28.6), Color("5a5f64"), 0.5)
+    _poly(canvas, p, s, [[-17, -29.5], [0, -28.8], [2.5, -27], [0, -26.6], [-15, -26.5]], Color("33373c"), SEAT)
+    canvas.draw_line(P.call(-16.0, -29.2), P.call(0.0, -28.6), Color("5a5f64"), 0.5)
     for k4 in range(4):
-        canvas.draw_line(P.call(-14.0 + float(k4) * 3.0, -28.8), P.call(-14.2 + float(k4) * 3.0, -27.0), Color("0a0b0d"), 0.35)
+        canvas.draw_line(P.call(-13.0 + float(k4) * 3.5, -28.8), P.call(-13.2 + float(k4) * 3.5, -27.0), Color("0a0b0d"), 0.35)
     # Tail cowl sweeping up, the LED tail lamp, the plate hanger, signals.
     _poly(canvas, p, s, [[-15, -26.5], [-17, -29.5], [-22, -31.5], [-29.5, -33.5], [-30, -32], [-24.5, -27.5]], col.lightened(0.2), dark)
     canvas.draw_line(P.call(-17.5, -29.9), P.call(-29.0, -33.3), Color(1, 1, 1, 0.5), 0.5)
@@ -401,13 +257,20 @@ static func _moto_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, 
     canvas.draw_rect(VehicleParts.rc(p, s, -27.8, -24.6, 1.8, 1.0), VehicleParts.AMBER, true)
     # Rear hugger over the tyre.
     canvas.draw_arc(rear, 11.6, PI * 1.08 if right else PI * 1.62, PI * 1.38 if right else PI * 1.92, 8, Color("2a2e33"), 1.4)
-    # Rider's foot peg with its hanger, and the gear lever.
-    canvas.draw_line(P.call(1.0, -15.0), P.call(-2.0, -18.0), Color("b9c0c6"), 1.0)
-    canvas.draw_line(P.call(-0.5, -15.0), P.call(3.0, -15.0), Color("2a2e33"), 1.6)
-    canvas.draw_line(P.call(2.0, -16.0), P.call(6.5, -17.0), Color("9aa2a8"), 0.6)
+    # The rider's foot peg on its hanger under the boot, the gear lever.
+    var pg: Vector2 = P.call(peg.x, peg.y)
+    canvas.draw_line(pg, P.call(-2.0, -18.0), Color("b9c0c6"), 1.0)
+    canvas.draw_line(pg + Vector2(-1.8, 0.0), pg + Vector2(1.8, 0.0), Color("2a2e33"), 1.6)
+    canvas.draw_line(pg + Vector2(0.0, -1.0), pg + Vector2(4.5 * s, -2.0), Color("9aa2a8"), 0.6)
+    # Bars swept back from the top clamp to the grip, the lever, the mirror.
+    var gp: Vector2 = P.call(grip.x, grip.y)
+    canvas.draw_line(P.call(14.5, -35.4), gp, Color("2a2e33"), 1.3)
+    canvas.draw_line(gp, gp + Vector2(-1.5 * s, 0.4), Color("15181a"), 1.8)
+    canvas.draw_line(P.call(12.0, -35.2), P.call(10.5, -40.5), Color("3a3f44"), 0.6)
+    _poly(canvas, p, s, [[8.5, -41.6], [12.5, -41.8], [12.0, -40.0], [9.0, -40.0]], Color("3a3f44"), Color("15181a"))
 
-## Side on, in front of the rider's leg: the fork, the front fender, the
-## headlamp under its flyscreen, the bars and the mirror.
+## Side on, in front of the rider: the fork, the front fender, the headlamp
+## under its flyscreen and the dash.
 static func _moto_front_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color) -> void:
     var s := 1.0 if right else -1.0
     var P := func(x: float, y: float) -> Vector2: return VehicleParts.pt(p, s, x, y)
@@ -431,13 +294,10 @@ static func _moto_front_side(canvas: CanvasItem, p: Vector2, right: bool, col: C
     var fs := VehicleParts.pts(p, s, [[15.5, -38.5], [19.5, -37.5], [21.5, -34.5], [16.5, -35]])
     VehicleParts.shaded(canvas, fs, Color(0.35, 0.45, 0.55, 0.85), Color(0.12, 0.16, 0.2, 0.9), -38.5, -34.5)
     canvas.draw_line(P.call(16.0, -38.2), P.call(19.5, -37.3), Color(1, 1, 1, 0.5), 0.4)
-    # Dash, bars back to the grip, lever, mirror.
+    # Dash.
     canvas.draw_rect(VehicleParts.rc(p, s, 12.5, -37.5, 3.0, 2.0), Color("15181a"), true)
     canvas.draw_rect(VehicleParts.rc(p, s, 13.0, -37.1, 2.0, 1.0), Color("7fd8ff"), true)
-    canvas.draw_line(P.call(14.5, -35.4), P.call(8.0, -34.0), Color("2a2e33"), 1.3)
-    canvas.draw_line(P.call(10.5, -34.6), P.call(13.5, -33.6), Color("9aa2a8"), 0.5)
-    canvas.draw_line(P.call(12.0, -35.2), P.call(10.5, -40.5), Color("3a3f44"), 0.6)
-    _poly(canvas, p, s, [[8.5, -41.6], [12.5, -41.8], [12.0, -40.0], [9.0, -40.0]], Color("3a3f44"), Color("15181a"))
+
 
 ## From the front: rider first, then this over the rider's middle: tyre and
 ## fender, the fork with its calipers, the radiator and engine between the

@@ -7,6 +7,7 @@ extends RefCounted
 # rect used for culling; draw() paints it. Conductors between pylons hang
 # above everything, so region_map.gd draws them last with draw_wires().
 
+const BuildingParts = preload("res://scripts/building_parts.gd")
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
@@ -396,9 +397,7 @@ static func draw_control_house(canvas: CanvasItem, base: Vector2, w: float, h: f
 	canvas.draw_rect(Rect2(Vector2(x0 + 20.0, roof.position.y - 30.0), Vector2(2.0, 30.0)), Color("3a3f44"), true)
 	canvas.draw_rect(roof, Color("7f8a8f"), true)
 	canvas.draw_rect(Rect2(roof.position, Vector2(roof.size.x, 3.0)), Color("a3adb2"), true)
-	var ac := Rect2(Vector2(x0 + w - 48.0, roof.position.y - 12.0), Vector2(32.0, 14.0))
-	canvas.draw_rect(ac, Color("c9cdd0"), true)
-	canvas.draw_circle(ac.get_center(), 5.0, Color("6f777c"))
+	BuildingParts.condenser(canvas, Rect2(Vector2(x0 + w - 48.0, roof.position.y - 14.0), Vector2(32.0, 16.0)), 0.0, x0)
 	canvas.draw_rect(wall, Color("c8bfa8"), true)
 	var y := wall.position.y + 8.0
 	var row := 0
@@ -412,12 +411,22 @@ static func draw_control_house(canvas: CanvasItem, base: Vector2, w: float, h: f
 		row += 1
 	canvas.draw_rect(Rect2(Vector2(wall.end.x - 8.0, wall.position.y), Vector2(8.0, h)), Color("aea58e"), true)
 	var door := Rect2(Vector2(x0 + 24.0, p.y - 52.0), Vector2(26.0, 52.0))
+	# v0.208 Light down the brick, the eave's shadow, framed windows, a
+	# steel door with its glass, lamp, vent and the shadow at the foot.
+	BuildingParts.wall_wash(canvas, wall, 0.10, 0.16)
+	BuildingParts.eave_shadow(canvas, x0, wall.end.x, wall.position.y, 7.0)
+	canvas.draw_rect(door.grow(2.0), Color("2a3540"), true)
 	canvas.draw_rect(door, Color("3d5d75"), true)
+	canvas.draw_rect(Rect2(door.position, Vector2(2.0, door.size.y)), Color("4f7590"), true)
+	BuildingParts.pane(canvas, Rect2(door.position + Vector2(5.0, 6.0), Vector2(16.0, 14.0)), 0.3)
 	canvas.draw_rect(Rect2(door.position + Vector2(18.0, 24.0), Vector2(4.0, 3.0)), Color("d0d6d9"), true)
+	BuildingParts.wall_lamp(canvas, Vector2(door.get_center().x, door.position.y - 8.0), 0.0, 28.0)
 	for k in range(maxi(1, int((w - 90.0) / 34.0))):
 		var wr := Rect2(Vector2(x0 + 70.0 + float(k) * 34.0, p.y - h + 16.0), Vector2(22.0, 14.0))
-		canvas.draw_rect(wr, Color("9fd8ff"), true)
-		canvas.draw_rect(Rect2(wr.position, Vector2(wr.size.x, 3.0)), Color("d8f0ff"), true)
+		BuildingParts.window(canvas, wr, Color("5d666b"), 0.25 if k % 2 == 0 else 0.0, 2)
+	BuildingParts.vent(canvas, Rect2(Vector2(wall.end.x - 26.0, wall.position.y + 12.0), Vector2(14.0, 10.0)))
+	BuildingParts.downpipe(canvas, wall.end.x - 4.0, wall.position.y, p.y - 2.0)
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, p.y, 7.0)
 	var sign := Rect2(Vector2(x0 + 62.0, p.y - 46.0), Vector2(w - 84.0, 18.0))
 	canvas.draw_rect(sign, Color("1b2328"), true)
 	canvas.draw_string(font, Vector2(sign.position.x, sign.position.y + 13.0), title, HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("f7d154"))
@@ -471,6 +480,20 @@ static func draw_battery(canvas: CanvasItem, base: Vector2, sd: int, t: float) -
 		var aa := a + float(k) * TAU / 3.0
 		canvas.draw_line(fc, fc + Vector2(cos(aa), sin(aa)) * 11.0, Color("9aa2a6"), 3.0)
 	canvas.draw_arc(fc, 13.0, 0.0, TAU, 16, Color("3a3f44"), 1.0)
+	# v0.208 Shade down the ribbed face, hazard and rating plates, the
+	# cable gland box, fire-suppression beacon and the plinth's shadow.
+	BuildingParts.wall_wash(canvas, Rect2(face.position, Vector2(w - 44.0, face.size.y)), 0.10, 0.18)
+	canvas.draw_rect(Rect2(Vector2(face.position.x + 72.0, face.position.y + 30.0), Vector2(12.0, 10.0)), Color("f2c230"), true)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(face.position.x + 78.0, face.position.y + 31.5), Vector2(face.position.x + 82.5, face.position.y + 38.5), Vector2(face.position.x + 73.5, face.position.y + 38.5)]), Color("1a1d20"))
+	canvas.draw_rect(Rect2(Vector2(face.position.x + 88.0, face.position.y + 30.0), Vector2(16.0, 10.0)), Color("f4f6f7"), true)
+	for ln in range(3):
+		canvas.draw_rect(Rect2(Vector2(face.position.x + 90.0, face.position.y + 32.0 + float(ln) * 2.5), Vector2(11.0 - float(ln) * 2.0, 1.0)), Color("6f777c"), true)
+	canvas.draw_rect(Rect2(Vector2(face.position.x + 4.0, p.y - 12.0), Vector2(16.0, 8.0)), Color("6f777c"), true)
+	canvas.draw_rect(Rect2(Vector2(face.position.x + 6.0, p.y - 4.0), Vector2(3.0, 4.0)), Color("1a1d20"), true)
+	canvas.draw_rect(Rect2(Vector2(face.position.x + 14.0, p.y - 4.0), Vector2(3.0, 4.0)), Color("1a1d20"), true)
+	var beacon_on := fmod(t, 3.0) < 0.2
+	canvas.draw_rect(Rect2(Vector2(roof.position.x + 10.0, roof.position.y - 5.0), Vector2(6.0, 5.0)), Color("ff5c3a") if beacon_on else Color("8a2a1e"), true)
+	BuildingParts.contact_shadow(canvas, x0, x0 + w, p.y, 6.0)
 
 ## A row of solar modules tilted toward the viewer on steel posts, with a
 ## glint of sun sliding along it. base = left end on the ground.
@@ -532,8 +555,7 @@ static func draw_turbine_hall(canvas: CanvasItem, base: Vector2, w: float, wall_
 		rx += 8.0
 	canvas.draw_rect(Rect2(Vector2(wall.end.x - 10.0, wall.position.y), Vector2(10.0, wall_h)), clad.darkened(0.2), true)
 	var cl := Rect2(Vector2(x0 + 12.0, wall.position.y + 12.0), Vector2(w - 24.0, 22.0))
-	canvas.draw_rect(cl, Color("9fd8ff"), true)
-	canvas.draw_rect(Rect2(cl.position, Vector2(cl.size.x, 5.0)), Color("d8f0ff"), true)
+	BuildingParts.pane(canvas, cl, 0.35)
 	var mx := cl.position.x
 	while mx < cl.end.x:
 		canvas.draw_rect(Rect2(Vector2(mx, cl.position.y), Vector2(2.0, cl.size.y)), Color("4f585c"), true)
@@ -554,6 +576,20 @@ static func draw_turbine_hall(canvas: CanvasItem, base: Vector2, w: float, wall_
 	canvas.draw_rect(Rect2(Vector2(x0 + 130.0, y - 36.0), Vector2(w - 210.0, 4.0)), Color("c07a3a"), true)
 	canvas.draw_rect(Rect2(Vector2(x0, y - 12.0), Vector2(w, 12.0)), Color("8f918a"), true)
 	canvas.draw_rect(Rect2(Vector2(x0, y - 12.0), Vector2(w, 2.0)), Color("a9aba3"), true)
+	# v0.208 Light down the cladding, rain streaks and the eave shadow, the
+	# crane door's wash and lamp, downpipes, bollards and the shadow.
+	BuildingParts.wall_wash(canvas, Rect2(wall.position, Vector2(w, wall_h - 12.0)), 0.10, 0.18)
+	BuildingParts.grime(canvas, x0, wall.end.x - 10.0, wall.position.y + 2.0, 28.0, int(x0))
+	BuildingParts.eave_shadow(canvas, x0, wall.end.x, wall.position.y + 2.0, 7.0)
+	BuildingParts.wall_wash(canvas, door, 0.06, 0.2)
+	BuildingParts.wall_lamp(canvas, Vector2(door.end.x + 16.0, door.position.y + 8.0), 0.0, 30.0)
+	BuildingParts.wall_lamp(canvas, Vector2(x0 + w - 49.0, y - 60.0), 0.0, 24.0, 1.0)
+	for dpx: float in [x0 + 8.0, x0 + w - 16.0]:
+		BuildingParts.downpipe(canvas, dpx, wall.position.y, y - 12.0)
+	BuildingParts.bollard(canvas, door.position.x - 8.0, y, 18.0)
+	BuildingParts.bollard(canvas, door.end.x + 8.0, y, 18.0)
+	BuildingParts.camera(canvas, Vector2(x0 + 14.0, wall.position.y + 40.0), 1.0, 0.0)
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, y, 9.0)
 
 ## Heat-recovery steam generator: an insulated casing with a steam drum,
 ## platforms with yellow railings, a stair and pipes.
@@ -845,7 +881,7 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 	var px := drum.position.x + 6.0
 	while px < drum.end.x - 10.0:
 		canvas.draw_rect(Rect2(Vector2(px, drum.position.y + 8.0), Vector2(5.0, drum.size.y - 8.0)), stone_lit, true)
-		canvas.draw_rect(Rect2(Vector2(px + 8.0, drum.position.y + 18.0), Vector2(8.0, 26.0)), GLASS, true)
+		BuildingParts.pane(canvas, Rect2(Vector2(px + 8.0, drum.position.y + 18.0), Vector2(8.0, 26.0)))
 		px += 22.0
 	canvas.draw_rect(Rect2(Vector2(drum.end.x - 14.0, drum.position.y), Vector2(14.0, drum.size.y)), Color(0.0, 0.0, 0.0, 0.12), true)
 	canvas.draw_rect(Rect2(Vector2(drum.position.x - 6.0, drum.position.y - 6.0), Vector2(drum.size.x + 12.0, 8.0)), stone_lit, true)
@@ -893,15 +929,15 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 	var wx := body.position.x + 16.0
 	while wx < body.end.x - 24.0:
 		if absf(wx + 7.0 - cx) > 130.0:
-			canvas.draw_rect(Rect2(Vector2(wx, f - 184.0), Vector2(14.0, 50.0)), GLASS, true)
-			canvas.draw_rect(Rect2(Vector2(wx, f - 184.0), Vector2(14.0, 8.0)), Color("5d7488"), true)
+			BuildingParts.pane(canvas, Rect2(Vector2(wx, f - 184.0), Vector2(14.0, 50.0)), 0.3 if int(wx) % 3 == 0 else 0.0)
 			canvas.draw_rect(Rect2(Vector2(wx + 6.0, f - 184.0), Vector2(2.0, 50.0)), stone, true)
 			canvas.draw_rect(Rect2(Vector2(wx - 3.0, f - 190.0), Vector2(20.0, 4.0)), stone_lit, true)
 			canvas.draw_rect(Rect2(Vector2(wx - 2.0, f - 134.0), Vector2(18.0, 3.0)), stone_dark, true)
-			canvas.draw_circle(Vector2(wx + 7.0, f - 82.0), 7.0, GLASS)
-			canvas.draw_rect(Rect2(Vector2(wx, f - 82.0), Vector2(14.0, 30.0)), GLASS, true)
+			BuildingParts.arched_pane(canvas, Vector2(wx + 7.0, f - 82.0), 7.0, 30.0)
 		wx += 30.0
 	canvas.draw_rect(Rect2(Vector2(body.end.x - 10.0, body.position.y), Vector2(10.0, body.size.y)), Color(0.0, 0.0, 0.0, 0.08), true)
+	BuildingParts.wall_wash(canvas, body, 0.08, 0.12)
+	BuildingParts.eave_shadow(canvas, body.position.x, body.end.x, f - 214.0, 8.0)
 	canvas.draw_rect(Rect2(Vector2(body.position.x - 6.0, f - 224.0), Vector2(body.size.x + 12.0, 10.0)), stone_lit, true)
 	var dx := body.position.x - 4.0
 	while dx < body.end.x + 4.0:
@@ -921,16 +957,20 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 		canvas.draw_line(Vector2(pav.end.x + 4.0, pav.position.y), Vector2(pav.get_center().x, pav.position.y - 22.0), stone_dark, 1.0)
 		canvas.draw_rect(Rect2(Vector2(pav.position.x - 4.0, pav.position.y), Vector2(pav.size.x + 8.0, 4.0)), stone_dark, true)
 		var nc := Vector2(pav.get_center().x, f - 186.0)
-		canvas.draw_circle(nc, 10.0, GLASS)
-		canvas.draw_rect(Rect2(Vector2(nc.x - 10.0, nc.y), Vector2(20.0, 60.0)), GLASS, true)
+		BuildingParts.arched_pane(canvas, nc, 10.0, 60.0, 0.2)
 		canvas.draw_rect(Rect2(Vector2(nc.x - 1.0, nc.y - 6.0), Vector2(2.0, 66.0)), stone, true)
 		canvas.draw_rect(Rect2(Vector2(nc.x - 13.0, f - 124.0), Vector2(26.0, 3.0)), stone_dark, true)
-		canvas.draw_rect(Rect2(Vector2(nc.x - 9.0, f - 84.0), Vector2(18.0, 34.0)), GLASS, true)
+		BuildingParts.pane(canvas, Rect2(Vector2(nc.x - 9.0, f - 84.0), Vector2(18.0, 34.0)))
+		BuildingParts.wall_wash(canvas, Rect2(pav.position, Vector2(pav.size.x, pav.size.y - 4.0)), 0.06, 0.12)
 	# Portico: recessed front, doors, six columns, entablature and pediment.
 	var pw := 236.0
 	canvas.draw_rect(Rect2(Vector2(cx - pw * 0.5, f - 196.0), Vector2(pw, 166.0)), Color("bdb59f"), true)
 	canvas.draw_circle(Vector2(cx, f - 98.0), 22.0, stone_lit)
-	canvas.draw_circle(Vector2(cx, f - 98.0), 18.0, GLASS)
+	canvas.draw_circle(Vector2(cx, f - 98.0), 18.0, Color("3d5266"))
+	for fan in range(5):
+		var fa := PI + PI * float(fan) / 4.0
+		canvas.draw_line(Vector2(cx, f - 98.0), Vector2(cx, f - 98.0) + Vector2(cos(fa), sin(fa)) * 18.0, Color("e6dfcc"), 1.0)
+	canvas.draw_arc(Vector2(cx, f - 98.0), 10.0, PI, TAU, 10, Color("e6dfcc"), 1.0)
 	var door := Rect2(Vector2(cx - 20.0, f - 98.0), Vector2(40.0, 68.0))
 	canvas.draw_rect(door.grow(4.0), stone_lit, true)
 	canvas.draw_rect(door, Color("5a3a24"), true)
@@ -940,7 +980,7 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 		canvas.draw_rect(Rect2(Vector2(cx + dxo, door.position.y + 36.0), Vector2(12.0, 26.0)), Color("6e4a30"), false, 1.0)
 	for sdx: float in [-80.0, 56.0]:
 		canvas.draw_rect(Rect2(Vector2(cx + sdx, f - 84.0), Vector2(24.0, 54.0)), Color("4a3020"), true)
-		canvas.draw_rect(Rect2(Vector2(cx + sdx, f - 160.0), Vector2(24.0, 44.0)), GLASS, true)
+		BuildingParts.pane(canvas, Rect2(Vector2(cx + sdx, f - 160.0), Vector2(24.0, 44.0)), 0.4)
 	for k in range(6):
 		var colx := cx - 100.0 + float(k) * 40.0
 		var shaft := Rect2(Vector2(colx - 7.0, f - 178.0), Vector2(14.0, 140.0))
@@ -980,6 +1020,10 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 		canvas.draw_rect(Rect2(lp + Vector2(-2.0, -54.0), Vector2(4.0, 54.0)), Color("2b2f33"), true)
 		canvas.draw_rect(Rect2(lp + Vector2(-7.0, -66.0), Vector2(14.0, 14.0)), Color("2b2f33"), true)
 		canvas.draw_rect(Rect2(lp + Vector2(-5.0, -64.0), Vector2(10.0, 10.0)), Color("ffe9a0"), true)
+		canvas.draw_circle(lp + Vector2(0.0, -59.0), 16.0, Color(1.0, 0.9, 0.6, 0.12 * BuildingParts.lamp_glow(t, side)))
+	# v0.208 Portico shade between the columns and the building's shadow.
+	BuildingParts.eave_shadow(canvas, cx - 124.0, cx + 124.0, f - 186.0, 12.0)
+	BuildingParts.contact_shadow(canvas, l, r, f, 10.0)
 
 # ---------------------------------------------------------------------------
 # Road vehicles

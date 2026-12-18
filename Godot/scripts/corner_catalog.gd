@@ -581,7 +581,6 @@ static func _compute_layout() -> Dictionary:
     for pd in PARCELS:
         if String(pd["region"]) == NORTHWEST:
             _stakes(decor, pd["rect"])
-    decor.append({"kind": "bus_stop", "pos": Vector2(2900.0, 1236.0), "name": "C1"})
     var lots: Array = [Rect2(862.0, 900.0, 220.0, 140.0), Rect2(2700.0, 900.0, 270.0, 140.0), Rect2(3300.0, 1480.0, 250.0, 140.0)]
     return {
         "seed": 71,
@@ -767,7 +766,6 @@ static func _hosting_layout() -> Dictionary:
     decor.append({"kind": "buoy", "pos": Vector2(2840.0, 300.0), "red": true})
     decor.append({"kind": "buoy", "pos": Vector2(3360.0, 220.0), "red": false})
     decor.append({"kind": "gulls", "pos": Vector2(3150.0, 560.0), "sd": 3})
-    decor.append({"kind": "bus_stop", "pos": Vector2(1800.0, 1236.0), "name": "H2"})
     return {
         "seed": 79,
         "grass": Color("5c8f5a"),

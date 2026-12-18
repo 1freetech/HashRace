@@ -156,3 +156,49 @@ static func stack(canvas: CanvasItem, x: float, y: float, h: float, col: Color =
 	canvas.draw_rect(Rect2(Vector2(x - 2.0, y - h), Vector2(4.0, h)), col, true)
 	canvas.draw_rect(Rect2(Vector2(x - 2.0, y - h), Vector2(1.0, h)), col.lightened(0.3), true)
 	canvas.draw_rect(Rect2(Vector2(x - 4.0, y - h - 3.0), Vector2(8.0, 2.0)), col.darkened(0.25), true)
+
+## v0.208 A pane of glass with no frame: sky at the top shading to the dark
+## room behind, a bright top edge and a diagonal reflection. lit (0..1) warms
+## it as an office with the lights on.
+static func pane(canvas: CanvasItem, r: Rect2, lit: float = 0.0, sky: Color = Color("8fb3c6"), room: Color = Color("27384a")) -> void:
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		return
+	var poly := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	var top := sky.lerp(WARM, lit * 0.7)
+	var bot := room.lerp(Color("c89a52"), lit * 0.6)
+	canvas.draw_polygon(poly, PackedColorArray([top, top.darkened(0.08), bot, bot.lightened(0.04)]))
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 1.0)), sky.lightened(0.35), true)
+	var s0 := r.position.x + r.size.x * 0.3
+	var sl := minf(r.size.y * 0.5, 10.0)
+	var streak := PackedVector2Array([Vector2(s0, r.position.y), Vector2(s0 + r.size.x * 0.22 + 2.0, r.position.y), Vector2(s0 + r.size.x * 0.22 + 2.0 - sl, r.end.y), Vector2(s0 - sl, r.end.y)])
+	for c in Geometry2D.intersect_polygons(streak, poly):
+		canvas.draw_colored_polygon(c, Color(1.0, 1.0, 1.0, 0.16))
+
+## A round-headed (arched) pane: the half circle and the rect below it.
+static func arched_pane(canvas: CanvasItem, c: Vector2, radius: float, h: float, lit: float = 0.0) -> void:
+	var poly := PackedVector2Array()
+	for i in range(13):
+		var a := PI + PI * float(i) / 12.0
+		poly.append(c + Vector2(cos(a), sin(a)) * radius)
+	poly.append(c + Vector2(radius, h))
+	poly.append(c + Vector2(-radius, h))
+	var cols := PackedColorArray()
+	for v in poly:
+		var f := clampf((v.y - (c.y - radius)) / maxf(1.0, h + radius), 0.0, 1.0)
+		cols.append(Color("8fb3c6").lerp(WARM, lit * 0.7).lerp(Color("27384a").lerp(Color("c89a52"), lit * 0.6), f))
+	canvas.draw_polygon(poly, cols)
+	canvas.draw_line(c + Vector2(-radius * 0.2, -radius * 0.7), c + Vector2(-radius * 0.6, h * 0.6), Color(1.0, 1.0, 1.0, 0.18), maxf(1.0, radius * 0.3))
+
+## A pitched roof's shingle or slate courses: rows of tabs across a
+## triangle-free band (r), staggered, in col with light and dark edges.
+static func courses(canvas: CanvasItem, r: Rect2, col: Color, row_h: float = 6.0, tab_w: float = 10.0) -> void:
+	var y := r.position.y
+	var row := 0
+	while y < r.end.y:
+		canvas.draw_rect(Rect2(Vector2(r.position.x, y), Vector2(r.size.x, 1.0)), col.darkened(0.25), true)
+		var x := r.position.x + (0.0 if row % 2 == 0 else tab_w * 0.5)
+		while x < r.end.x:
+			canvas.draw_rect(Rect2(Vector2(x, y + 1.0), Vector2(1.0, minf(row_h - 1.0, r.end.y - y - 1.0))), col.darkened(0.15), true)
+			x += tab_w
+		y += row_h
+		row += 1

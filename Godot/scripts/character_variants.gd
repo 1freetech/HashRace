@@ -253,6 +253,7 @@ static func cast_block_origin(person: int) -> Vector2:
 	var block := Vector2(display_size())
 	return Vector2(float(p % Palettes.CAST_COLUMNS) * block.x, float(p / Palettes.CAST_COLUMNS) * block.y)
 
-## Source rect of one cast member's frame. pose 0 = idle, 1..4 = walk.
+## Source rect of one cast member's frame. pose 0 = idle, 1..4 = walk,
+## 5 = riding the motorcycle (Palettes.RIDE_POSE).
 static func cast_region(person: int, facing: String, pose: int) -> Rect2:
 	return display_region(facing, pose, cast_block_origin(person))

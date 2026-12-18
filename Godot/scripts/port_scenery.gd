@@ -696,7 +696,17 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 	var ry := tr.position.y + 8.0
 	while ry < tr.end.y - 4.0:
 		canvas.draw_rect(Rect2(Vector2(tr.position.x + 3.0, ry), Vector2(w - 6.0, 1.0)), Color("c3c6bf"), true)
+		canvas.draw_rect(Rect2(Vector2(tr.position.x + 3.0, ry + 1.0), Vector2(w - 6.0, 1.0)), Color("e4e6e0"), true)
 		ry += 10.0
+	BuildingParts.wall_wash(canvas, tr, 0.08, 0.1)
+	# Amber clearance lamps down both sides and the rear door seam at the dock.
+	var my := tr.position.y + 14.0
+	while my < tr.end.y - 6.0:
+		canvas.draw_rect(Rect2(Vector2(tr.position.x - 1.0, my), Vector2(2.0, 3.0)), Color("f0a030"), true)
+		canvas.draw_rect(Rect2(Vector2(tr.end.x - 1.0, my), Vector2(2.0, 3.0)), Color("f0a030"), true)
+		my += 28.0
+	canvas.draw_rect(Rect2(Vector2(tr.position.x + 2.0, tr.position.y), Vector2(w - 4.0, 3.0)), Color("8d918a"), true)
+	canvas.draw_rect(Rect2(Vector2(p.x - 0.5, tr.position.y), Vector2(1.0, 3.0)), Color("5a5e58"), true)
 	for ty: float in [tr.position.y + 10.0, tr.position.y + 26.0]:
 		canvas.draw_rect(Rect2(Vector2(tr.position.x - 3.0, ty), Vector2(3.0, 11.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(tr.end.x, ty), Vector2(3.0, 11.0)), Color("15181a"), true)
@@ -704,12 +714,37 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 	for ty: float in [cab.position.y + 6.0, cab.end.y - 14.0]:
 		canvas.draw_rect(Rect2(Vector2(cab.position.x - 3.0, ty), Vector2(3.0, 10.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(cab.end.x, ty), Vector2(3.0, 10.0)), Color("15181a"), true)
+	# Fifth-wheel deck and the air lines between cab and trailer.
+	canvas.draw_rect(Rect2(Vector2(p.x - 14.0, cab.position.y - 6.0), Vector2(28.0, 8.0)), Color("2b2f33"), true)
+	canvas.draw_line(Vector2(p.x - 6.0, cab.position.y - 6.0), Vector2(p.x - 4.0, cab.position.y + 2.0), Color("c8402e"), 1.0)
+	canvas.draw_line(Vector2(p.x + 6.0, cab.position.y - 6.0), Vector2(p.x + 4.0, cab.position.y + 2.0), Color("2a5d8f"), 1.0)
 	canvas.draw_rect(cab, cab_col.darkened(0.25), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 0.0), Vector2(40.0, 16.0)), cab_col.lightened(0.12), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 11.0)), Color("27384a"), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 3.0)), Color("6d8aa3"), true)
+	# Roof with its wind fairing: lit at the back, shading toward the screen.
+	var roof_r := Rect2(cab.position + Vector2(2.0, 0.0), Vector2(40.0, 16.0))
+	canvas.draw_polygon(PackedVector2Array([roof_r.position, Vector2(roof_r.end.x, roof_r.position.y), roof_r.end, Vector2(roof_r.position.x, roof_r.end.y)]),
+		PackedColorArray([cab_col.lightened(0.25), cab_col.lightened(0.2), cab_col.lightened(0.02), cab_col.lightened(0.05)]))
+	canvas.draw_rect(Rect2(roof_r.position + Vector2(6.0, 4.0), Vector2(28.0, 2.0)), Color(1.0, 1.0, 1.0, 0.22), true)
+	for mk in range(5):
+		canvas.draw_rect(Rect2(Vector2(cab.position.x + 10.0 + float(mk) * 6.0, cab.position.y + 15.0), Vector2(3.0, 2.0)), Color("f0a030"), true)
+	# Exhaust stacks behind the cab corners.
+	for sx2: float in [cab.position.x + 1.0, cab.end.x - 5.0]:
+		canvas.draw_rect(Rect2(Vector2(sx2, cab.position.y - 4.0), Vector2(4.0, 6.0)), Color("c9ced1"), true)
+		canvas.draw_rect(Rect2(Vector2(sx2 + 1.0, cab.position.y - 4.0), Vector2(2.0, 2.0)), Color("2b2f33"), true)
+	var screen := Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 11.0))
+	BuildingParts.pane(canvas, screen, 0.0, Color("8fb3c6"), Color("1f2d3a"))
+	canvas.draw_rect(Rect2(Vector2(p.x - 0.5, screen.position.y), Vector2(1.0, screen.size.y)), cab_col.darkened(0.4), true)
+	# Mirrors on their arms.
+	for side: float in [-1.0, 1.0]:
+		var mx := p.x + side * 25.0
+		canvas.draw_line(Vector2(p.x + side * 21.0, screen.position.y + 3.0), Vector2(mx, screen.position.y + 1.0), Color("2b2f33"), 1.0)
+		canvas.draw_rect(Rect2(Vector2(mx - 2.0, screen.position.y - 3.0), Vector2(4.0, 8.0)), Color("2b2f33"), true)
+		canvas.draw_rect(Rect2(Vector2(mx - 1.0, screen.position.y - 2.0), Vector2(2.0, 3.0)), Color("8fb3c6"), true)
 	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 30.0), Vector2(40.0, 10.0)), cab_col, true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(12.0, 31.0), Vector2(20.0, 8.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 30.0), Vector2(40.0, 1.0)), cab_col.lightened(0.3), true)
+	canvas.draw_rect(Rect2(cab.position + Vector2(12.0, 31.0), Vector2(20.0, 8.0)), Color("c9ced1"), true)
+	for gb in range(4):
+		canvas.draw_rect(Rect2(cab.position + Vector2(13.0, 32.0 + float(gb) * 2.0), Vector2(18.0, 1.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(Vector2(cab.position.x + 1.0, cab.end.y - 2.0), Vector2(42.0, 2.0)), Color("3a3f44"), true)
 	canvas.draw_rect(Rect2(Vector2(cab.position.x + 3.0, cab.end.y - 4.0), Vector2(6.0, 3.0)), Color("fff1b8"), true)
 	canvas.draw_rect(Rect2(Vector2(cab.end.x - 9.0, cab.end.y - 4.0), Vector2(6.0, 3.0)), Color("fff1b8"), true)
 

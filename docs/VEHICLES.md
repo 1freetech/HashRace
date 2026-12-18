@@ -13,14 +13,14 @@
 
 ## The rider
 
-On the motorcycle the player sits on it, drawn by `draw_ride` in `Godot/scripts/vehicle_art.gd`. Since v0.207 the rider is built from the player's own sprite (the display-atlas cell for the facing). The hair, headphones, suit, shoulder pads, knee pads, gloves and sneakers on the bike are the same pixels the player walks in, so every outfit carries over.
+On the motorcycle the player sits on it, drawn by `draw_ride` in `Godot/scripts/vehicle_art.gd`. Since v0.208 the character sheet has a riding pose: a sixth column (`Palettes.RIDE_POSE`) next to idle and the four walk frames. The rider is that cell of the player's own display atlas, so the hair, headphones, suit, shoulder pads, knee pads, gloves and sneakers on the bike are the same pixels the player walks in, and every outfit and colour carries over.
 
-- **Side on:**
-  - The head and torso sit on the seat, cut at the hip line (row 62 of the 60x90 cell).
-  - The standing arm hangs behind the torso, so it is left off. A sleeve reaches forward from the shoulder to the grip, and the sprite's own shoulder pad and glove move with it.
-  - The thigh runs forward to the knee. The sprite's own lower leg (knee pad, shin and sneaker) stands on the foot peg.
-  - The far leg sits behind the engine, shaded darker.
-- **From the front or back:** the whole sprite is drawn with the thighs shortened, as a seated rider's look. The lower legs are spread out to the pegs, and the gloves rest on the bars. The bike's headlamp and fork, or its tail, plate and exhaust, are drawn over the rider's middle.
+`tools/generate_character_variants.py` builds the pose from the default sheet, together with the rest of the character art (`character_base_compact.png`, the style masks and the NPC cast atlas):
+- **Side on:** the thighs run forward with the knees level with the hip, the lower legs drop to the pegs, and the arm reaches forward with the glove on the grip. The far leg is shaded darker.
+- **From the front or back:** the legs are spread out to the pegs and lifted, as a seated rider's look.
+
+The generator also writes `Palettes.RIDE_POINTS`: where the hip, the glove and the sole are in each riding cell. `draw_ride` pins the cell so its hip lands on the seat, and lays out the bike's bars and foot pegs from the glove and sole points, so the hands always meet the grips and the sneakers always meet the pegs. After the art changes, Godot has to re-import it (`godot --headless --path Godot --import`).
+
 - **The motorcycle** is a naked sport bike:
   - cast wheels with a rim stripe, drilled discs and red calipers;
   - a red trellis frame, a finned engine with a radiator, and an exhaust that sweeps under the tail;
@@ -56,7 +56,18 @@ Each building also has its own new details:
 
 Building sizes and footprints are unchanged, so lot layouts are not affected.
 
-`Godot/scripts/capture_art_gallery.gd` renders three boards: every vehicle (`art-vehicles.png`), the motorcycle and car in all four facings, with and without the rider (`art-riders.png`), and the six buildings (`art-buildings.png`).
+v0.208 gives the rest of the buildings the same pass:
+- county hall: real glass in the arched and square windows, a fanlight over the door, lit lamps and the portico's shadow;
+- grid: the control house (framed door and windows, roof condenser), the battery containers (rating and hazard plates, a cable box, a beacon), and the turbine hall (glazed clerestory, lamps, downpipes, bollards and a camera);
+- farm: the barn (sunlit boards, weathering, a barn lamp, door rail and framed windows), the farmhouse (glazed windows with sills, a panelled door, the porch shadow and lamp), and the log cabin (plank door, a lantern, window sills and glow);
+- the hydro powerhouse: glazed windows with sills, downpipes, a hazard sign and bollards;
+- the chip fab: glazed clerestory, a lit personnel door, dock bumpers and dock light, a vent and a camera;
+- the semis at the port docks: a shaded roof fairing, mirrors, a grille, exhaust stacks, clearance lamps and the air lines;
+- the partner offices: grounded on their apron, with a lit entrance and bollards.
+
+The last bus stop signs are gone from the region maps.
+
+`Godot/scripts/capture_art_gallery.gd` renders four boards: every vehicle (`art-vehicles.png`), the motorcycle and car in all four facings, with and without the rider (`art-riders.png`), the six lot buildings (`art-buildings.png`), and the county hall, grid, farm, fab and port buildings (`art-buildings2.png`).
 
 ## Checks
 

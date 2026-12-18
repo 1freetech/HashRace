@@ -22,6 +22,8 @@ v0.206 adds detail to the vehicles and the lot buildings. Vehicles get shaded bo
 
 v0.207 drops the e-bike and rebuilds the motorcycle as a detailed naked sport bike. The rider on it is made from your own sprite, so your hair, suit, pads, gloves and sneakers stay exactly as they look on foot. See docs/VEHICLES.md.
 
+v0.208 adds a riding pose to the character sheet. On the motorcycle your character now sits properly, with knees up, sneakers on the pegs and gloves on the grips, in your own outfit. The county hall, grid buildings, farm buildings, powerhouse, chip fab, docked semis and partner offices get the same detail pass as the lot buildings, and the leftover bus stop signs are gone. See docs/VEHICLES.md.
+
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.
