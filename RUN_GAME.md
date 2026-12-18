@@ -42,6 +42,8 @@ up and press E to hear the tutorial again.
 | P | Pause or resume the clock |
 | , / . | Slow the clock down / speed it up |
 | G | Open the world map (or walk through a green gate) |
+| V | Get on or off your own vehicle; with none owned, or SHIFT+V, open the vehicle dealer |
+| E at a blue BUS sign | Region maps: pick a stop and the city bus drives you there ($3), or take a coach to the next region |
 | F5 | Save the campaign |
 | F6 | Company report |
 | F7 | Franchise hub: league leaders, awards, roster and contracts, free agency, draft, training, records |

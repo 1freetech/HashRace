@@ -24,6 +24,12 @@ const CodexCard = preload("res://scripts/codex_card.gd")
 const PortCargo = preload("res://scripts/port_cargo.gd")
 const LotCatalog = preload("res://scripts/lot_catalog.gd")
 const LotScenery = preload("res://scripts/lot_scenery.gd")
+const Vehicles = preload("res://systems/vehicles.gd")
+const VehicleArt = preload("res://scripts/vehicle_art.gd")
+const VehicleShop = preload("res://scripts/vehicle_shop.gd")
+const TransitNet = preload("res://scripts/transit_net.gd")
+const BUS_COLOR := Color("1e5aa8")
+const STOP_REACH := 64.0
 const REGION_SCENE := "res://scenes/region.tscn"
 ## Camera zoom steps, as HQ City (- / = / 0, Ctrl+wheel). The Frontier adds
 ## two wider steps so a whole 10 GW campus fits on screen.
@@ -116,6 +122,14 @@ var panel_body: Label
 var panel_grid: GridContainer
 var panel_msg: Label
 var open_building: Dictionary = {}
+# v0.205 Vehicles and the city bus.
+var vehicle_shop: CanvasLayer
+var transit: Dictionary = {"nodes": [], "adj": [], "stops": []}
+## Active bus ride: {"path": [Vector2], "i": next point, "pos", "dest": stop
+## index or -1, "gate": region id for a coach, "dir": Vector2}; {} = none.
+var bus_ride: Dictionary = {}
+var flash_text: String = ""
+var flash_time: float = 0.0
 var minimap: Control
 var world_map: Control
 
@@ -170,6 +184,7 @@ func _ready() -> void:
     camera.position = rep_pos
     _build_player_texture()
     _build_ui()
+    _build_transit()
     _refresh_hud()
 
 func apply_scene_spawn(_spawn_name: String, _payload: Dictionary) -> void:
@@ -1017,6 +1032,8 @@ func _open(b: Dictionary) -> void:
     var money := func(v: float) -> String: return String(world.call("_rgn_money", v))
     var actions: Array = []
     match String(b["kind"]):
+        "bus_stop":
+            _open_bus_stop(int(b["stop"]), actions, money)
         "partner":
             var idx := int(b["partner_idx"])
             var p: Dictionary = _w("rgn_partner_info", [idx])
@@ -1355,6 +1372,10 @@ func _group(n: int) -> String:
 func _process(delta: float) -> void:
     var motion := Vector2.ZERO
     var typing := get_viewport().gui_get_focus_owner() != null
+    if not bus_ride.is_empty():
+        typing = true
+    if world != null:
+        walker.speed_scale = float(world.call("vehicle_speed_scale"))
     if not typing and not world_map.visible:
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
@@ -1367,16 +1388,29 @@ func _process(delta: float) -> void:
     _refresh_site_plans(true)
     _refresh_lots()
     _update_port()
-    _step_walk(motion, delta)
+    if bus_ride.is_empty():
+        _step_walk(motion, delta)
+    else:
+        _step_bus(delta)
     _update_walkers(delta)
     _update_traffic(delta)
     camera.position = rep_pos
     var near := _nearest_building()
-    if near.is_empty():
-        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  hover the mouse to see who owns what  •  G world map  •  - / = zoom  •  green signs lead to other regions"
+    var stop := _nearest_stop()
+    if not bus_ride.is_empty():
+        prompt_label.text = "ON THE BUS  •  next: %s" % _bus_destination_name()
+    elif stop >= 0:
+        prompt_label.text = "E  •  BUS STOP %s  •  ride anywhere on the map for %s" % [String(transit["stops"][stop]["name"]), _fare_text()]
+    elif near.is_empty():
+        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  V ride / get off (SHIFT+V dealer)  •  blue BUS signs: city bus  •  G world map  •  - / = zoom  •  green signs lead to other regions"
     else:
         prompt_label.text = "E  •  %s" % _building_name(near)
-    if gate_cooldown > 0.0:
+    if flash_time > 0.0:
+        flash_time -= delta
+        prompt_label.text = flash_text
+    if not bus_ride.is_empty():
+        pass
+    elif gate_cooldown > 0.0:
         gate_cooldown -= delta
     else:
         for g in gates:
@@ -1618,9 +1652,24 @@ func _unhandled_input(event: InputEvent) -> void:
             return
         match k.keycode:
             KEY_E, KEY_ENTER, KEY_SPACE:
+                if not bus_ride.is_empty():
+                    get_viewport().set_input_as_handled()
+                    return
+                var stop := _nearest_stop()
                 var near := _nearest_building()
-                if not near.is_empty():
+                if stop >= 0:
+                    _open({"kind": "bus_stop", "stop": stop, "name": "BUS STOP // %s" % String(transit["stops"][stop]["name"])})
+                elif not near.is_empty():
                     _open(near)
+                get_viewport().set_input_as_handled()
+            KEY_V:
+                if bus_ride.is_empty() and world != null and get_viewport().gui_get_focus_owner() == null:
+                    var msg := "" if k.shift_pressed else String(world.call("vehicle_toggle"))
+                    if msg == "":
+                        open_vehicle_shop()
+                    else:
+                        _flash(msg)
+                    _refresh_hud()
                 get_viewport().set_input_as_handled()
             KEY_ESCAPE:
                 if world_map.visible:
@@ -1808,6 +1857,9 @@ func _draw() -> void:
         if not _prop_cleared(people[i]):
             items.append([Vector2(people[i]["pos"]).y, 3, i])
     items.append([rep_pos.y, 4, 0])
+    for k in range((transit["stops"] as Array).size()):
+        if view.grow(120.0).has_point(Vector2(transit["stops"][k]["pos"])):
+            items.append([Vector2(transit["stops"][k]["pos"]).y, 13, k])
     for k in range(gates.size()):
         items.append([_gate_sign_rect(k).end.y + _gate_post_h(k), 5, k])
     items.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
@@ -1871,6 +1923,9 @@ func _draw() -> void:
                 _draw_prop(lot_props[int(it[2])])
             12:
                 _draw_lot_sign(int(it[2]), font)
+            13:
+                var st: Dictionary = transit["stops"][int(it[2])]
+                VehicleArt.draw_bus_stop(self, st["pos"], String(st["name"]), bus_ride.is_empty() and rep_pos.distance_to(st["pos"]) <= STOP_REACH, font)
     # 5. Overhead lines hang above everything on the ground.
     for line in layout.get("lines", []):
         GridScenery.draw_wires(self, line, view)
@@ -2394,6 +2449,24 @@ func _draw_building(b: Dictionary, font: Font, accent: Color) -> void:
 
 func _draw_player() -> void:
     draw_set_transform(Vector2.ZERO)
+    var t := float(Time.get_ticks_msec()) / 1000.0
+    if not bus_ride.is_empty():
+        var bp: Vector2 = Vector2(bus_ride["pos"]).round()
+        var d: Vector2 = bus_ride["dir"]
+        # Drawn bigger than the traffic so it reads as the one you are on.
+        draw_set_transform(bp, 0.0, Vector2.ONE * 1.6)
+        if absf(d.x) >= absf(d.y):
+            GridScenery.draw_road_vehicle(self, Vector2.ZERO, d.x > 0.0, "bus", BUS_COLOR, t, true)
+        else:
+            VehicleArt.draw_bus_end(self, Vector2.ZERO, BUS_COLOR, d.y > 0.0)
+        draw_set_transform(Vector2.ZERO)
+        return
+    var riding := String(world.call("vehicle_riding")) if world != null else ""
+    if riding != "" and player_texture != null:
+        var pose_still := Variants.walk_pose(facing, PlayerSheet.walk_frame(false, 0.0))
+        VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving,
+            func(f: Vector2) -> void: draw_texture_rect_region(player_texture, Variants.world_rect(f.round()), Variants.display_region(facing, pose_still)))
+        return
     # Identical to HQ City's _draw_player_figure: distance-synced walk frame,
     # step/stand/step/stand order, on-screen-size atlas, pixel-snapped feet.
     var pose := current_pose()
@@ -2410,6 +2483,176 @@ func _draw_player() -> void:
         draw_rect(Rect2(rep_pos - Vector2(10.0, 80.0), Vector2(20.0, 20.0)), Color("c47b4c"), true)
         draw_rect(Rect2(rep_pos - Vector2(12.0, 20.0), Vector2(8.0, 20.0)), Color("070b11"), true)
         draw_rect(Rect2(rep_pos - Vector2(-4.0, 20.0), Vector2(8.0, 20.0)), Color("070b11"), true)
+
+# ---------------------------------------------------------------------------
+# v0.205 Vehicles and the city bus
+# ---------------------------------------------------------------------------
+
+## Bus stops along this map's roads, named after the nearest building.
+func _build_transit() -> void:
+    var named: Array = []
+    for b in buildings:
+        var bd: Dictionary = b
+        var nm := String(bd.get("name", ""))
+        if world != null:
+            nm = _building_name(bd)
+        named.append({"rect": bd["rect"], "name": nm})
+    for l in lots:
+        named.append({"rect": l["rect"], "name": "LOT %s" % String(l["id"])})
+    var area := String(Catalog.region(region_id)["name"]).split(" ", false)
+    var fallback := String(area[area.size() - 1]) if area.size() > 0 else "STOP"
+    if region_id == Catalog.SOUTH:
+        fallback = "CAPITOL AVE"
+    transit = TransitNet.build(layout.get("roads", []), map_size, Callable(self, "_stop_spot_ok"), named, fallback)
+
+## Where a bus stop may stand: open pavement, clear of scenery, lots,
+## building fronts and the gates.
+func _stop_spot_ok(p: Vector2) -> bool:
+    if not world_is_walkable(p):
+        return false
+    for pr in props:
+        if Vector2((pr as Dictionary).get("base", Vector2(-9999.0, -9999.0))).distance_to(p) < 80.0:
+            return false
+    for l in lots:
+        if (l["rect"] as Rect2).grow(24.0).has_point(p):
+            return false
+    for b in buildings:
+        if (b["rect"] as Rect2).grow(24.0).has_point(p):
+            return false
+    for g in gates:
+        if Vector2(g["pos"]).distance_to(p) < 220.0:
+            return false
+    return true
+
+## The stop within reach of the player, else -1.
+func _nearest_stop() -> int:
+    var best := -1
+    var best_d := STOP_REACH
+    var stops: Array = transit["stops"]
+    for k in range(stops.size()):
+        var d := rep_pos.distance_to(Vector2(stops[k]["pos"]))
+        if d <= best_d:
+            best_d = d
+            best = k
+    return best
+
+func _fare_text() -> String:
+    return String(world.call("_rgn_money", Vehicles.BUS_FARE)) if world != null else "$%d" % int(Vehicles.BUS_FARE)
+
+func _bus_destination_name() -> String:
+    if bus_ride.is_empty():
+        return ""
+    if String(bus_ride.get("gate", "")) != "":
+        return "COACH TO %s" % String(Catalog.region(String(bus_ride["gate"]))["name"]).to_upper()
+    return String(transit["stops"][int(bus_ride["dest"])]["name"])
+
+## A short note in the prompt bar (vehicle on/off messages).
+func _flash(text: String) -> void:
+    flash_text = text
+    flash_time = 2.5
+    if panel.visible:
+        panel_msg.text = text
+
+func open_vehicle_shop() -> void:
+    if world == null:
+        return
+    if not is_instance_valid(vehicle_shop):
+        vehicle_shop = VehicleShop.new(world)
+        add_child(vehicle_shop)
+    vehicle_shop.call("open")
+
+func _open_bus_stop(k: int, actions: Array, money: Callable) -> void:
+    var stops: Array = transit["stops"]
+    var here: Dictionary = stops[k]
+    panel_body.text = "City bus: pick a stop and the bus drives you there along the roads; sit back, it steers itself. Fare %s a ride, any distance. Coaches at the road ends carry on to the next region.
+Your own wheels (V) go anywhere on foot paths too; buy them at the dealer (SHIFT+V)." % money.call(Vehicles.BUS_FARE)
+    var cash := float((world.get("player") as Dictionary).get("cash", 0.0)) if world != null else INF
+    var poor := cash < Vehicles.BUS_FARE
+    var order: Array = []
+    for j in range(stops.size()):
+        if j != k:
+            order.append(j)
+    order.sort_custom(func(a: int, b: int) -> bool: return Vector2(stops[a]["pos"]).distance_to(here["pos"]) < Vector2(stops[b]["pos"]).distance_to(here["pos"]))
+    for j in order.slice(0, 10):
+        var path := TransitNet.route(transit, int(here["node"]), int(stops[j]["node"]))
+        if path.is_empty():
+            continue
+        var secs := ceili(TransitNet.path_length(path) / Vehicles.BUS_SPEED) + 1
+        actions.append({"label": "%s  ~%ds" % [String(stops[j]["name"]).left(17), secs], "call": _ride_bus.bind(k, j, ""), "disabled": poor})
+    for g in gates:
+        var gd: Dictionary = g
+        actions.append({"label": "COACH TO %s" % String(gd["label"]).to_upper().left(18), "call": _ride_bus.bind(k, -1, String(gd["to"])), "disabled": poor})
+
+## Board the bus at stop k for stop j (or, with gate set, a coach to that
+## region). Pays the fare; the ride itself runs in _step_bus.
+func _ride_bus(k: int, j: int, gate: String) -> String:
+    var stops: Array = transit["stops"]
+    var to_node := -1
+    if gate != "":
+        for g in gates:
+            if String(g["to"]) == gate:
+                to_node = TransitNet.nearest_node(transit, g["pos"])
+    else:
+        to_node = int(stops[j]["node"])
+    var path := TransitNet.route(transit, int(stops[k]["node"]), to_node)
+    if path.size() < 2:
+        return "No bus runs there from this stop."
+    if world != null:
+        var fail := String(world.call("transit_pay", Vehicles.BUS_FARE))
+        if fail != "":
+            return fail
+    bus_ride = {"path": path, "i": 1, "pos": path[0], "dest": j, "gate": gate, "dir": (Vector2(path[1]) - Vector2(path[0])).normalized()}
+    walker.halt()
+    rep_pos = path[0]
+    _close_panel()
+    if is_instance_valid(vehicle_shop):
+        vehicle_shop.visible = false
+    return ""
+
+## Drives the bus along its route; at the end the rider steps off at the
+## stop (or rides the coach out through the gate).
+func _step_bus(delta: float) -> void:
+    var path: Array = bus_ride["path"]
+    var pos: Vector2 = bus_ride["pos"]
+    var left := Vehicles.BUS_SPEED * delta
+    var i := int(bus_ride["i"])
+    while left > 0.0 and i < path.size():
+        var target: Vector2 = path[i]
+        var d := pos.distance_to(target)
+        if d > 0.01:
+            bus_ride["dir"] = (target - pos).normalized()
+        if d <= left:
+            pos = target
+            left -= d
+            i += 1
+        else:
+            pos = pos.move_toward(target, left)
+            left = 0.0
+    bus_ride["pos"] = pos
+    bus_ride["i"] = i
+    rep_pos = pos
+    moving = true
+    if i < path.size():
+        return
+    var gate := String(bus_ride["gate"])
+    var dest := int(bus_ride["dest"])
+    bus_ride = {}
+    moving = false
+    if gate != "":
+        travel_to(gate)
+        return
+    rep_pos = transit["stops"][dest]["pos"]
+    facing = "down"
+    walker.halt()
+    _flash("Arrived: %s" % String(transit["stops"][dest]["name"]))
+
+## Test hook: run a bus ride to the end in fixed steps; returns the frames.
+func debug_finish_bus(max_frames: int = 4000) -> int:
+    var n := 0
+    while not bus_ride.is_empty() and n < max_frames:
+        _step_bus(1.0 / 60.0)
+        n += 1
+    return n
 
 func debug_region_ready() -> bool:
     return Catalog.REGIONS.has(region_id) and not buildings.is_empty() and is_instance_valid(panel)

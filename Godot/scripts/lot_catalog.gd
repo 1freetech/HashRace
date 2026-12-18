@@ -522,7 +522,6 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 decor.append({"kind": "diner", "pos": Vector2(dx, by), "w": w, "name": name, "main": true, "frame": Vector2(w, 120.0)})
                 if zone.end.x - (dx + w * 0.5) >= 150.0:
                     decor.append({"kind": "picnic", "pos": Vector2(roundf((dx + w * 0.5 + zone.end.x) * 0.5), by), "umbrella": Color("d8483a")})
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "van", "car"])
         "repair":
             if not lv_row.is_empty():
                 _place_row(decor, zone, by, lv_row)
@@ -534,7 +533,6 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 if yard_room:
                     decor.append({"kind": "laydown", "pos": Vector2(zone.end.x - 62.0, by), "variant": "pallets"})
                     decor.append({"kind": "bin", "pos": Vector2(zone.end.x - 66.0, by - 52.0), "color": Color("3d7a4a"), "sd": sd})
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["van", "car", "car"])
         "office":
             if not lv_row.is_empty():
                 _place_row(decor, zone, by, lv_row)
@@ -547,7 +545,6 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 var racks := mini(4, int(floor((zone.end.x - 4.0 - bx - 10.0) / 28.0)))
                 if racks >= 2:
                     decor.append({"kind": "bike_rack", "pos": Vector2(bx, by), "n": racks, "sd": sd})
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "car", "car"] if level >= 2 else ["car", "car", "car"])
         "freight":
             if not lv_row.is_empty():
                 _place_row(decor, zone, by, lv_row)
@@ -570,8 +567,6 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 decor.append({"kind": "immersion", "pos": Vector2(zone.end.x - 76.0, by), "sd": sd})
             if a.end.x - cars_x0 > 120.0:
                 decor.append({"kind": "laydown", "pos": Vector2(a.end.x - 60.0, front_y), "variant": "pallets"})
-            if a.end.x - cars_x0 > 240.0:
-                decor.append({"kind": "parked", "pos": Vector2(cars_x0 + 52.0, front_y), "vehicle": "van", "right": true, "sd": sd})
         "solar":
             var kva := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
             decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva})
@@ -612,10 +607,8 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                     var cx := zone.end.x - 152.0 - 70.0 * float(k2)
                     if cx - 30.0 > zone.position.x + w + 16.0:
                         decor.append({"kind": "cooler", "pos": Vector2(cx, by), "w": 60.0, "idx": k2})
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "van", "car"])
         "training":
             _training_campus(decor, r, zone, a, by, brand_name, clampi(level, 1, TRAINING.size() - 1), sd)
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "van", "car", "car"])
         "hosting":
             var kva2 := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
             decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva2})
@@ -678,19 +671,6 @@ static func _training_campus(decor: Array, r: Rect2, zone: Rect2, a: Rect2, by: 
                 x += 76.0
             if (zone.end.x - 4.0 - x) >= 110.0:
                 decor.append({"kind": "bike_rack", "pos": Vector2(roundf(x + 14.0), by), "n": 3, "sd": sd})
-
-## Cars parked side on along the front of the yard, between x0 and x1.
-static func _cars(decor: Array, x0: float, x1: float, y: float, sd: int, kinds: Array) -> void:
-    var x := x0
-    var k := 0
-    while k < kinds.size():
-        var kind := String(kinds[k])
-        var l := 104.0 if kind == "van" else 84.0
-        if x + l > x1:
-            break
-        decor.append({"kind": "parked", "pos": Vector2(roundf(x + l * 0.5), y), "vehicle": kind, "right": (sd + k) % 2 == 0, "sd": sd + k * 3})
-        x += l + 22.0
-        k += 1
 
 ## The same lot while it is being built: bare dirt; the main building as a
 ## steel frame rising with the build under a tower crane; the rest arriving

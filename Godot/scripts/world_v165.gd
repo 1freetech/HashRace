@@ -1643,16 +1643,28 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
 # anchoring as every cast member), grounded by a shadow under the feet.
 const PLAYER_DRAW_SCALE := 0.44
 
+## v0.205 On a vehicle the figure rides it (or sits inside the car).
 func _draw_player_figure(pos: Vector2) -> void:
-    _refresh_v144_player_texture()
+    var riding := vehicle_riding()
+    if riding == "":
+        _draw_player_body(pos)
+        return
+    var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     var moving := not rep_animation_state.ends_with("_idle")
+    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving,
+        func(f: Vector2) -> void: _draw_player_body(f - Vector2(0.0, 43.0), true))
+
+func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
+    _refresh_v144_player_texture()
+    var moving := not rep_animation_state.ends_with("_idle") and not seated
     var step := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
     # Sheet column for this walk phase (see CharacterVariants.WALK_POSES).
     var frame := CharacterVariants.walk_pose(rep_facing, step)
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
-    draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
+    if not seated:
+        draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
     if v165_player_display != null:
         var rect := _walker_rect(foot, frame)
         set_meta("hashrace_player_draw_rect", rect)
@@ -6932,3 +6944,107 @@ func rgn_lot_sign(id: String) -> Dictionary:
     if bool(st["open"]) and not bool(st["upgrading"]):
         sign["line"] = "open • staff XP x%.2f • press E" % float(spec["mult"])
     return sign
+
+
+# ==========================================================================
+# v0.205 Personal vehicles (systems/vehicles.gd). Bought once, kept in the
+# player's garage (player["vehicles"]); the one being ridden is
+# player["riding"]. You steer them yourself, in HQ City and on every region
+# map, at a multiple of walking speed. V gets on and off; with nothing to
+# ride (or SHIFT+V) it opens the dealer (vehicle_shop.gd).
+# ==========================================================================
+
+const VEHICLES = preload("res://systems/vehicles.gd")
+const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
+const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
+var vehicle_shop: CanvasLayer
+
+func vehicle_owned() -> Array:
+    return (player.get("vehicles", []) as Array).duplicate()
+
+func vehicle_riding() -> String:
+    return String(player.get("riding", ""))
+
+func vehicle_color(kind: String) -> Color:
+    return Color(VEHICLES.info(kind).get("color", Color.WHITE))
+
+## Walking speed multiple right now.
+func vehicle_speed_scale() -> float:
+    var r := vehicle_riding()
+    return VEHICLES.speed(r) if r != "" else 1.0
+
+func vehicle_buy(kind: String) -> String:
+    var v := VEHICLES.info(kind)
+    if v.is_empty():
+        return "No such vehicle."
+    var owned := vehicle_owned()
+    if owned.has(kind):
+        return "You already own the %s." % String(v["name"])
+    var price := float(v["price"])
+    if float(player.get("cash", 0.0)) < price:
+        return "The %s costs %s." % [String(v["name"]), _rgn_money(price)]
+    player["cash"] = float(player["cash"]) - price
+    owned.append(kind)
+    player["vehicles"] = owned
+    player["riding"] = kind
+    _refresh_ui()
+    return "Bought the %s for %s. You're riding it: V to get off." % [String(v["name"]), _rgn_money(price)]
+
+func vehicle_ride(kind: String) -> String:
+    if not vehicle_owned().has(kind):
+        return "You don't own a %s." % String(VEHICLES.info(kind).get("name", kind))
+    player["riding"] = kind
+    player["last_vehicle"] = kind
+    return "On the %s: %.1fx walking speed." % [String(VEHICLES.info(kind)["name"]), VEHICLES.speed(kind)]
+
+func vehicle_dismount() -> String:
+    if vehicle_riding() == "":
+        return "You're on foot."
+    var was := String(VEHICLES.info(vehicle_riding())["name"])
+    player["riding"] = ""
+    return "Off the %s, on foot." % was
+
+## V: get off, or get on the last ridden (else the fastest) vehicle. "" =
+## nothing owned: the caller opens the dealer.
+func vehicle_toggle() -> String:
+    if vehicle_riding() != "":
+        return vehicle_dismount()
+    var owned := vehicle_owned()
+    if owned.is_empty():
+        return ""
+    var kind := String(player.get("last_vehicle", ""))
+    if not owned.has(kind):
+        kind = VEHICLES.best(owned)
+    player["last_vehicle"] = kind
+    return vehicle_ride(kind)
+
+## Bus fare: "" if paid, else why not.
+func transit_pay(fare: float) -> String:
+    if float(player.get("cash", 0.0)) < fare:
+        return "The bus costs %s." % _rgn_money(fare)
+    player["cash"] = float(player["cash"]) - fare
+    _refresh_ui()
+    return ""
+
+func _walk(delta: float) -> void:
+    walker.speed_scale = vehicle_speed_scale()
+    super._walk(delta)
+
+func open_vehicle_shop() -> void:
+    if not is_instance_valid(vehicle_shop):
+        vehicle_shop = VEHICLE_SHOP.new(self)
+        add_child(vehicle_shop)
+    vehicle_shop.open()
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventKey:
+        var k := event as InputEventKey
+        if k.pressed and not k.echo and k.keycode == KEY_V and get_viewport().gui_get_focus_owner() == null:
+            var msg := "" if k.shift_pressed else vehicle_toggle()
+            if msg == "":
+                open_vehicle_shop()
+            else:
+                _show_toast(msg)
+            get_viewport().set_input_as_handled()
+            return
+    super._unhandled_input(event)
