@@ -29,6 +29,28 @@ Each piece of art is drawn at its original size and scaled around its ground poi
 
 The catalog is `Godot/systems/vehicles.gd` and the dealer panel is `Godot/scripts/vehicle_shop.gd`.
 
+## Detailed art (v0.206)
+
+`Godot/scripts/vehicle_parts.gd` draws every vehicle in detail: bodies shaded from top to bottom, glass with a sky reflection, tyres with rims, hubs and wheel arches, and lamps, bumpers, mirrors, door seams and handles. That covers cars, vans and buses in traffic, the container trucks and tankers, and the player's car seen end on. The motorcycle has cast wheels, disc brakes, a finned engine, an exhaust and a tank highlight. The e-bike has spoked wheels, a battery with charge LEDs and a chain. Sizes are unchanged, so footprints and traffic spacing stay the same.
+
+The lot buildings got the same pass through `Godot/scripts/building_parts.gd`. That covers the warehouse, glass tower, data centre, greenhouse, diner and gas station:
+- light washing down the walls, with a shadow where they meet the ground and under the eaves;
+- rain streaks, downpipes, and wall lamps that throw light down the wall;
+- bollards, vents, rooftop condensers and cameras;
+- framed windows with sills and reflections.
+
+Each building also has its own new details:
+- warehouse: dock seals and racking inside the open bays;
+- glass tower: blinds and a window-cleaning cradle;
+- data centre: generator stacks;
+- greenhouse: tomato vines on stakes, grow lights, open roof vents and gable fans;
+- diner: pendant lamps and a neon OPEN sign;
+- gas station: pump card readers and nozzles, the light under the canopy, and a propane cage.
+
+Building sizes and footprints are unchanged, so lot layouts are not affected.
+
+`Godot/scripts/capture_art_gallery.gd` renders three boards: every vehicle (`art-vehicles.png`), the bikes and car in all four facings with their riders (`art-riders.png`), and the six buildings (`art-buildings.png`).
+
 ## Checks
 
 - `Godot/tests/test_vehicles.gd` covers buying, riding and getting off, cash, speed in HQ City and on every region map, and the dealer. It checks that the rider's hips sit on the seat in every facing, that the vehicle scale fits the characters, and that no region still runs a bus.

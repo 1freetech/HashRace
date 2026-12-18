@@ -9,6 +9,7 @@ extends RefCounted
 
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
 
 const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "boat", "ducks",
 	"reeds", "lily", "bus_stop", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
@@ -262,7 +263,14 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 			while c1 < ncols and float(tops[c1]) <= y + 0.5:
 				c1 += 1
 			var run := Rect2(Vector2(roundf(x0 + float(c) * cw), y), Vector2(roundf(float(c1 - c) * cw), hh))
-			canvas.draw_rect(run, glass_col, true)
+			# Each run of glass catches more sky at the lit (left) end.
+			var rp := PackedVector2Array([run.position, Vector2(run.end.x, run.position.y), run.end, Vector2(run.position.x, run.end.y)])
+			canvas.draw_polygon(rp, PackedColorArray([glass_col.lightened(0.10), glass_col.darkened(0.10), glass_col.darkened(0.16), glass_col.lightened(0.04)]))
+			# Blinds drawn part way down in some offices.
+			for b in range(c, c1):
+				var hb := _hash(b, row, int(p.x) + 7)
+				if hb % 7 == 0 and hh > 8.0:
+					canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(b) * cw) + 1.0, y + 1.0), Vector2(roundf(cw) - 2.0, float(3 + hb % 5))), Color(0.86, 0.88, 0.86, 0.35), true)
 			# Two reflections sliding across the glass, one floor at a time.
 			for k in range(2):
 				var sx := x0 - w * 0.4 + fmod(float(row) * 6.0 + float(k) * w * 0.9 + t * 4.0 + p.x, w * 1.8)
@@ -290,6 +298,19 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 	for c in range(ncols):
 		var ct: float = tops[c]
 		canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(c) * cw), ct - 4.0), Vector2(ceilf(cw), 4.0)), Color("d7dbdc"), true)
+	# v0.206 A window-cleaning cradle that creeps down the facade on its
+	# cables, from the roof davit.
+	var gcol := mini(1, ncols - 1)
+	var gx := roundf(x0 + cw * float(gcol))
+	var gtop: float = tops[gcol]
+	var gy := roundf(gtop + 20.0 + fmod(t * 3.0 + p.x, maxf(1.0, (bottom - gtop) * 0.6)))
+	canvas.draw_line(Vector2(gx + 2.0, gtop - 6.0), Vector2(gx + 2.0, gy), Color(0.2, 0.22, 0.24, 0.7), 1.0)
+	canvas.draw_line(Vector2(gx + 26.0, gtop - 6.0), Vector2(gx + 26.0, gy), Color(0.2, 0.22, 0.24, 0.7), 1.0)
+	canvas.draw_rect(Rect2(Vector2(gx - 2.0, gtop - 10.0), Vector2(32.0, 4.0)), Color("6a7378"), true)
+	canvas.draw_rect(Rect2(Vector2(gx, gy), Vector2(28.0, 7.0)), Color("e0b12a"), true)
+	canvas.draw_rect(Rect2(Vector2(gx, gy), Vector2(28.0, 2.0)), Color("f2d064"), true)
+	canvas.draw_rect(Rect2(Vector2(gx + 6.0, gy - 6.0), Vector2(4.0, 6.0)), Color("ff7a1a"), true)
+	canvas.draw_circle(Vector2(gx + 8.0, gy - 8.0), 2.0, Color("f2f2ec"))
 	# Crown details.
 	var peak: float = tops[ncols / 2]
 	match style:
@@ -338,6 +359,29 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		canvas.draw_circle(pl.get_center() + Vector2(0.0, -8.0), 10.0, Color("4f8a3a"))
 		canvas.draw_circle(pl.get_center() + Vector2(-3.0, -11.0), 5.0, Color("6aa84f"))
 	canvas.draw_rect(Rect2(Vector2(x0 - 22.0, p.y - 3.0), Vector2(w + 44.0, 4.0)), Color("9c978a"), true)
+	# v0.206 Stone joints, the podium's wash and shadow, the lit lobby
+	# glass, a revolving door and lamps either side.
+	var jx := pod.position.x + 12.0
+	while jx < pod.end.x - 10.0:
+		if jx < lobby.position.x - 2.0 or jx > lobby.end.x + 2.0:
+			canvas.draw_rect(Rect2(Vector2(jx, pod.position.y + 4.0), Vector2(1.0, pod_h - 8.0)), Color("b9b3a4"), true)
+		jx += 24.0
+	canvas.draw_rect(Rect2(Vector2(pod.position.x, pod.position.y + 20.0), Vector2(lobby.position.x - pod.position.x, 1.0)), Color("b9b3a4"), true)
+	canvas.draw_rect(Rect2(Vector2(lobby.end.x, pod.position.y + 20.0), Vector2(pod.end.x - lobby.end.x, 1.0)), Color("b9b3a4"), true)
+	BuildingParts.wall_wash(canvas, pod, 0.08, 0.14)
+	BuildingParts.eave_shadow(canvas, pod.position.x, pod.end.x, pod.position.y, 6.0)
+	var rv := Rect2(Vector2(p.x - 16.0, p.y - 30.0), Vector2(32.0, 30.0))
+	canvas.draw_rect(rv, Color("2b3a46"), true)
+	canvas.draw_rect(Rect2(rv.position, Vector2(rv.size.x, 3.0)), Color("c9d0d4"), true)
+	var turn := fmod(t * 0.6, 1.0)
+	for k in range(3):
+		var fx := fmod(turn + float(k) / 3.0, 1.0)
+		var vx := roundf(rv.position.x + 2.0 + (rv.size.x - 4.0) * (0.5 - 0.5 * cos(fx * PI)))
+		canvas.draw_rect(Rect2(Vector2(vx, rv.position.y + 3.0), Vector2(1.0, rv.size.y - 3.0)), Color(0.86, 0.9, 0.92, 0.7), true)
+	canvas.draw_rect(Rect2(Vector2(rv.position.x + 4.0, rv.position.y + 6.0), Vector2(rv.size.x - 8.0, 8.0)), Color(1.0, 0.88, 0.6, 0.18), true)
+	BuildingParts.wall_lamp(canvas, Vector2(p.x - 30.0, p.y - 30.0), t, 26.0, 0.0)
+	BuildingParts.wall_lamp(canvas, Vector2(p.x + 30.0, p.y - 30.0), t, 26.0, 1.0)
+	BuildingParts.contact_shadow(canvas, pod.position.x, pod.end.x, p.y, 8.0)
 
 # ---------------------------------------------------------------------------
 # Silicon Campus and the Cooling Lab

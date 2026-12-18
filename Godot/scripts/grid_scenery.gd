@@ -7,6 +7,7 @@ extends RefCounted
 # rect used for culling; draw() paints it. Conductors between pylons hang
 # above everything, so region_map.gd draws them last with draw_wires().
 
+const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 
@@ -1002,63 +1003,11 @@ static func draw_road_vehicle(canvas: CanvasItem, base: Vector2, right: bool, ki
 
 ## Unscaled art (see vehicle_scale.gd).
 static func _draw_road_vehicle_1x(canvas: CanvasItem, base: Vector2, right: bool, kind: String, col: Color, t: float, moving: bool) -> void:
-	var p := base.round()
-	var l := float(VEHICLE_LEN.get(kind, 84.0))
-	var x0 := p.x - l * 0.5
-	var x1 := p.x + l * 0.5
-	var front := x1 if right else x0
-	canvas.draw_rect(Rect2(Vector2(x0 + 6.0, p.y - 3.0), Vector2(l, 6.0)), SHADOW, true)
-	var axles: Array = []
+	# Detailed art in vehicle_parts.gd (same lengths as VEHICLE_LEN).
 	match kind:
 		"bus":
-			var body := Rect2(Vector2(x0, p.y - 62.0), Vector2(l, 52.0))
-			canvas.draw_rect(body, col, true)
-			canvas.draw_rect(Rect2(body.position, Vector2(l, 4.0)), col.lightened(0.3), true)
-			canvas.draw_rect(Rect2(Vector2(x0, p.y - 22.0), Vector2(l, 12.0)), Color("e6e6e0"), true)
-			var band := Rect2(Vector2(x0 + 8.0, p.y - 54.0), Vector2(l - 16.0, 18.0))
-			canvas.draw_rect(band, Color("1c3a52"), true)
-			canvas.draw_rect(Rect2(band.position, Vector2(band.size.x, 4.0)), Color("4c7a9a"), true)
-			var wx := band.position.x + 22.0
-			while wx < band.end.x - 4.0:
-				canvas.draw_rect(Rect2(Vector2(wx, band.position.y), Vector2(3.0, band.size.y)), col.darkened(0.2), true)
-				wx += 24.0
-			for dxo: float in [0.22, 0.6]:
-				var dxp := x0 + l * (dxo if right else 1.0 - dxo) - 10.0
-				canvas.draw_rect(Rect2(Vector2(dxp, p.y - 50.0), Vector2(20.0, 38.0)), Color("27384a"), true)
-				canvas.draw_rect(Rect2(Vector2(dxp + 9.0, p.y - 50.0), Vector2(2.0, 38.0)), Color("6d8aa3"), true)
-			canvas.draw_rect(Rect2(Vector2(x0 + 40.0, p.y - 70.0), Vector2(50.0, 8.0)), Color("c9cdd0"), true)
-			var sign_x := x1 - 50.0 if right else x0 + 6.0
-			canvas.draw_rect(Rect2(Vector2(sign_x, p.y - 60.0), Vector2(44.0, 5.0)), Color("ffb347"), true)
-			axles = [x0 + 32.0, x1 - 36.0] if right else [x0 + 36.0, x1 - 32.0]
+			VehicleParts.bus_side(canvas, base.round(), right, col, t, moving)
 		"van":
-			var body := Rect2(Vector2(x0, p.y - 54.0), Vector2(l, 42.0))
-			canvas.draw_rect(body, col, true)
-			canvas.draw_rect(Rect2(body.position, Vector2(l, 3.0)), col.lightened(0.2), true)
-			canvas.draw_rect(Rect2(Vector2(x0, p.y - 30.0), Vector2(l, 5.0)), Color("ff9f6b"), true)
-			var ws := Rect2(Vector2((x1 - 26.0) if right else (x0 + 4.0), p.y - 50.0), Vector2(22.0, 16.0))
-			canvas.draw_rect(ws, Color("27384a"), true)
-			canvas.draw_rect(Rect2(ws.position, Vector2(ws.size.x, 3.0)), Color("6d8aa3"), true)
-			canvas.draw_rect(Rect2(Vector2(x0 + 14.0, p.y - 60.0), Vector2(l - 34.0, 3.0)), Color("8a8f94"), true)
-			for k in range(4):
-				canvas.draw_rect(Rect2(Vector2(x0 + 16.0 + float(k) * 18.0, p.y - 60.0), Vector2(2.0, 6.0)), Color("8a8f94"), true)
-			axles = [x0 + 18.0, x1 - 18.0]
+			VehicleParts.van_side(canvas, base.round(), right, col, t, moving)
 		_:
-			var low := Rect2(Vector2(x0, p.y - 30.0), Vector2(l, 18.0))
-			canvas.draw_rect(low, col, true)
-			canvas.draw_rect(Rect2(low.position, Vector2(l, 2.0)), col.lightened(0.3), true)
-			var cab_a := x0 + (22.0 if right else 16.0)
-			var cab_b := x1 - (16.0 if right else 22.0)
-			canvas.draw_colored_polygon(PackedVector2Array([Vector2(cab_a - 6.0, p.y - 30.0), Vector2(cab_b + 6.0, p.y - 30.0), Vector2(cab_b - (8.0 if right else 0.0), p.y - 46.0), Vector2(cab_a + (0.0 if right else 8.0), p.y - 46.0)]), col.darkened(0.08))
-			canvas.draw_rect(Rect2(Vector2(cab_a + 2.0, p.y - 43.0), Vector2((cab_b - cab_a) * 0.5 - 4.0, 11.0)), Color("27384a"), true)
-			canvas.draw_rect(Rect2(Vector2(cab_a + (cab_b - cab_a) * 0.5 + 2.0, p.y - 43.0), Vector2((cab_b - cab_a) * 0.5 - 6.0, 11.0)), Color("27384a"), true)
-			axles = [x0 + 16.0, x1 - 16.0]
-	canvas.draw_rect(Rect2(Vector2(front - (3.0 if right else 0.0), p.y - 26.0), Vector2(3.0, 5.0)), Color("fff1b8"), true)
-	var back := x0 if right else x1 - 3.0
-	canvas.draw_rect(Rect2(Vector2(back, p.y - 26.0), Vector2(3.0, 5.0)), Color("ff4a3a"), true)
-	var spin := t * 10.0 if moving else 0.0
-	for ax: float in axles:
-		var c := Vector2(roundf(ax), p.y - 8.0)
-		canvas.draw_circle(c, 8.0, Color("15181a"))
-		canvas.draw_circle(c, 3.5, Color("8a8f92"))
-		var a := spin + ax * 0.1
-		canvas.draw_line(c + Vector2(cos(a), sin(a)) * 3.0, c + Vector2(cos(a), sin(a)) * 7.0, Color("3a3f44"), 1.0)
+			VehicleParts.car_side(canvas, base.round(), right, col, t, moving)

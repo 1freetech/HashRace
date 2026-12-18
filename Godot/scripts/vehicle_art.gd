@@ -14,6 +14,7 @@ const GridScenery = preload("res://scripts/grid_scenery.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const Variants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
+const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 
 const TYRE := Color("1d2024")
 const HUB := Color("8a9096")
@@ -192,96 +193,176 @@ static func _shadow(canvas: CanvasItem, p: Vector2, rx: float) -> void:
         pts.append(p + Vector2(cos(a) * rx, -2.0 + sin(a) * 6.0))
     canvas.draw_colored_polygon(pts, Color(0.02, 0.03, 0.035, 0.3))
 
-static func _wheel(canvas: CanvasItem, c: Vector2, r: float, t: float, moving: bool) -> void:
-    canvas.draw_circle(c, r, TYRE)
-    canvas.draw_circle(c, r - 3.0, Color("3a3f45"))
-    canvas.draw_circle(c, 2.5, HUB)
-    var a := (t * 14.0 if moving else 0.0)
-    for k in range(3):
-        var ang := a + TAU * float(k) / 3.0
-        canvas.draw_line(c, c + Vector2(cos(ang), sin(ang)) * (r - 3.0), HUB, 1.0)
+# ---------------------------------------------------------------------------
+# v0.206 Bike and car-end art in detail (shared parts: vehicle_parts.gd).
+# Drawn at art size round the ground point; draw_ride scales it.
+# ---------------------------------------------------------------------------
 
-## Motorcycle side on: wheels, engine, tank and seat (the bars and the
-## headlamp go on after the rider, in front of the hands).
+## Motorcycle side on: cast wheels with disc brakes, the fork, swing arm,
+## engine and exhaust, tank, seat and tail (the bars and headlamp go on
+## after the rider, in front of the hands).
 static func _moto_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t: float, moving: bool) -> void:
     var s := 1.0 if right else -1.0
-    var rear := p + Vector2(-20.0 * s, -10.0)
-    var front := p + Vector2(21.0 * s, -10.0)
-    _wheel(canvas, rear, 10.0, t, moving)
-    _wheel(canvas, front, 10.0, t, moving)
-    # Exhaust along the back, engine block between the wheels.
-    canvas.draw_rect(Rect2(Vector2(p.x - 24.0 * s - (8.0 if right else 0.0), p.y - 17.0), Vector2(16.0, 4.0)), Color("b9c2c8"), true)
-    canvas.draw_rect(Rect2(Vector2(p.x - 7.0, p.y - 21.0), Vector2(14.0, 10.0)), STEEL, true)
-    canvas.draw_line(rear, p + Vector2(4.0 * s, -24.0), STEEL, 3.0)
-    # Tank and seat.
-    var tank := Rect2(Vector2(p.x + (0.0 if right else -14.0), p.y - 31.0), Vector2(14.0, 8.0))
-    canvas.draw_rect(tank, col, true)
-    canvas.draw_rect(Rect2(tank.position, Vector2(tank.size.x, 2.0)), col.lightened(0.35), true)
-    canvas.draw_rect(Rect2(Vector2(p.x + (-17.0 if right else 3.0), p.y - 28.0), Vector2(14.0, 4.0)), SEAT, true)
-    canvas.draw_rect(Rect2(Vector2(p.x + (-24.0 if right else 14.0), p.y - 26.0), Vector2(10.0, 4.0)), col.darkened(0.2), true)
+    var P := func(x: float, y: float) -> Vector2: return VehicleParts.pt(p, s, x, y)
+    var rear: Vector2 = P.call(-20.0, -10.0)
+    var front: Vector2 = P.call(21.0, -10.0)
+    # Swing arm and chain line.
+    canvas.draw_line(rear, P.call(-3.0, -15.0), Color("3a3f44"), 2.4)
+    canvas.draw_line(rear + Vector2(0, -2), P.call(-3.0, -17.0), Color("15181a"), 0.7)
+    for c: Vector2 in [rear, front]:
+        VehicleParts.wheel(canvas, c, 10.0, t, moving, 3, Color("4a5056"))
+        canvas.draw_arc(c, 4.4, 0.0, TAU, 16, Color("aeb4b9"), 1.0)
+    # Engine: cylinder fins, crankcase, the exhaust sweeping back.
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-8, -24], [7, -24], [9, -14], [-6, -12]]), Color("8a9096"), Color("3a3f44"), -24.0, -12.0)
+    for k in range(4):
+        canvas.draw_line(P.call(-5.0 + float(k) * 3.5, -23.0), P.call(-4.0 + float(k) * 3.5, -16.0), Color("5d6469"), 0.7)
+    canvas.draw_line(P.call(4.0, -13.0), P.call(-14.0, -12.0), Color("c9cdd0"), 2.2)
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-14, -14.5], [-27, -17], [-28, -13.5], [-14, -10.5]]), Color("e4e8ea"), Color("8a9096"), -17.0, -10.5)
+    canvas.draw_rect(VehicleParts.rc(p, s, -29.0, -17.0, 2.0, 3.5), Color("3a3f44"), true)
+    # Frame from the steering head down to the swing-arm pivot.
+    canvas.draw_line(P.call(14.0, -30.0), P.call(-3.0, -17.0), STEEL, 2.0)
+    # Tank, seat, tail with its lamp, rear mudguard.
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-1, -27], [3, -32], [13, -32], [15, -27], [10, -24], [0, -24]]), col.lightened(0.35), col.darkened(0.25), -32.0, -24.0)
+    canvas.draw_line(P.call(3.5, -31.0), P.call(12.0, -31.0), Color(1, 1, 1, 0.55), 0.8)
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-17, -27.5], [-1, -27.5], [-1, -24.5], [-15, -24]]), Color("2a2e33"), SEAT, -27.5, -24.0)
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-17, -27.5], [-27, -29], [-25, -24.5], [-15, -24]]), col.lightened(0.2), col.darkened(0.3), -29.0, -24.0)
+    VehicleParts.lamp(canvas, VehicleParts.rc(p, s, -28.0, -29.0, 2.0, 2.5), VehicleParts.TAIL)
+    canvas.draw_arc(rear, 12.0, PI * 1.05 if right else PI * 1.55, PI * 1.45 if right else PI * 1.95, 8, col.darkened(0.2), 1.6)
 
 static func _moto_bars_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color) -> void:
     var s := 1.0 if right else -1.0
-    var fork_top := p + Vector2(15.0 * s, -34.0)
-    canvas.draw_line(p + Vector2(21.0 * s, -10.0), fork_top, Color("c9cdd0"), 2.0)
-    canvas.draw_line(fork_top, fork_top + Vector2(-7.0 * s, -2.0), SEAT, 2.0)
-    canvas.draw_rect(Rect2(fork_top + Vector2((1.0 if right else -6.0), 1.0), Vector2(5.0, 5.0)), LAMP, true)
-    canvas.draw_rect(Rect2(Vector2(p.x + (13.0 if right else -24.0), p.y - 22.0), Vector2(11.0, 3.0)), col, true)
+    var P := func(x: float, y: float) -> Vector2: return VehicleParts.pt(p, s, x, y)
+    # Telescopic fork (chrome stanchions into dark sliders), front mudguard.
+    canvas.draw_line(P.call(15.0, -34.0), P.call(18.0, -21.0), Color("d5dadd"), 2.0)
+    canvas.draw_line(P.call(18.0, -21.0), P.call(21.0, -10.0), Color("3a3f44"), 2.4)
+    canvas.draw_arc(P.call(21.0, -10.0), 12.0, PI * 1.25 if right else PI * 1.35, PI * 1.65 if right else PI * 1.75, 8, col.darkened(0.15), 1.6)
+    # Bars, grip, mirror, headlamp in its nacelle.
+    canvas.draw_line(P.call(15.0, -34.0), P.call(9.0, -36.0), SEAT, 1.6)
+    canvas.draw_line(P.call(13.0, -35.0), P.call(12.0, -39.0), Color("3a3f44"), 0.7)
+    canvas.draw_rect(VehicleParts.rc(p, s, 10.5, -40.5, 3.0, 2.0), Color("3a3f44"), true)
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[15, -33], [21, -33], [22, -28], [16, -27]]), col.lightened(0.2), col.darkened(0.3), -33.0, -27.0)
+    VehicleParts.lamp(canvas, VehicleParts.rc(p, s, 20.0, -32.0, 2.5, 3.0), LAMP)
 
-## E-bike side on: thin wheels, a diamond frame, the battery on the down tube.
+## E-bike side on: spoked wheels, a diamond frame with the battery on the
+## down tube and the hub motor, chain, crank, saddle, bars, lights.
 static func _ebike_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t: float, moving: bool) -> void:
     var s := 1.0 if right else -1.0
-    var rear := p + Vector2(-17.0 * s, -9.0)
-    var front := p + Vector2(18.0 * s, -9.0)
-    for c in [rear, front]:
-        canvas.draw_arc(c, 9.0, 0.0, TAU, 20, TYRE, 2.5)
-        canvas.draw_circle(c, 2.0, HUB)
-        var a := (t * 12.0 if moving else 0.0)
-        canvas.draw_line(c + Vector2(cos(a), sin(a)) * 7.0, c - Vector2(cos(a), sin(a)) * 7.0, HUB, 1.0)
-    var crank := p + Vector2(-1.0 * s, -10.0)
-    var seat := p + Vector2(-8.0 * s, -25.0)
-    var head := p + Vector2(12.0 * s, -26.0)
+    var P := func(x: float, y: float) -> Vector2: return VehicleParts.pt(p, s, x, y)
+    var rear: Vector2 = P.call(-17.0, -9.0)
+    var front: Vector2 = P.call(18.0, -9.0)
+    var spin := t * 12.0 if moving else 0.0
+    for c: Vector2 in [rear, front]:
+        canvas.draw_arc(c, 9.0, 0.0, TAU, 28, TYRE, 2.2)
+        canvas.draw_arc(c, 7.6, 0.0, TAU, 28, Color("9aa2a6"), 0.7)
+        for k in range(12):
+            var a := spin + TAU * float(k) / 12.0
+            canvas.draw_line(c, c + Vector2(cos(a), sin(a)) * 7.4, Color("aeb4b9"), 0.35)
+        canvas.draw_circle(c, 1.4, HUB)
+    canvas.draw_circle(rear, 3.0, Color("2a2e33"))
+    canvas.draw_circle(rear, 1.6, Color("5d6469"))
+    var crank: Vector2 = P.call(-1.0, -10.0)
+    var seat: Vector2 = P.call(-8.0, -25.0)
+    var head: Vector2 = P.call(12.0, -26.0)
+    # Chain from the chainring to the hub.
+    canvas.draw_line(crank + Vector2(0, -2.2), rear + Vector2(0, -1.5), Color("3a3f44"), 0.6)
+    canvas.draw_line(crank + Vector2(0, 2.2), rear + Vector2(0, 1.5), Color("3a3f44"), 0.6)
+    canvas.draw_circle(crank, 2.6, Color("5d6469"))
+    canvas.draw_circle(crank, 1.2, Color("aeb4b9"))
+    # Frame tubes, lit along the top.
     for seg in [[rear, crank], [crank, seat], [seat, rear], [crank, head], [seat, head], [head, front]]:
-        canvas.draw_line(seg[0], seg[1], col, 2.0)
-    canvas.draw_line(crank, crank.lerp(head, 0.6), Color("30363d"), 4.0)
-    canvas.draw_rect(Rect2(seat + Vector2(-5.0, -3.0), Vector2(10.0, 3.0)), SEAT, true)
-    canvas.draw_line(head, head + Vector2(-4.0 * s, -5.0), SEAT, 2.0)
+        canvas.draw_line(seg[0], seg[1], col.darkened(0.2), 2.2)
+        canvas.draw_line(seg[0] + Vector2(0, -0.5), seg[1] + Vector2(0, -0.5), col.lightened(0.25), 0.8)
+    # Battery pack on the down tube with its charge LEDs.
+    var b0: Vector2 = crank.lerp(head, 0.18)
+    var b1: Vector2 = crank.lerp(head, 0.72)
+    canvas.draw_line(b0, b1, Color("1d2024"), 4.4)
+    canvas.draw_line(b0 + Vector2(0, -1.2), b1 + Vector2(0, -1.2), Color("3a3f44"), 1.0)
+    for k in range(3):
+        canvas.draw_circle(b0.lerp(b1, 0.55 + float(k) * 0.12) + Vector2(0, 0.6), 0.5, Color("6dff9a"))
+    # Saddle, seat post, bars, front lamp and rear reflector.
+    VehicleParts.shaded(canvas, VehicleParts.pts(p, s, [[-13, -27.5], [-3, -27.5], [-4, -25.2], [-12, -25.5]]), Color("2a2e33"), SEAT, -27.5, -25.2)
+    canvas.draw_line(head, head + Vector2(-3.0 * s, -6.0), Color("3a3f44"), 1.4)
+    canvas.draw_line(head + Vector2(-3.0 * s, -6.0), head + Vector2(-7.0 * s, -6.0), SEAT, 1.6)
+    VehicleParts.lamp(canvas, VehicleParts.rc(p, s, 13.5, -24.5, 2.0, 2.0), LAMP)
+    canvas.draw_rect(VehicleParts.rc(p, s, -15.0, -20.0, 1.6, 1.6), VehicleParts.TAIL, true)
+    # Mudguards.
+    canvas.draw_arc(rear, 10.5, PI * 1.05 if right else PI * 1.45, PI * 1.55 if right else PI * 1.95, 8, Color("2a2e33"), 1.0)
+    canvas.draw_arc(front, 10.5, PI * 1.45 if right else PI * 1.05, PI * 1.95 if right else PI * 1.55, 8, Color("2a2e33"), 1.0)
 
 ## A bike seen from the front (down) or back (up): the tyre, a fairing or
-## mudguard over the rider's legs, the bars across, a lamp.
+## mudguard over the rider's legs, the bars across, mirrors, lamps.
 static func _bike_end(canvas: CanvasItem, p: Vector2, col: Color, front: bool, moto: bool) -> void:
-    var tw := 8.0 if moto else 5.0
-    canvas.draw_rect(Rect2(Vector2(p.x - tw * 0.5, p.y - 20.0), Vector2(tw, 20.0)), TYRE, true)
-    var fw := 20.0 if moto else 12.0
-    var body := Rect2(Vector2(p.x - fw * 0.5, p.y - (34.0 if moto else 28.0)), Vector2(fw, 16.0 if moto else 10.0))
-    canvas.draw_rect(body, col, true)
-    canvas.draw_rect(Rect2(body.position, Vector2(body.size.x, 2.0)), col.lightened(0.3), true)
-    var bar_y := body.position.y - 1.0
-    canvas.draw_line(Vector2(p.x - (16.0 if moto else 12.0), bar_y), Vector2(p.x + (16.0 if moto else 12.0), bar_y), SEAT, 2.0)
-    if front:
-        canvas.draw_circle(Vector2(p.x, body.position.y + 6.0), 3.5 if moto else 2.5, LAMP)
+    var tw := 7.0 if moto else 3.5
+    VehicleParts.shaded(canvas, PackedVector2Array([p + Vector2(-tw * 0.5, -20.0), p + Vector2(tw * 0.5, -20.0), p + Vector2(tw * 0.5, 0.0), p + Vector2(-tw * 0.5, 0.0)]), Color("3a3f44"), TYRE, -20.0, 0.0)
+    for k in range(4):
+        canvas.draw_line(p + Vector2(-tw * 0.5, -3.0 - float(k) * 4.0), p + Vector2(tw * 0.5, -3.0 - float(k) * 4.0), Color("0a0b0d"), 0.6)
+    if moto:
+        # Fork legs either side of the tyre.
+        for sx: float in [-1.0, 1.0]:
+            canvas.draw_line(p + Vector2(sx * 5.0, -30.0), p + Vector2(sx * 5.0, -10.0), Color("d5dadd") if front else Color("3a3f44"), 1.6)
+        var body := PackedVector2Array([p + Vector2(-11, -35), p + Vector2(11, -35), p + Vector2(10, -20), p + Vector2(4, -17), p + Vector2(-4, -17), p + Vector2(-10, -20)])
+        VehicleParts.shaded(canvas, body, col.lightened(0.3), col.darkened(0.3), -35.0, -17.0)
+        canvas.draw_line(p + Vector2(-10, -34.5), p + Vector2(10, -34.5), Color(1, 1, 1, 0.5), 0.8)
+        if front:
+            VehicleParts.glass(canvas, p + Vector2(-7, -42), p + Vector2(7, -42), p + Vector2(9, -35), p + Vector2(-9, -35))
+            canvas.draw_circle(p + Vector2(0, -29.0), 4.0, VehicleParts.TRIM)
+            canvas.draw_circle(p + Vector2(0, -29.0), 3.2, LAMP)
+            canvas.draw_circle(p + Vector2(-0.8, -30.0), 1.2, Color.WHITE)
+            for sx2: float in [-1.0, 1.0]:
+                VehicleParts.lamp(canvas, Rect2(p + Vector2(sx2 * 9.0 - 1.0, -24.0), Vector2(2.0, 1.6)), VehicleParts.AMBER)
+        else:
+            VehicleParts.lamp(canvas, Rect2(p + Vector2(-4.0, -23.0), Vector2(8.0, 2.5)), VehicleParts.TAIL)
+            canvas.draw_rect(Rect2(p + Vector2(-3.5, -19.5), Vector2(7.0, 4.5)), Color("e6e6e0"), true)
+            canvas.draw_rect(Rect2(p + Vector2(-3.5, -19.5), Vector2(7.0, 4.5)), VehicleParts.TRIM, false, 0.5)
+            canvas.draw_rect(Rect2(p + Vector2(-9.0, -18.0), Vector2(2.5, 6.0)), Color("c9cdd0"), true)
     else:
-        canvas.draw_rect(Rect2(Vector2(p.x - 4.0, body.end.y - 5.0), Vector2(8.0, 3.0)), TAIL, true)
+        var guard := Rect2(Vector2(p.x - 5.0, p.y - 26.0), Vector2(10.0, 8.0))
+        VehicleParts.shaded(canvas, PackedVector2Array([guard.position, Vector2(guard.end.x, guard.position.y), guard.end, Vector2(guard.position.x, guard.end.y)]), col.lightened(0.25), col.darkened(0.25), guard.position.y, guard.end.y)
+        if front:
+            VehicleParts.lamp(canvas, Rect2(p + Vector2(-2.0, -31.0), Vector2(4.0, 3.0)), LAMP)
+        else:
+            canvas.draw_rect(Rect2(p + Vector2(-2.0, -22.0), Vector2(4.0, 2.0)), VehicleParts.TAIL, true)
+    # Bars with grips and mirrors.
+    var bar_y := p.y - (36.0 if moto else 30.0)
+    var half := 16.0 if moto else 12.0
+    canvas.draw_line(Vector2(p.x - half, bar_y), Vector2(p.x + half, bar_y), SEAT, 1.8)
+    for sx3: float in [-1.0, 1.0]:
+        canvas.draw_rect(Rect2(Vector2(p.x + sx3 * half - (3.0 if sx3 < 0.0 else 0.0), bar_y - 1.4), Vector2(3.0, 2.8)), Color("3a3f44"), true)
+        if moto:
+            canvas.draw_line(Vector2(p.x + sx3 * (half - 3.0), bar_y), Vector2(p.x + sx3 * (half - 1.0), bar_y - 7.0), Color("3a3f44"), 0.7)
+            canvas.draw_rect(Rect2(Vector2(p.x + sx3 * (half - 1.0) - 2.0, bar_y - 9.5), Vector2(4.0, 2.5)), Color("2a2e33"), true)
 
-## The car from the front (down) or back (up): body, cabin and windscreen,
-## lamps, tyres at the corners. The driver sits inside.
+## The car from the front (down) or back (up): body and cabin shaded, glass
+## with reflections, grille and lamps or the tailgate, plate, mirrors, tyres.
 static func _car_end(canvas: CanvasItem, p: Vector2, col: Color, front: bool) -> void:
-    for dx in [-25.0, 17.0]:
-        canvas.draw_rect(Rect2(Vector2(p.x + dx, p.y - 10.0), Vector2(8.0, 10.0)), TYRE, true)
-    var body := Rect2(Vector2(p.x - 30.0, p.y - 34.0), Vector2(60.0, 26.0))
-    canvas.draw_rect(body, col, true)
-    canvas.draw_rect(Rect2(body.position, Vector2(body.size.x, 3.0)), col.lightened(0.3), true)
-    var cabin := Rect2(Vector2(p.x - 22.0, p.y - 52.0), Vector2(44.0, 18.0))
-    canvas.draw_rect(cabin, col.darkened(0.15), true)
-    var glass := cabin.grow(-3.0)
-    canvas.draw_rect(glass, GLASS, true)
-    canvas.draw_rect(Rect2(glass.position, Vector2(glass.size.x, 3.0)), GLASS_HI, true)
+    for dx: float in [-26.0, 18.0]:
+        VehicleParts.shaded(canvas, PackedVector2Array([p + Vector2(dx, -11), p + Vector2(dx + 8, -11), p + Vector2(dx + 8, 0), p + Vector2(dx, 0)]), Color("2b2f34"), TYRE, -11.0, 0.0)
+    var body := PackedVector2Array([p + Vector2(-30, -12), p + Vector2(-31, -27), p + Vector2(-28, -34), p + Vector2(28, -34), p + Vector2(31, -27), p + Vector2(30, -12)])
+    VehicleParts.shaded(canvas, body, col.lightened(0.2), col.darkened(0.3), -34.0, -12.0)
+    var cabin := PackedVector2Array([p + Vector2(-26, -34), p + Vector2(-20, -50), p + Vector2(20, -50), p + Vector2(26, -34)])
+    VehicleParts.shaded(canvas, cabin, col.lightened(0.1), col.darkened(0.15), -50.0, -34.0)
+    canvas.draw_line(p + Vector2(-19, -49.5), p + Vector2(19, -49.5), col.lightened(0.45), 1.0)
+    VehicleParts.glass(canvas, p + Vector2(-18, -48), p + Vector2(18, -48), p + Vector2(23, -36), p + Vector2(-23, -36))
+    # Mirrors.
+    for sx: float in [-1.0, 1.0]:
+        VehicleParts.shaded(canvas, PackedVector2Array([p + Vector2(sx * 26, -38), p + Vector2(sx * 33, -39), p + Vector2(sx * 33, -34), p + Vector2(sx * 27, -34)]), col.lightened(0.1), col.darkened(0.35), -39.0, -34.0)
     if front:
-        canvas.draw_rect(Rect2(Vector2(p.x - 9.0, p.y - 24.0), Vector2(18.0, 6.0)), Color("1c2228"), true)
-        for dx2 in [-26.0, 19.0]:
-            canvas.draw_rect(Rect2(Vector2(p.x + dx2, p.y - 27.0), Vector2(7.0, 5.0)), LAMP, true)
+        # Grille with slats and badge, headlamps, fog lamps.
+        canvas.draw_rect(Rect2(p + Vector2(-12, -27), Vector2(24, 8)), VehicleParts.TRIM, true)
+        for k in range(4):
+            canvas.draw_rect(Rect2(p + Vector2(-11, -26.0 + float(k) * 2.0), Vector2(22, 0.8)), Color("5d6469"), true)
+        canvas.draw_circle(p + Vector2(0, -23), 1.6, VehicleParts.CHROME)
+        for sx2: float in [-1.0, 1.0]:
+            VehicleParts.lamp(canvas, Rect2(p + Vector2(sx2 * 22.0 - 4.0, -29.0), Vector2(8.0, 4.0)), VehicleParts.HEAD)
+            VehicleParts.lamp(canvas, Rect2(p + Vector2(sx2 * 21.0 - 1.5, -17.5), Vector2(3.0, 2.0)), VehicleParts.AMBER)
     else:
-        canvas.draw_rect(Rect2(Vector2(p.x - 12.0, p.y - 22.0), Vector2(24.0, 6.0)), Color("e6e6e0"), true)
-        for dx3 in [-27.0, 21.0]:
-            canvas.draw_rect(Rect2(Vector2(p.x + dx3, p.y - 28.0), Vector2(6.0, 6.0)), TAIL, true)
-    canvas.draw_rect(Rect2(Vector2(p.x - 30.0, p.y - 12.0), Vector2(60.0, 4.0)), Color("8a8f94"), true)
+        for sx3: float in [-1.0, 1.0]:
+            VehicleParts.lamp(canvas, Rect2(p + Vector2(sx3 * 24.0 - 4.0, -30.0), Vector2(8.0, 5.0)), VehicleParts.TAIL)
+        canvas.draw_line(p + Vector2(-20, -24), p + Vector2(20, -24), col.darkened(0.4), 0.7)
+        canvas.draw_rect(Rect2(p + Vector2(-2.5, -31), Vector2(5, 1.5)), VehicleParts.CHROME, true)
+    # Plate and bumper.
+    canvas.draw_rect(Rect2(p + Vector2(-8, -18), Vector2(16, 5)), Color("e6e6e0"), true)
+    canvas.draw_rect(Rect2(p + Vector2(-8, -18), Vector2(16, 5)), VehicleParts.TRIM, false, 0.5)
+    for k2 in range(4):
+        canvas.draw_rect(Rect2(p + Vector2(-6.0 + float(k2) * 3.4, -16.5), Vector2(2.0, 2.0)), Color("2a2e33"), true)
+    VehicleParts.shaded(canvas, PackedVector2Array([p + Vector2(-31, -13), p + Vector2(31, -13), p + Vector2(30, -9), p + Vector2(-30, -9)]), Color("5d6469"), VehicleParts.TRIM, -13.0, -9.0)

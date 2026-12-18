@@ -303,6 +303,16 @@ jobs:
           grep -q "VEHICLES PROOF PASS" /tmp/hashrace-vehicles-proof.log
           test -s visual-proof/vehicles-region-with-traffic.png
           test -s visual-proof/vehicles-region-motorcycle-right.png
+      - name: Render detailed vehicle and building art gallery
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_art_gallery.gd 2>&1 | tee /tmp/hashrace-art-gallery.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|ART GALLERY FAIL" /tmp/hashrace-art-gallery.log; then exit 1; fi
+          grep -q "ART GALLERY PASS" /tmp/hashrace-art-gallery.log
+          test -s visual-proof/art-vehicles.png
+          test -s visual-proof/art-riders.png
+          test -s visual-proof/art-buildings.png
       - name: Render front office proof (free agency, contract talks, draft)
         shell: bash
         run: |

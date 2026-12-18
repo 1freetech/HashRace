@@ -9,6 +9,7 @@ extends RefCounted
 # draw() paints the piece standing on its base point. Pieces inside a land
 # claim are cleared by region_map.gd once a compound is built over them.
 
+const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const KINDS: Array = ["barn", "silo", "farmhouse", "windpump", "cow", "hay", "tractor", "combine", "rail_fence",
 	"powerhouse", "bridge", "dam", "cabin", "canoe", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
@@ -979,40 +980,9 @@ static func draw_tanker(canvas: CanvasItem, base: Vector2, right: bool, cab_col:
 
 ## Unscaled art (see vehicle_scale.gd).
 static func _draw_tanker_1x(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, t: float, moving: bool) -> void:
-	var p := base.round()
-	var s := 1.0 if right else -1.0
-	var x0 := p.x - TANKER_ART_LEN * 0.5
-	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TANKER_ART_LEN, 7.0)), SHADOW, true)
-	var tank_x0 := p.x - s * 92.0 if right else p.x - 34.0
-	var tank := Rect2(Vector2(minf(p.x - s * 92.0, p.x + s * 34.0), p.y - 62.0), Vector2(126.0, 40.0))
-	tank_x0 = tank.position.x
-	canvas.draw_rect(Rect2(Vector2(tank_x0 + 6.0, p.y - 24.0), Vector2(114.0, 6.0)), Color("2b2f33"), true)
-	canvas.draw_rect(tank, Color("c9d0d4"), true)
-	canvas.draw_circle(Vector2(tank.position.x, tank.get_center().y), 20.0, Color("c9d0d4"))
-	canvas.draw_circle(Vector2(tank.end.x, tank.get_center().y), 20.0, Color("c9d0d4"))
-	canvas.draw_rect(Rect2(Vector2(tank.position.x, tank.position.y + 6.0), Vector2(tank.size.x, 6.0)), Color("eef3f5"), true)
-	canvas.draw_rect(Rect2(Vector2(tank.position.x, tank.end.y - 8.0), Vector2(tank.size.x, 6.0)), Color("9aa2a6"), true)
-	var rx := tank.position.x + 20.0
-	while rx < tank.end.x - 6.0:
-		canvas.draw_rect(Rect2(Vector2(rx, tank.position.y), Vector2(2.0, tank.size.y)), Color("9aa2a6"), true)
-		rx += 30.0
-	canvas.draw_rect(Rect2(Vector2(tank.get_center().x - 30.0, tank.position.y - 6.0), Vector2(60.0, 6.0)), Color("8a9096"), true)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(tank.position.x, tank.get_center().y + 5.0), "CRUDE", HORIZONTAL_ALIGNMENT_CENTER, tank.size.x, 11, Color("c8402e"))
-	var cab_x := p.x + s * 64.0 - 24.0
-	var cab := Rect2(Vector2(cab_x, p.y - 64.0), Vector2(48.0, 46.0))
-	canvas.draw_rect(cab, cab_col, true)
-	var glass := Rect2(Vector2(cab.position.x + (24.0 if right else 4.0), cab.position.y + 6.0), Vector2(20.0, 16.0))
-	canvas.draw_rect(glass, Color("27384a"), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(0.0, 34.0), Vector2(48.0, 4.0)), cab_col.darkened(0.3), true)
-	canvas.draw_rect(Rect2(Vector2(cab.position.x + (0.0 if right else 42.0), p.y - 92.0), Vector2(5.0, 30.0)), Color("8a9096"), true)
-	var front_x := cab.end.x if right else cab.position.x - 4.0
-	canvas.draw_rect(Rect2(Vector2(front_x, p.y - 34.0), Vector2(4.0, 8.0)), Color("fff1b8"), true)
-	var spin := t * 8.0 if moving else 0.0
-	for wx: float in [p.x - s * 80.0, p.x - s * 52.0, p.x + s * 70.0]:
-		var c := Vector2(wx, p.y - 10.0)
-		canvas.draw_circle(c, 11.0, Color("15181a"))
-		canvas.draw_circle(c, 5.0, Color("8a8f92"))
-		canvas.draw_line(c, c + Vector2(cos(spin), sin(spin)) * 5.0, Color("4a4f54"), 1.0)
+	# Detailed art in vehicle_parts.gd (same length as TANKER_ART_LEN).
+	VehicleParts.tanker_side(canvas, base.round(), right, cab_col, t, moving)
+
 
 # ---------------------------------------------------------------------------
 # Snow Country
