@@ -712,11 +712,12 @@ func _training() -> void:
         var ld := LotCatalog.lot(at)
         var spec2 := LotCatalog.training_spec(int(st["level"]))
         var top := LotCatalog.training_max_level(ld)
-        var state_text := "open" if bool(st["open"]) else "under construction, %d days left (staff train at Lv%d meanwhile)" % [int(ceil(float(st["days_left"]))), int(st["level"]) - 1]
+        var building := float(st["days_left"]) > 0.0
+        var state_text := "open" if not building else "under construction, %d days left (staff train at Lv%d meanwhile)" % [int(ceil(float(st["days_left"]))), int(st["level"]) - 1]
         _wrap(body, "%s Lv%d on %s (%s, %.1f acres): %s. This lot has room up to Lv%d.\nUpkeep %s a month plus power." % [String(spec2["name"]), int(st["level"]), String(ld["name"]),
             String(ld["region"]), LotCatalog.acres(ld), state_text, top, _money(float(spec2["upkeep"]))], Vector2(0, y2 + 24), Vector2(770, 48), 13)
         var nxt := int(st["level"]) + 1
-        if bool(st["open"]) and nxt <= 5:
+        if not building and nxt <= 5:
             if nxt <= top:
                 var q: Dictionary = world.call("franchise_facility_quote", nxt)
                 _btn(body, "UPGRADE TO %s  (%s, %dd)" % [String(q["name"]).to_upper(), _money(float(q["cost"])), int(ceil(float(q["days"])))], Vector2(0, y2 + 78), Vector2(620, 34), _build_facility, 13)

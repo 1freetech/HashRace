@@ -135,7 +135,7 @@ calls you over when each draft class is announced. Esc skips.
 
 ## Training facilities (on your land since v0.203)
 
-The facility is a real building on a lot you own, one per company. Buy an
+The facility is a real building on a lot you own, one per company. Since v0.204 every lot business grows the same way (see [LOT_BUSINESSES.md](LOT_BUSINESSES.md)). Buy an
 open lot (G world map, or walk up to a FOR SALE sign), then build a
 TRAINING ROOM there from the lot menu or the TRAINING tab. It grows in place,
 one level at a time, as long as the lot is big enough. While an upgrade is

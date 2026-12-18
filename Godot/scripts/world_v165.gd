@@ -6896,32 +6896,15 @@ func _fr_sync_facility() -> void:
         if is_instance_valid(franchise_hq):
             franchise_hq.queue_redraw()
 
-func rgn_lot_state(id: String) -> Dictionary:
-    var st: Dictionary = super.rgn_lot_state(id)
-    if String(st.get("biz", "")) == "training":
-        var l: Dictionary = rgn_lots[id]
-        var spec := RGN_LOT_CATALOG.training_spec(int(l.get("level", 1)))
-        st["level"] = int(spec["level"])
-        var left := float(l.get("days_left", 0.0))
-        if left > 0.0:
-            st["progress"] = clampf(1.0 - left / maxf(1.0, float(spec["days"])), 0.0, 0.999)
-    return st
-
-func rgn_biz_quote(id: String, biz_id: String) -> Dictionary:
-    var q: Dictionary = super.rgn_biz_quote(id, biz_id)
+## Levels, upkeep and power come from the generic lot levels (v0.204);
+## your construction staff cut the training facility's cost and build time.
+func rgn_biz_quote(id: String, biz_id: String, level: int = 0) -> Dictionary:
+    var q: Dictionary = super.rgn_biz_quote(id, biz_id, level)
     if biz_id != "training" or q.is_empty():
         return q
-    var level := 1
-    if rgn_lots.has(id) and String((rgn_lots[id] as Dictionary).get("biz", "")) == "training":
-        level = int((rgn_lots[id] as Dictionary).get("level", 1))
-    var spec := franchise_facility_quote(level)
-    var energy := float(spec["kw"]) * RGN_LOT_CATALOG.MONTH_HOURS * 0.5 * _rgn_market_power()
+    var spec := franchise_facility_quote(int(q["level"]))
     q["cost"] = float(spec["cost"])
     q["days"] = float(spec["days"])
-    q["upkeep"] = float(spec["upkeep"])
-    q["energy"] = energy
-    q["revenue"] = 0.0
-    q["net"] = -float(spec["upkeep"]) - energy
     q["payback"] = -1.0
     return q
 
@@ -6932,8 +6915,6 @@ func rgn_build_business(id: String, biz_id: String) -> String:
 
 func rgn_demolish_business(id: String) -> String:
     var out: String = super.rgn_demolish_business(id)
-    if rgn_lots.has(id) and String((rgn_lots[id] as Dictionary).get("biz", "")) == "":
-        (rgn_lots[id] as Dictionary).erase("level")
     _fr_sync_facility()
     return out
 
@@ -6948,9 +6929,6 @@ func rgn_lot_sign(id: String) -> Dictionary:
     if String(st.get("biz", "")) != "training":
         return sign
     var spec := RGN_LOT_CATALOG.training_spec(int(st["level"]))
-    # Short enough to sit over the lot.
-    var word := String(RGN_LOT_CATALOG.TRAINING_SIGNS[int(spec["level"])])
-    sign["title"] = "%s %s  Lv%d" % [RGN_LOT_CATALOG.brand(_rgn_company()), word, int(spec["level"])]
-    if bool(st["open"]):
+    if bool(st["open"]) and not bool(st["upgrading"]):
         sign["line"] = "open • staff XP x%.2f • press E" % float(spec["mult"])
     return sign

@@ -136,6 +136,237 @@ static func training_max_level(lot_def: Dictionary) -> int:
 ## The building names on a training campus, by level.
 const TRAINING_SIGNS := ["", "TRAINING", "TECH LAB", "ACADEMY", "UNIVERSITY", "INSTITUTE"]
 
+## v0.204 Every business grows in place, one level at a time, as far as its
+## lot has room. LEVELS[biz][n-1] is level n: name, sign word, scale (revenue,
+## upkeep, power drawn, power sold and hosting all x scale of Lv1), build
+## days, and what the lot needs. Buildings need min_acres and a build zone
+## wide enough for the level's row of buildings (_level_row); solar, storage
+## and hosting need room for `fill` (solar: metres of panel rows; storage:
+## battery units; hosting: containers, 1 MW each). An upgrade costs the Lv1
+## price x the scale it adds x UPGRADE_PREMIUM; it builds while the level
+## below keeps running. Training levels are TRAINING above.
+const UPGRADE_PREMIUM := 1.1
+const LEVELS := {
+    "diner": [
+        {"name": "Diner & Fuel Stop", "sign": "DINER", "scale": 1.0, "days": 20.0},
+        {"name": "Truck Stop", "sign": "TRUCK STOP", "scale": 2.2, "days": 35.0, "min_acres": 1.5},
+        {"name": "Travel Plaza", "sign": "TRAVEL PLAZA", "scale": 4.0, "days": 55.0, "min_acres": 2.4},
+    ],
+    "repair": [
+        {"name": "ASIC Repair Shop", "sign": "REPAIR", "scale": 1.0, "days": 25.0},
+        {"name": "ASIC Repair Center", "sign": "REPAIR CTR", "scale": 2.2, "days": 40.0, "min_acres": 1.5},
+        {"name": "Refurbishment Plant", "sign": "REFURB", "scale": 4.0, "days": 60.0, "min_acres": 2.4},
+    ],
+    "office": [
+        {"name": "Co-working Offices", "sign": "OFFICES", "scale": 1.0, "days": 45.0},
+        {"name": "Office Block", "sign": "OFFICE BLOCK", "scale": 2.2, "days": 75.0, "min_acres": 1.5},
+        {"name": "Office Campus", "sign": "CAMPUS", "scale": 4.0, "days": 120.0, "min_acres": 2.4},
+    ],
+    "freight": [
+        {"name": "Freight Depot", "sign": "FREIGHT", "scale": 1.0, "days": 40.0},
+        {"name": "Distribution Center", "sign": "DISTRIBUTION", "scale": 2.2, "days": 60.0, "min_acres": 1.5},
+        {"name": "Logistics Hub", "sign": "LOGISTICS", "scale": 4.0, "days": 90.0, "min_acres": 2.4},
+    ],
+    "greenhouse": [
+        {"name": "Heat-recovery Greenhouse", "sign": "GREENS", "scale": 1.0, "days": 35.0},
+        {"name": "Greenhouse Range", "sign": "GREENHOUSES", "scale": 2.2, "days": 50.0, "min_acres": 1.5},
+        {"name": "Agri-tech Campus", "sign": "AGRI-TECH", "scale": 4.0, "days": 75.0, "min_acres": 2.4},
+    ],
+    "solar": [
+        {"name": "Solar Farm (1.5 MW)", "sign": "SOLAR 1.5MW", "scale": 1.0, "days": 50.0, "fill": 180.0},
+        {"name": "Solar Farm (3 MW)", "sign": "SOLAR 3MW", "scale": 2.0, "days": 65.0, "fill": 600.0},
+        {"name": "Solar Farm (5 MW)", "sign": "SOLAR 5MW", "scale": 10.0 / 3.0, "days": 90.0, "fill": 1000.0},
+        {"name": "Solar Farm (8 MW)", "sign": "SOLAR 8MW", "scale": 16.0 / 3.0, "days": 120.0, "fill": 1600.0},
+        {"name": "Solar Farm (11 MW)", "sign": "SOLAR 11MW", "scale": 22.0 / 3.0, "days": 150.0, "fill": 2200.0},
+    ],
+    "battery": [
+        {"name": "Battery Storage (4 MWh)", "sign": "STORAGE", "scale": 1.0, "days": 45.0, "fill": 1.0},
+        {"name": "Battery Storage (8 MWh)", "sign": "STORAGE 8", "scale": 2.0, "days": 60.0, "fill": 2.0},
+        {"name": "Battery Storage (16 MWh)", "sign": "STORAGE 16", "scale": 4.0, "days": 90.0, "fill": 4.0},
+        {"name": "Battery Storage (32 MWh)", "sign": "STORAGE 32", "scale": 8.0, "days": 120.0, "fill": 8.0},
+    ],
+    "ai": [
+        {"name": "AI Inference Hall", "sign": "AI", "scale": 1.0, "days": 90.0},
+        {"name": "AI Campus", "sign": "AI CAMPUS", "scale": 2.2, "days": 150.0, "min_acres": 2.4},
+        {"name": "AI Supercluster", "sign": "SUPERCLUSTER", "scale": 4.0, "days": 240.0, "min_acres": 3.4},
+    ],
+    "hosting": [
+        {"name": "Hosting Yard (1 MW)", "sign": "HOSTING", "scale": 1.0, "days": 35.0, "fill": 1.0},
+        {"name": "Hosting Yard (2 MW)", "sign": "HOSTING 2MW", "scale": 2.0, "days": 45.0, "fill": 2.0},
+        {"name": "Hosting Yard (4 MW)", "sign": "HOSTING 4MW", "scale": 4.0, "days": 60.0, "fill": 4.0},
+        {"name": "Hosting Yard (7 MW)", "sign": "HOSTING 7MW", "scale": 7.0, "days": 90.0, "fill": 7.0},
+        {"name": "Hosting Yard (11 MW)", "sign": "HOSTING 11MW", "scale": 11.0, "days": 120.0, "fill": 11.0},
+    ],
+}
+const FILL_KINDS := ["solar", "battery", "hosting"]
+
+static func level_count(biz_id: String) -> int:
+    if biz_id == "training":
+        return TRAINING.size() - 1
+    return (LEVELS.get(biz_id, []) as Array).size()
+
+## Business biz_id at level n: the BUSINESSES entry scaled to that level,
+## with "level", "levels", "name", "sign", "cost" (to build this level: Lv1
+## new, or the upgrade from n-1), "days" and the lot it needs.
+static func level_spec(biz_id: String, level: int) -> Dictionary:
+    var b := business(biz_id)
+    if b.is_empty():
+        return {}
+    var n := level_count(biz_id)
+    var lv := clampi(level, 1, maxi(1, n))
+    var spec: Dictionary = b.duplicate(true)
+    spec["level"] = lv
+    spec["levels"] = n
+    if biz_id == "training":
+        var t := training_spec(lv)
+        for k in t.keys():
+            spec[k] = t[k]
+        spec["sign"] = TRAINING_SIGNS[lv]
+        spec["rev"] = 0.0
+        return spec
+    var row: Dictionary = (LEVELS[biz_id] as Array)[lv - 1]
+    var sc := float(row["scale"])
+    spec["name"] = String(row["name"])
+    spec["sign"] = String(row["sign"])
+    spec["scale"] = sc
+    spec["days"] = float(row["days"])
+    spec["min_acres"] = float(row.get("min_acres", 0.0))
+    spec["fill"] = float(row.get("fill", 0.0))
+    for k in ["rev", "upkeep", "kw", "sell_kw", "host_kw"]:
+        if b.has(k):
+            spec[k] = float(b[k]) * sc
+    if lv > 1:
+        var below := float(((LEVELS[biz_id] as Array)[lv - 2] as Dictionary)["scale"])
+        spec["cost"] = roundf(float(b["cost"]) * (sc - below) * UPGRADE_PREMIUM / 1000.0) * 1000.0
+    return spec
+
+## Whether level n of biz_id fits on the lot. Lv1 of everything fits every
+## lot (the validator lays each out on all of them).
+static func level_fits(lot_def: Dictionary, biz_id: String, level: int) -> bool:
+    if lot_def.is_empty() or level < 1 or level > level_count(biz_id):
+        return false
+    if biz_id == "training":
+        return training_fits(lot_def, level)
+    if level == 1:
+        return true
+    var spec := level_spec(biz_id, level)
+    if biz_id in FILL_KINDS:
+        return fill_capacity(lot_def, biz_id) >= float(spec["fill"]) - 0.5
+    var r: Rect2 = lot_def["rect"]
+    return acres(lot_def) >= float(spec["min_acres"]) and row_width(_level_row(r, biz_id, level, "BRAND", "BRAND", 0)) <= r.size.x - 28.0
+
+## The highest level of biz_id the lot has room for.
+static func max_level(lot_def: Dictionary, biz_id: String) -> int:
+    var best := 0
+    for lv in range(1, level_count(biz_id) + 1):
+        if level_fits(lot_def, biz_id, lv):
+            best = lv
+    return best
+
+## How much solar (row length), storage (units) or hosting (containers) the
+## lot can hold.
+static func fill_capacity(lot_def: Dictionary, biz_id: String) -> float:
+    var c := compose(lot_def, biz_id, "X", 1.0, 0)
+    var total := 0.0
+    for d in c["decor"]:
+        match String(d["kind"]):
+            "pv_row":
+                total += float(d["len"])
+            "battery", "miner_box":
+                total += 1.0
+    return total
+
+## Width a row of buildings takes in the build zone (left margin 8, gaps 16,
+## right margin 4).
+static func row_width(pieces: Array) -> float:
+    if pieces.is_empty():
+        return 0.0
+    var w := 12.0 + 16.0 * float(pieces.size() - 1)
+    for p in pieces:
+        w += float((p as Dictionary)["fw"])
+    return w
+
+## Lays a row of buildings out left to right along the back of the zone.
+static func _place_row(decor: Array, zone: Rect2, by: float, pieces: Array) -> void:
+    var x := zone.position.x + 8.0
+    for p in pieces:
+        var d: Dictionary = (p as Dictionary).duplicate()
+        var fw := float(d["fw"])
+        d["pos"] = Vector2(roundf(x + float(d.get("off", fw * 0.5))), by)
+        d.erase("fw")
+        d.erase("off")
+        decor.append(d)
+        x += fw + 16.0
+
+## The buildings of level 2+ of a building business, left to right. fw =
+## the ground the piece takes; off = where its base point sits from its
+## left edge (half of fw unless given).
+static func _level_row(r: Rect2, biz_id: String, level: int, brand_name: String, name: String, sd: int) -> Array:
+    var z := zones(r)
+    var zone: Rect2 = z["zone"]
+    var tower_h := clampf(zone.end.y - 4.0 - r.position.y + 50.0, 130.0, 250.0)
+    match biz_id:
+        "diner":
+            var gw := 150.0 if level == 2 else 220.0
+            var dw := 110.0 if level == 2 else 130.0
+            return [
+                {"kind": "gas_station", "w": gw, "fw": gw, "name": "%s FUEL" % brand_name, "main": true, "frame": Vector2(gw, 150.0)},
+                {"kind": "diner", "w": dw, "fw": dw, "name": name, "main": true, "frame": Vector2(dw, 120.0)},
+            ]
+        "repair":
+            var w1 := 160.0 if level == 2 else 220.0
+            var w2 := 100.0 if level == 2 else 120.0
+            return [
+                {"kind": "warehouse", "w": w1, "fw": w1, "wall": 100.0 if level == 2 else 110.0, "roof": 34.0, "name": "%s %s" % [brand_name, "REPAIR" if level == 2 else "REFURB"], "accent": Color("ff7a1a"), "sd": sd,
+                    "main": true, "frame": Vector2(w1, 124.0)},
+                {"kind": "warehouse", "w": w2, "fw": w2, "wall": 80.0, "roof": 28.0, "name": "TEST BAY" if level == 2 else "REPAIR", "accent": Color("ff7a1a"), "sd": sd + 1,
+                    "main": true, "frame": Vector2(w2, 100.0)},
+            ]
+        "office":
+            var tw1 := 90.0 if level == 2 else 140.0
+            var tw2 := 90.0 if level == 2 else 110.0
+            var h1 := minf(tower_h, 180.0) if level == 2 else tower_h
+            var h2 := roundf(h1 * 0.8)
+            return [
+                {"kind": "glass_tower", "w": tw1, "h": h1, "fw": tw1 + 36.0, "off": 18.0 + tw1 * 0.5, "style": "stepped" if h1 > 180.0 else "flat", "glass": "teal",
+                    "name": brand_name, "main": true, "frame": Vector2(tw1 + 36.0, h1 * 0.85)},
+                {"kind": "glass_tower", "w": tw2, "h": h2, "fw": tw2 + 36.0, "off": 18.0 + tw2 * 0.5, "style": "flat", "glass": "blue" if level == 3 else "teal",
+                    "name": "", "main": true, "frame": Vector2(tw2 + 36.0, h2 * 0.85)},
+            ]
+        "freight":
+            if level == 2:
+                return [{"kind": "warehouse", "w": 270.0, "fw": 270.0, "wall": 110.0, "roof": 36.0, "name": name, "accent": Color("2a5d8f"), "sd": sd,
+                    "main": true, "frame": Vector2(270.0, 136.0)}]
+            return [
+                {"kind": "warehouse", "w": 240.0, "fw": 240.0, "wall": 116.0, "roof": 38.0, "name": name, "accent": Color("2a5d8f"), "sd": sd,
+                    "main": true, "frame": Vector2(240.0, 140.0)},
+                {"kind": "warehouse", "w": 110.0, "fw": 110.0, "wall": 90.0, "roof": 30.0, "name": "CROSS-DOCK", "accent": Color("2a5d8f"), "sd": sd + 1,
+                    "main": true, "frame": Vector2(110.0, 110.0)},
+            ]
+        "greenhouse":
+            if level == 2:
+                return [
+                    {"kind": "greenhouse", "w": 136.0, "fw": 136.0, "name": brand_name, "sd": sd, "main": true, "frame": Vector2(136.0, 110.0)},
+                    {"kind": "immersion", "fw": 124.0, "off": 46.0, "sd": sd},
+                ]
+            return [
+                {"kind": "greenhouse", "w": 120.0, "fw": 120.0, "name": brand_name, "sd": sd, "main": true, "frame": Vector2(120.0, 110.0)},
+                {"kind": "greenhouse", "w": 100.0, "fw": 100.0, "name": "", "sd": sd + 1, "main": true, "frame": Vector2(100.0, 110.0)},
+                {"kind": "immersion", "fw": 124.0, "off": 46.0, "sd": sd},
+            ]
+        "ai":
+            if level == 2:
+                return [
+                    {"kind": "data_center", "w": 230.0, "fw": 230.0, "name": "%s AI" % brand_name, "accent": Color("b48cff"), "main": true, "frame": Vector2(230.0, 150.0)},
+                    {"kind": "transformer", "level": 1, "fw": 112.0},
+                ]
+            return [
+                {"kind": "data_center", "w": 220.0, "fw": 220.0, "name": "%s AI" % brand_name, "accent": Color("b48cff"), "main": true, "frame": Vector2(220.0, 150.0)},
+                {"kind": "data_center", "w": 140.0, "fw": 140.0, "name": "", "accent": Color("b48cff"), "main": true, "frame": Vector2(140.0, 150.0)},
+                {"kind": "transformer", "level": 1, "fw": 112.0},
+            ]
+    return []
+
 ## Solar capacity factor by region (sunshine).
 const SUN := {"southwest": 0.29, "south": 0.24, "east": 0.21, "southeast": 0.22, "northeast": 0.2, "northwest": 0.19, "north": 0.19, "west": 0.22}
 ## Solar sells at this multiple of the market price (contract + certificates).
@@ -267,6 +498,14 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
         return {"ground": ground, "decor": decor}
     var name := title(biz_id, company)
     var brand_name := brand(company)
+    # level 0 = no cap (how much a fill lot can hold); buildings draw Lv1.
+    var cap_all := level <= 0
+    level = clampi(level, 1, maxi(1, level_count(biz_id)))
+    var spec := level_spec(biz_id, level)
+    if level >= 2 and biz_id != "training":
+        name = "%s %s" % [brand_name, String(spec["sign"])]
+    var fill := INF if cap_all else float(spec.get("fill", 0.0))
+    var lv_row := _level_row(r, biz_id, level, brand_name, name, absi(hash(String(lot_def["id"]))) % 97) if level >= 2 else []
     var sd := absi(hash(String(lot_def["id"]))) % 97
     var by := zone.end.y - 4.0
     var sign_out := sign_keep_out(lot_def)
@@ -275,9 +514,8 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
     ground.append({"rect": a, "kind": String(b["ground"]), "yard": yard})
     match biz_id:
         "diner":
-            if zone.size.x >= 580.0:
-                decor.append({"kind": "diner", "pos": Vector2(zone.position.x + 112.0, by), "w": 196.0, "name": name, "main": true, "frame": Vector2(196.0, 120.0)})
-                decor.append({"kind": "gas_station", "pos": Vector2(zone.end.x - 178.0, by), "w": 330.0, "name": "%s FUEL" % brand_name, "main": true, "frame": Vector2(330.0, 150.0)})
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
             else:
                 var w := minf(196.0, zone.size.x - 24.0)
                 var dx := zone.position.x + w * 0.5 + 16.0
@@ -286,34 +524,50 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                     decor.append({"kind": "picnic", "pos": Vector2(roundf((dx + w * 0.5 + zone.end.x) * 0.5), by), "umbrella": Color("d8483a")})
             _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "van", "car"])
         "repair":
-            var w := minf(zone.size.x - 150.0, 270.0)
-            decor.append({"kind": "warehouse", "pos": Vector2(zone.position.x + w * 0.5 + 10.0, by), "w": w, "wall": 100.0, "roof": 34.0,
-                "name": name, "accent": Color("ff7a1a"), "sd": sd, "main": true, "frame": Vector2(w, 120.0)})
-            decor.append({"kind": "laydown", "pos": Vector2(zone.end.x - 62.0, by), "variant": "pallets"})
-            decor.append({"kind": "bin", "pos": Vector2(zone.end.x - 66.0, by - 52.0), "color": Color("3d7a4a"), "sd": sd})
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var yard_room := zone.size.x >= 300.0
+                var w := minf(zone.size.x - (150.0 if yard_room else 24.0), 160.0)
+                decor.append({"kind": "warehouse", "pos": Vector2(zone.position.x + w * 0.5 + 10.0, by), "w": w, "wall": 100.0, "roof": 34.0,
+                    "name": name, "accent": Color("ff7a1a"), "sd": sd, "main": true, "frame": Vector2(w, 120.0)})
+                if yard_room:
+                    decor.append({"kind": "laydown", "pos": Vector2(zone.end.x - 62.0, by), "variant": "pallets"})
+                    decor.append({"kind": "bin", "pos": Vector2(zone.end.x - 66.0, by - 52.0), "color": Color("3d7a4a"), "sd": sd})
             _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["van", "car", "car"])
         "office":
-            var w := clampf(zone.size.x * 0.42, 120.0, 170.0)
-            var h := clampf(by - r.position.y + 50.0, 130.0, 250.0)
-            decor.append({"kind": "glass_tower", "pos": Vector2(zone.position.x + w * 0.5 + 34.0, by), "w": w, "h": h, "style": "stepped" if h > 180.0 else "flat",
-                "glass": "teal", "name": brand_name, "main": true, "frame": Vector2(w + 36.0, h * 0.85)})
-            if zone.size.x - w > 170.0:
-                decor.append({"kind": "bike_rack", "pos": Vector2(zone.position.x + w + 100.0, by), "n": 4, "sd": sd})
-            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "car"])
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var w := clampf(zone.size.x * 0.42, 120.0, 170.0)
+                var h := clampf(by - r.position.y + 50.0, 130.0, 250.0)
+                decor.append({"kind": "glass_tower", "pos": Vector2(zone.position.x + w * 0.5 + 34.0, by), "w": w, "h": h, "style": "stepped" if h > 180.0 else "flat",
+                    "glass": "teal", "name": brand_name, "main": true, "frame": Vector2(w + 36.0, h * 0.85)})
+                var bx := zone.position.x + w + 100.0
+                var racks := mini(4, int(floor((zone.end.x - 4.0 - bx - 10.0) / 28.0)))
+                if racks >= 2:
+                    decor.append({"kind": "bike_rack", "pos": Vector2(bx, by), "n": racks, "sd": sd})
+            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "car", "car"] if level >= 2 else ["car", "car", "car"])
         "freight":
-            var w := minf(zone.size.x - 30.0, 420.0)
-            decor.append({"kind": "warehouse", "pos": Vector2(zone.get_center().x, by), "w": w, "wall": 100.0, "roof": 34.0,
-                "name": name, "accent": Color("2a5d8f"), "sd": sd, "main": true, "frame": Vector2(w, 128.0)})
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var w := minf(zone.size.x - 30.0, 240.0)
+                decor.append({"kind": "warehouse", "pos": Vector2(zone.get_center().x, by), "w": w, "wall": 100.0, "roof": 34.0,
+                    "name": name, "accent": Color("2a5d8f"), "sd": sd, "main": true, "frame": Vector2(w, 128.0)})
             var tx := cars_x0 + TRUCK_LEN * 0.5
             var k := 0
-            while tx + TRUCK_LEN * 0.5 < a.end.x - 4.0 and k < 2:
+            while tx + TRUCK_LEN * 0.5 < a.end.x - 4.0 and k < level + 1:
                 decor.append({"kind": "truck", "pos": Vector2(tx, front_y + 2.0), "right": k % 2 == 0, "cab": Color("e6e6e0") if k == 0 else Color("c8402e"), "box": Color("2a5d8f") if k == 0 else Color("e0ddd2")})
                 tx += TRUCK_LEN + 24.0
                 k += 1
         "greenhouse":
-            var w := minf(zone.size.x - 160.0, 320.0)
-            decor.append({"kind": "greenhouse", "pos": Vector2(zone.position.x + w * 0.5 + 8.0, by), "w": w, "name": name, "sd": sd, "main": true, "frame": Vector2(w, 110.0)})
-            decor.append({"kind": "immersion", "pos": Vector2(zone.end.x - 76.0, by), "sd": sd})
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var w := clampf(zone.size.x - 150.0, 60.0, 110.0)
+                decor.append({"kind": "greenhouse", "pos": Vector2(zone.position.x + w * 0.5 + 8.0, by), "w": w, "name": name, "sd": sd, "main": true, "frame": Vector2(w, 110.0)})
+                decor.append({"kind": "immersion", "pos": Vector2(zone.end.x - 76.0, by), "sd": sd})
             if a.end.x - cars_x0 > 120.0:
                 decor.append({"kind": "laydown", "pos": Vector2(a.end.x - 60.0, front_y), "variant": "pallets"})
             if a.end.x - cars_x0 > 240.0:
@@ -330,24 +584,34 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                     x0 = sign_out.end.x + 8.0
                 if row.intersects(kva):
                     x1 = kva.position.x - 8.0
-                if x1 - x0 >= 120.0:
+                # Only as many panels as this level has, from the back.
+                if x1 - x0 > fill:
+                    x1 = x0 + maxf(fill, 120.0)
+                if x1 - x0 >= 120.0 and fill > 0.0:
                     decor.append({"kind": "pv_row", "pos": Vector2(x0, y), "len": x1 - x0, "area": Rect2(Vector2(x0, y - 50.0), Vector2(x1 - x0, 56.0))})
+                    fill -= x1 - x0
                 y += 58.0
         "battery":
             var tf := Rect2(Vector2(a.end.x - 96.0, a.end.y - 104.0), Vector2(96.0, 104.0))
             decor.append({"kind": "transformer", "pos": Vector2(a.end.x - 48.0, a.end.y - 4.0), "level": 0, "area": tf})
             var n := 0
             for p in _best_grid(a.grow(-4.0), 156.0, 70.0, Vector2(164.0, 74.0), sign_out, tf):
+                if float(n) >= fill:
+                    break
                 decor.append({"kind": "battery", "pos": p, "sd": sd + n, "area": Rect2(p + Vector2(-78.0, -66.0), Vector2(156.0, 70.0))})
                 n += 1
         "ai":
-            var w := minf(zone.size.x - 120.0, 460.0)
-            decor.append({"kind": "data_center", "pos": Vector2(zone.position.x + w * 0.5 + 6.0, by), "w": w, "name": name, "accent": Color("b48cff"),
-                "main": true, "frame": Vector2(w, 150.0)})
-            decor.append({"kind": "transformer", "pos": Vector2(zone.end.x - 58.0, by), "level": 1})
-            for k2 in range(2):
-                if zone.end.x - 58.0 - 70.0 * float(k2 + 1) > zone.position.x + w + 40.0:
-                    decor.append({"kind": "cooler", "pos": Vector2(zone.end.x - 58.0 - 70.0 * float(k2 + 1), by), "w": 60.0, "idx": k2})
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var w := minf(zone.size.x - 120.0, 170.0)
+                decor.append({"kind": "data_center", "pos": Vector2(zone.position.x + w * 0.5 + 6.0, by), "w": w, "name": name, "accent": Color("b48cff"),
+                    "main": true, "frame": Vector2(w, 150.0)})
+                decor.append({"kind": "transformer", "pos": Vector2(zone.end.x - 58.0, by), "level": 1})
+                for k2 in range(2):
+                    var cx := zone.end.x - 152.0 - 70.0 * float(k2)
+                    if cx - 30.0 > zone.position.x + w + 16.0:
+                        decor.append({"kind": "cooler", "pos": Vector2(cx, by), "w": 60.0, "idx": k2})
             _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "van", "car"])
         "training":
             _training_campus(decor, r, zone, a, by, brand_name, clampi(level, 1, TRAINING.size() - 1), sd)
@@ -355,7 +619,11 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
         "hosting":
             var kva2 := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
             decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva2})
+            var boxes := 0
             for p in _best_grid(a.grow(-4.0), 104.0, 73.0, Vector2(112.0, 80.0), sign_out, kva2):
+                if float(boxes) >= fill:
+                    break
+                boxes += 1
                 decor.append({"kind": "miner_box", "pos": p, "area": Rect2(p + Vector2(-52.0, -73.0), Vector2(104.0, 73.0))})
     if progress >= 1.0:
         return {"ground": ground, "decor": decor}

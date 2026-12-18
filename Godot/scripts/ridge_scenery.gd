@@ -264,7 +264,8 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 			# Two reflections sliding across the glass, one floor at a time.
 			for k in range(2):
 				var sx := x0 - w * 0.4 + fmod(float(row) * 6.0 + float(k) * w * 0.9 + t * 4.0 + p.x, w * 1.8)
-				var streak := Rect2(Vector2(roundf(sx), y), Vector2(14.0 + float(k) * 8.0, hh - 3.0)).intersection(run)
+				# A sliver of a last floor gets no streak (no negative height).
+				var streak := Rect2(Vector2(roundf(sx), y), Vector2(14.0 + float(k) * 8.0, maxf(0.0, hh - 3.0))).intersection(run)
 				if streak.size.x > 0.0:
 					canvas.draw_rect(streak, Color(1.0, 1.0, 1.0, 0.13), true)
 			canvas.draw_rect(Rect2(Vector2(run.position.x, y + hh - 3.0), Vector2(run.size.x, 3.0)), deep.darkened(0.45), true)
@@ -272,7 +273,7 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		# A few offices with the lights on.
 		for k in range(ncols):
 			if float(tops[k]) <= y + 0.5 and _hash(k, row, int(p.x)) % 19 == 0:
-				canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, hh - 6.0)), Color(1.0, 0.9, 0.62, 0.45), true)
+				canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, maxf(0.0, hh - 6.0))), Color(1.0, 0.9, 0.62, 0.45), true)
 		y += floor_h
 		row += 1
 	# Mullions, the shaded far edge, and the roof caps.

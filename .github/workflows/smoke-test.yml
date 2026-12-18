@@ -278,14 +278,15 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE PROOF FAIL" /tmp/hashrace-franchise-proof.log; then exit 1; fi
           grep -q "FRANCHISE PROOF PASS" /tmp/hashrace-franchise-proof.log
           test -s visual-proof/franchise-leaders.png
-      - name: Render training facility on owned lots proof (Lv1-Lv5, lot menu)
+      - name: Render lot businesses by level proof (training, diner, office, solar, AI...)
         shell: bash
         run: |
           set -euo pipefail
-          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_training_lot.gd 2>&1 | tee /tmp/hashrace-training-lot-proof.log
-          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TRAINING LOT PROOF FAIL" /tmp/hashrace-training-lot-proof.log; then exit 1; fi
-          grep -q "TRAINING LOT PROOF PASS" /tmp/hashrace-training-lot-proof.log
-          test -s visual-proof/training-lot-ne2-lv5.png
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_lot_levels.gd 2>&1 | tee /tmp/hashrace-lot-levels-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LOT LEVELS PROOF FAIL" /tmp/hashrace-lot-levels-proof.log; then exit 1; fi
+          grep -q "LOT LEVELS PROOF PASS" /tmp/hashrace-lot-levels-proof.log
+          test -s visual-proof/lot-ne2-training-lv5.png
+          test -s visual-proof/lot-se2-solar-lv5.png
       - name: Render front office proof (free agency, contract talks, draft)
         shell: bash
         run: |

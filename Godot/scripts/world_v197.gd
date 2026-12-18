@@ -17,11 +17,13 @@ const RGN_V197_REVISION := 1
 const RGN_LOT_CATALOG = preload("res://scripts/lot_catalog.gd")
 ## A business sells for this share of what it cost to build.
 const RGN_BIZ_RESALE := 0.60
-## Uptime from each open ASIC repair shop, and how many count.
+## Uptime from each running level of ASIC repair (a Lv2 center counts
+## twice), and how many levels count.
 const RGN_REPAIR_UPTIME := 0.001
 const RGN_REPAIR_MAX := 3
 
-## id -> {"biz": business id or "", "days_left": build days left, "paid": land price}
+## id -> {"biz": business id or "", "level": its level (v0.204, 1 if absent),
+## "days_left": build days left, "paid": land price, "built": spent on it}
 var rgn_lots: Dictionary = {}
 ## Lot whose DEMOLISH was pressed once (the next press goes ahead).
 var rgn_demolish_armed := ""
@@ -44,23 +46,47 @@ func rgn_lot_price(id: String) -> float:
 func rgn_lot_owned(id: String) -> bool:
     return rgn_lots.has(id)
 
-## {"owned", "biz", "days_left", "progress", "open"} for the map.
+## {"owned", "biz", "level", "levels", "max_level", "running", "upgrading",
+## "days_left", "progress", "open"} for the map. While an upgrade is being
+## built the level below keeps running ("open" stays true, "upgrading").
 func rgn_lot_state(id: String) -> Dictionary:
     if not rgn_lots.has(id):
-        return {"owned": false, "biz": "", "days_left": 0.0, "progress": 0.0, "open": false}
+        return {"owned": false, "biz": "", "level": 0, "levels": 0, "max_level": 0, "running": 0, "upgrading": false, "days_left": 0.0, "progress": 0.0, "open": false}
     var l: Dictionary = rgn_lots[id]
     var biz := String(l.get("biz", ""))
-    var b := RGN_LOT_CATALOG.business(biz)
     var left := float(l.get("days_left", 0.0))
+    if biz == "":
+        return {"owned": true, "biz": "", "level": 0, "levels": 0, "max_level": 0, "running": 0, "upgrading": false, "days_left": left, "progress": 0.0, "open": false}
+    var level := int(l.get("level", 1))
+    var spec := RGN_LOT_CATALOG.level_spec(biz, level)
     var progress := 1.0
-    if not b.is_empty() and left > 0.0:
-        progress = clampf(1.0 - left / maxf(1.0, float(b["days"])), 0.0, 0.999)
-    return {"owned": true, "biz": biz, "days_left": left, "progress": progress if biz != "" else 0.0, "open": biz != "" and left <= 0.0}
+    if left > 0.0:
+        progress = clampf(1.0 - left / maxf(1.0, float(spec.get("days", 1.0))), 0.0, 0.999)
+    var running := rgn_lot_running_level(id)
+    return {"owned": true, "biz": biz, "level": level, "levels": RGN_LOT_CATALOG.level_count(biz), "max_level": RGN_LOT_CATALOG.max_level(RGN_LOT_CATALOG.lot(id), biz),
+        "running": running, "upgrading": left > 0.0 and level > 1, "days_left": left, "progress": progress, "open": running > 0}
 
-## Money a business makes a month on lot id: revenue, upkeep, energy, net.
-func rgn_biz_quote(id: String, biz_id: String) -> Dictionary:
-    var b := RGN_LOT_CATALOG.business(biz_id)
+## The level that earns today: the built level, or the one below while an
+## upgrade is going up (0 while a new business is being built).
+func rgn_lot_running_level(id: String) -> int:
+    if not rgn_lots.has(id):
+        return 0
+    var l: Dictionary = rgn_lots[id]
+    if String(l.get("biz", "")) == "":
+        return 0
+    var level := int(l.get("level", 1))
+    return level - 1 if float(l.get("days_left", 0.0)) > 0.0 else level
+
+## Money a business makes a month on lot id at `level` (0 = the level on
+## the lot if it has this business, else Lv1): revenue, upkeep, energy, net,
+## and "cost"/"days" to build that level (Lv1 new, or the upgrade to it).
+func rgn_biz_quote(id: String, biz_id: String, level: int = 0) -> Dictionary:
     var lot_def := RGN_LOT_CATALOG.lot(id)
+    if level <= 0:
+        level = 1
+        if rgn_lots.has(id) and String((rgn_lots[id] as Dictionary).get("biz", "")) == biz_id:
+            level = int((rgn_lots[id] as Dictionary).get("level", 1))
+    var b := RGN_LOT_CATALOG.level_spec(biz_id, level)
     if b.is_empty() or lot_def.is_empty():
         return {}
     var region := String(lot_def["region"])
@@ -78,7 +104,7 @@ func rgn_biz_quote(id: String, biz_id: String) -> Dictionary:
     var upkeep := float(b["upkeep"])
     var net := revenue - upkeep - energy
     return {"cost": float(b["cost"]), "days": float(b["days"]), "revenue": revenue, "upkeep": upkeep, "energy": energy, "net": net,
-        "fit": fit, "payback": float(b["cost"]) / net if net > 0.0 else -1.0}
+        "fit": fit, "payback": float(b["cost"]) / net if net > 0.0 else -1.0, "level": int(b["level"]), "levels": int(b["levels"]), "name": String(b["name"])}
 
 ## The business that pays itself back soonest on lot id.
 func rgn_lot_best(id: String) -> String:
@@ -106,6 +132,9 @@ func rgn_buy_lot(id: String) -> String:
     _refresh_ui()
     return "Bought %s from %s for %s: %.1f acres. Choose a business to build on it." % [String(lot_def["name"]), String(lot_def["owner"]), _rgn_money(price), rgn_lot_acres(id)]
 
+## Builds Lv1 of biz_id on an empty lot, or, when the lot already runs
+## biz_id, its next level (if the lot has room for it). The level below
+## keeps earning while the upgrade is built.
 func rgn_build_business(id: String, biz_id: String) -> String:
     var lot_def := RGN_LOT_CATALOG.lot(id)
     var b := RGN_LOT_CATALOG.business(biz_id)
@@ -114,19 +143,51 @@ func rgn_build_business(id: String, biz_id: String) -> String:
     if not rgn_lots.has(id):
         return "Buy %s first." % String(lot_def["name"])
     var l: Dictionary = rgn_lots[id]
-    if String(l.get("biz", "")) != "":
-        return "%s already has a %s. Demolish it first to build something else." % [String(lot_def["name"]), String(RGN_LOT_CATALOG.business(String(l["biz"]))["name"])]
-    var cost := float(b["cost"])
+    var here := String(l.get("biz", ""))
+    if here != "" and here != biz_id:
+        return "%s already has a %s. Demolish it first to build something else." % [String(lot_def["name"]), String(RGN_LOT_CATALOG.level_spec(here, int(l.get("level", 1)))["name"])]
+    var level := 1
+    if here == biz_id:
+        var now := RGN_LOT_CATALOG.level_spec(here, int(l.get("level", 1)))
+        if float(l.get("days_left", 0.0)) > 0.0:
+            return "The %s on %s is still being built (%d days)." % [String(now["name"]), String(lot_def["name"]), int(ceil(float(l["days_left"])))]
+        level = int(now["level"]) + 1
+        if level > int(now["levels"]):
+            return "The %s is as big as it gets." % String(now["name"])
+    var spec := RGN_LOT_CATALOG.level_spec(biz_id, level)
+    if not RGN_LOT_CATALOG.level_fits(lot_def, biz_id, level):
+        var fits := rgn_lots_for_level(biz_id, level)
+        return "%s (%.1f acres) has no room for a %s. Lots that do: %s." % [String(lot_def["name"]), rgn_lot_acres(id), String(spec["name"]),
+            ", ".join(fits.slice(0, 4)) + (" +%d more" % (fits.size() - 4) if fits.size() > 4 else "") if not fits.is_empty() else "none"]
+    var q := rgn_biz_quote(id, biz_id, level)
+    var cost := float(q["cost"])
     if float(player["cash"]) < cost:
-        return "Need %s to build a %s." % [_rgn_money(cost), String(b["name"])]
+        return "Need %s to build a %s." % [_rgn_money(cost), String(spec["name"])]
     player["cash"] = float(player["cash"]) - cost
     l["biz"] = biz_id
-    l["days_left"] = float(b["days"])
-    l["built"] = cost
+    l["level"] = level
+    l["days_left"] = float(q["days"])
+    l["built"] = float(l.get("built", 0.0)) + cost if level > 1 else cost
     rgn_lots[id] = l
     _refresh_ui()
-    var q := rgn_biz_quote(id, biz_id)
-    return "Building a %s on %s for %s: open in %d days, then about %s a month." % [String(b["name"]), String(lot_def["name"]), _rgn_money(cost), int(b["days"]), _rgn_money(float(q["net"]))]
+    if level > 1:
+        return "Upgrading to a %s (Lv%d) on %s for %s: done in %d days, then about %s a month. The Lv%d keeps running meanwhile." % [String(spec["name"]), level,
+            String(lot_def["name"]), _rgn_money(cost), int(ceil(float(q["days"]))), _rgn_money(float(q["net"])), level - 1]
+    return "Building a %s on %s for %s: open in %d days, then about %s a month." % [String(spec["name"]), String(lot_def["name"]), _rgn_money(cost), int(ceil(float(q["days"]))), _rgn_money(float(q["net"]))]
+
+## The next level of whatever stands on lot id.
+func rgn_upgrade_business(id: String) -> String:
+    if not rgn_lots.has(id) or String((rgn_lots[id] as Dictionary).get("biz", "")) == "":
+        return "Nothing to upgrade."
+    return rgn_build_business(id, String((rgn_lots[id] as Dictionary)["biz"]))
+
+## Names of the lots with room for level n of biz_id.
+func rgn_lots_for_level(biz_id: String, level: int) -> Array:
+    var out: Array = []
+    for l in RGN_LOT_CATALOG.all_lots():
+        if RGN_LOT_CATALOG.level_fits(l, biz_id, level):
+            out.append("%s (%s)" % [String(l["name"]), String(l["region"])])
+    return out
 
 ## Takes two presses: the first only warns (nothing comes back from a
 ## demolition; selling the lot gets the business's resale value).
@@ -134,13 +195,14 @@ func rgn_demolish_business(id: String) -> String:
     if not rgn_lots.has(id) or String((rgn_lots[id] as Dictionary).get("biz", "")) == "":
         return "Nothing to demolish."
     var l: Dictionary = rgn_lots[id]
-    var b := RGN_LOT_CATALOG.business(String(l["biz"]))
+    var b := RGN_LOT_CATALOG.level_spec(String(l["biz"]), int(l.get("level", 1)))
     if rgn_demolish_armed != id:
         rgn_demolish_armed = id
         return "Demolishing the %s writes off the %s it cost; selling the lot would bring %s. Press DEMOLISH again to go ahead." % [
             String(b.get("name", "business")), _rgn_money(float(l.get("built", 0.0))), _rgn_money(rgn_lot_sale_value(id))]
     rgn_demolish_armed = ""
     l["biz"] = ""
+    l.erase("level")
     l["days_left"] = 0.0
     l["built"] = 0.0
     rgn_lots[id] = l
@@ -176,9 +238,10 @@ func rgn_lot_flows() -> Dictionary:
     var open := 0
     for id in rgn_lots.keys():
         var l: Dictionary = rgn_lots[id]
-        if String(l.get("biz", "")) == "" or float(l.get("days_left", 0.0)) > 0.0:
+        var running := rgn_lot_running_level(String(id))
+        if running <= 0:
             continue
-        var q := rgn_biz_quote(String(id), String(l["biz"]))
+        var q := rgn_biz_quote(String(id), String(l["biz"]), running)
         if q.is_empty():
             continue
         revenue += float(q["revenue"])
@@ -190,9 +253,16 @@ func rgn_lot_flows() -> Dictionary:
 func _rgn_open_count(biz_id: String) -> int:
     var n := 0
     for id in rgn_lots.keys():
-        var l: Dictionary = rgn_lots[id]
-        if String(l.get("biz", "")) == biz_id and float(l.get("days_left", 0.0)) <= 0.0:
+        if String((rgn_lots[id] as Dictionary).get("biz", "")) == biz_id and rgn_lot_running_level(String(id)) > 0:
             n += 1
+    return n
+
+## Running levels of biz_id added up (a Lv3 repair plant counts 3).
+func _rgn_open_levels(biz_id: String) -> int:
+    var n := 0
+    for id in rgn_lots.keys():
+        if String((rgn_lots[id] as Dictionary).get("biz", "")) == biz_id:
+            n += rgn_lot_running_level(String(id))
     return n
 
 # ---------------------------------------------------------------------------
@@ -209,7 +279,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
 
 func _uptime() -> float:
     var base: float = super._uptime()
-    return clampf(base + RGN_REPAIR_UPTIME * float(mini(_rgn_open_count("repair"), RGN_REPAIR_MAX)), 0.5, 0.999)
+    return clampf(base + RGN_REPAIR_UPTIME * float(mini(_rgn_open_levels("repair"), RGN_REPAIR_MAX)), 0.5, 0.999)
 
 func _asset_value() -> float:
     var extra := 0.0
@@ -222,7 +292,9 @@ func _rgn_events() -> Array:
     for id in rgn_lots.keys():
         var l: Dictionary = rgn_lots[id]
         if String(l.get("biz", "")) != "" and float(l.get("days_left", 0.0)) > 0.0:
-            out.append({"in": float(l["days_left"]), "label": "%s opens at %s" % [String(RGN_LOT_CATALOG.business(String(l["biz"]))["name"]), String(RGN_LOT_CATALOG.lot(String(id))["name"])]})
+            var lv := int(l.get("level", 1))
+            out.append({"in": float(l["days_left"]), "label": "%s %s at %s" % [String(RGN_LOT_CATALOG.level_spec(String(l["biz"]), lv)["name"]),
+                "opens" if lv <= 1 else "(Lv%d) is finished" % lv, String(RGN_LOT_CATALOG.lot(String(id))["name"])]})
     return out
 
 func _rgn_advance(days: float) -> Array:
@@ -237,7 +309,9 @@ func _rgn_advance(days: float) -> Array:
         if left <= 0.001:
             l["days_left"] = 0.0
             var q := rgn_biz_quote(String(id), String(l["biz"]))
-            var line := "%s OPEN at %s (about %s a month)" % [String(RGN_LOT_CATALOG.business(String(l["biz"]))["name"]).to_upper(), String(RGN_LOT_CATALOG.lot(String(id))["name"]), _rgn_money(float(q.get("net", 0.0)))]
+            var lv := int(l.get("level", 1))
+            var line := "%s %s at %s (about %s a month)" % [String(RGN_LOT_CATALOG.level_spec(String(l["biz"]), lv)["name"]).to_upper(),
+                "OPEN" if lv <= 1 else "Lv%d OPEN" % lv, String(RGN_LOT_CATALOG.lot(String(id))["name"]), _rgn_money(float(q.get("net", 0.0)))]
             notes.append(line)
             _rgn_news(line)
         else:
@@ -258,10 +332,13 @@ func rgn_lot_sign(id: String) -> Dictionary:
     var biz := String(s["biz"])
     if biz == "":
         return {"title": "%s • YOUR LOT" % String(lot_def["name"]).to_upper(), "line": "empty • press E to build", "state": "empty"}
-    var title := RGN_LOT_CATALOG.title(biz, _rgn_company())
+    var spec := RGN_LOT_CATALOG.level_spec(biz, int(s["level"]))
+    var title := "%s %s  Lv%d" % [RGN_LOT_CATALOG.brand(_rgn_company()), String(spec["sign"]), int(s["level"])] if int(s["levels"]) > 1 else RGN_LOT_CATALOG.title(biz, _rgn_company())
     if not bool(s["open"]):
         return {"title": title, "line": "being built • opens in %d days" % int(ceil(float(s["days_left"]))), "state": "building"}
-    var q := rgn_biz_quote(id, biz)
+    var q := rgn_biz_quote(id, biz, int(s["running"]))
+    if bool(s["upgrading"]):
+        return {"title": title, "line": "upgrading • %d days • Lv%d open %s%s/mo" % [int(ceil(float(s["days_left"]))), int(s["running"]), "+" if float(q["net"]) >= 0.0 else "", _rgn_money(float(q["net"]))], "state": "building"}
     return {"title": title, "line": "open • %s%s a month" % ["+" if float(q["net"]) >= 0.0 else "", _rgn_money(float(q["net"]))], "state": "open"}
 
 func rgn_registry_text() -> String:
@@ -272,7 +349,7 @@ func rgn_registry_text() -> String:
         var s := rgn_lot_state(String(id))
         var what := "empty"
         if String(s["biz"]) != "":
-            what = String(RGN_LOT_CATALOG.business(String(s["biz"]))["name"]) + ("" if bool(s["open"]) else " (building)")
+            what = "%s Lv%d" % [String(RGN_LOT_CATALOG.level_spec(String(s["biz"]), int(s["level"]))["name"]), int(s["level"])] + ("" if float(s["days_left"]) <= 0.0 else " (building)")
         lines.append("LOT %s (%s): YOU, freehold %.1f acres • %s" % [String(lot_def["name"]), String(lot_def["region"]), rgn_lot_acres(String(id)), what])
     if lines.is_empty():
         return text
@@ -308,15 +385,16 @@ func _rgn_codex_lot(id: String) -> Dictionary:
         _rgn_row(card2, "WORTH", _rgn_money(rgn_lot_sale_value(id)))
         _rgn_row(card2, "HOW", "press E on the lot to build a business on it", dim)
         return card2
-    var b := RGN_LOT_CATALOG.business(biz)
-    var q2 := rgn_biz_quote(id, biz)
+    var b := RGN_LOT_CATALOG.level_spec(biz, int(s["level"]))
+    var q2 := rgn_biz_quote(id, biz, maxi(1, int(s["running"])))
     var title := RGN_LOT_CATALOG.title(biz, _rgn_company())
-    var sub := "%s  •  %s" % [String(b["name"]).to_upper(), "OPEN" if bool(s["open"]) else "UNDER CONSTRUCTION"]
+    var sub := "%s Lv%d  •  %s" % [String(b["name"]).to_upper(), int(s["level"]), "UPGRADING" if bool(s["upgrading"]) else ("OPEN" if bool(s["open"]) else "UNDER CONSTRUCTION")]
     var card3 := _rgn_card(title, sub, green if bool(s["open"]) else gold)
     _rgn_row(card3, "OWNER", "%s (you) • land and business" % _rgn_company(), green)
     _rgn_row(card3, "LOT", "%s • %.1f acres, %s" % [String(lot_def["name"]), rgn_lot_acres(id), String(lot_def["region"])])
-    if not bool(s["open"]):
-        _rgn_row(card3, "STATUS", "building, %d%% done • opens in %d days" % [int(float(s["progress"]) * 100.0), int(ceil(float(s["days_left"])))], gold)
+    if float(s["days_left"]) > 0.0:
+        _rgn_row(card3, "STATUS", "building, %d%% done • %s in %d days" % [int(float(s["progress"]) * 100.0), "Lv%d opens" % int(s["level"]) if bool(s["upgrading"]) else "opens", int(ceil(float(s["days_left"])))], gold)
+    _rgn_row(card3, "SIZE", "Lv%d of %d • this lot has room up to Lv%d" % [int(s["level"]), int(s["levels"]), int(s["max_level"])])
     _rgn_row(card3, "REVENUE", "%s a month%s" % [_rgn_money(float(q2["revenue"])), ("  (region fit x%.2f)" % float(q2["fit"])) if absf(float(q2["fit"]) - 1.0) > 0.01 else ""])
     _rgn_row(card3, "COSTS", "upkeep %s • power %s a month" % [_rgn_money(float(q2["upkeep"])), _rgn_money(float(q2["energy"]))], Color("ff9f6b"))
     _rgn_row(card3, "NET", "%s a month%s" % [_rgn_money(float(q2["net"])), "" if bool(s["open"]) else " once open"], green if float(q2["net"]) >= 0.0 else Color("ff6b6b"))
