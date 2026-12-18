@@ -75,7 +75,16 @@ func _run() -> void:
 	if String(world.call("vehicle_riding")) != "" or float(world.call("vehicle_speed_scale")) != 1.0:
 		_fail("V did not get off")
 		return
-	world.call("vehicle_buy", "ebike")
+	# The e-bike is gone: it cannot be bought, and an old save's is dropped.
+	if not String(world.call("vehicle_buy", "ebike")).begins_with("No such"):
+		_fail("the e-bike can still be bought")
+		return
+	player["vehicles"] = ["ebike", "motorcycle"]
+	player["riding"] = "ebike"
+	if (world.call("vehicle_owned") as Array) != ["motorcycle"] or String(world.call("vehicle_riding")) != "":
+		_fail("an old save's e-bike was not dropped")
+		return
+	player["vehicles"] = ["motorcycle"]
 	world.call("vehicle_dismount")
 	world.call("vehicle_ride", "motorcycle")
 	world.call("vehicle_toggle")
@@ -107,7 +116,7 @@ func _run() -> void:
 
 	# Riders sit on the bike: hips on the seat, at a height that matches
 	# the figure (the vehicle scale), whichever way they face.
-	for kind in ["ebike", "motorcycle"]:
+	for kind in ["motorcycle"]:
 		for f in ["left", "right", "up", "down"]:
 			var hip: Vector2 = VehicleArt.seat_point(Vector2.ZERO, kind, f)
 			if hip.y > -40.0 or hip.y < -70.0 or absf(hip.x) > 24.0:

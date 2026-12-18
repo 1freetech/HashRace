@@ -6959,11 +6959,17 @@ const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
 
+## Owned vehicles still in the catalog (an old save's e-bike is dropped).
 func vehicle_owned() -> Array:
-    return (player.get("vehicles", []) as Array).duplicate()
+    var out: Array = []
+    for k in (player.get("vehicles", []) as Array):
+        if not VEHICLES.info(String(k)).is_empty():
+            out.append(String(k))
+    return out
 
 func vehicle_riding() -> String:
-    return String(player.get("riding", ""))
+    var r := String(player.get("riding", ""))
+    return r if not VEHICLES.info(r).is_empty() else ""
 
 func vehicle_color(kind: String) -> Color:
     return Color(VEHICLES.info(kind).get("color", Color.WHITE))

@@ -38,8 +38,11 @@ func _draw() -> void:
 			var row1 := ["right", "left", "down", "up"]
 			for i in range(4):
 				VehicleArt.draw_ride(self, Vector2(90.0 + float(i) * 120.0, 190), "motorcycle", row1[i], Color("d8483a"), t, true, figure)
-			for i2 in range(4):
-				VehicleArt.draw_ride(self, Vector2(90.0 + float(i2) * 120.0, 400), "ebike", row1[i2], Color("2fbf71"), t, true, figure)
+			# The motorcycle with no rider, both sides.
+			VehicleArt.draw_ride(self, Vector2(110.0, 400), "motorcycle", "right", Color("d8483a"), t, false, null)
+			VehicleArt.draw_ride(self, Vector2(250.0, 400), "motorcycle", "left", Color("2a5d8f"), t, false, null)
+			VehicleArt.draw_ride(self, Vector2(370.0, 400), "motorcycle", "down", Color("2a5d8f"), t, false, null)
+			VehicleArt.draw_ride(self, Vector2(470.0, 400), "motorcycle", "up", Color("2a5d8f"), t, false, null)
 			VehicleArt.draw_ride(self, Vector2(620, 190), "car", "down", Color("2a5d8f"), t, true, figure)
 			VehicleArt.draw_ride(self, Vector2(620, 400), "car", "up", Color("2a5d8f"), t, true, figure)
 		"buildings":

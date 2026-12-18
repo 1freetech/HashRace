@@ -1,14 +1,13 @@
 extends RefCounted
 
 # v0.205 Personal vehicles. You buy them once and ride them anywhere you
-# can walk, steering them yourself (WASD); V gets on and off.
+# can walk, steering them yourself (WASD); V gets on and off. v0.207 dropped
+# the e-bike: the motorcycle and the company car remain.
 
-const ORDER := ["ebike", "motorcycle", "car"]
+const ORDER := ["motorcycle", "car"]
 
 ## speed = top speed as a multiple of walking (PlayerWalker.SPEED).
 const KINDS := {
-    "ebike": {"name": "E-bike", "price": 1800.0, "speed": 1.7, "color": Color("2fbf71"),
-        "blurb": "Quiet, cheap, rides on paths and grass."},
     "motorcycle": {"name": "Motorcycle", "price": 14000.0, "speed": 2.6, "color": Color("d8483a"),
         "blurb": "Fast and nimble: twice and a half walking pace."},
     "car": {"name": "Company Car", "price": 42000.0, "speed": 3.3, "color": Color("2a5d8f"),

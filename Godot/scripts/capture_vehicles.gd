@@ -1,6 +1,6 @@
 extends SceneTree
 
-# v0.205 proof: personal vehicles (e-bike, motorcycle, company car) ridden in
+# v0.205 proof: personal vehicles (motorcycle, company car) ridden in
 # HQ City and on a region map in every facing with the rider seated, the
 # vehicle dealer, and the rider beside the traffic (one vehicle scale).
 #   xvfb-run -a godot --path Godot --rendering-method gl_compatibility --script res://scripts/capture_vehicles.gd
@@ -42,7 +42,6 @@ func _run() -> void:
 	world.call("open_vehicle_shop")
 	await _settle(4)
 	_shot("dealer")
-	world.call("vehicle_buy", "ebike")
 	world.call("vehicle_buy", "motorcycle")
 	world.call("vehicle_buy", "car")
 	(world.get("vehicle_shop") as CanvasLayer).call("_rebuild")
@@ -51,7 +50,7 @@ func _run() -> void:
 	(world.get("vehicle_shop") as CanvasLayer).visible = false
 
 	# HQ City: each vehicle, side and front.
-	for kind in ["ebike", "motorcycle", "car"]:
+	for kind in ["motorcycle", "car"]:
 		world.call("vehicle_ride", kind)
 		for f in ["right", "down"]:
 			world.set("rep_facing", f)
@@ -72,7 +71,7 @@ func _run() -> void:
 	await _settle(6)
 	# On the pavement of Ridge Avenue's crossing road, by the traffic.
 	var spot := Vector2(1380.0, 676.0)
-	for kind in ["ebike", "motorcycle", "car"]:
+	for kind in ["motorcycle", "car"]:
 		world.call("vehicle_ride", kind)
 		for f in ["left", "right", "up", "down"]:
 			region.set("rep_pos", spot + Vector2(0.0, 40.0))
