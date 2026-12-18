@@ -15,6 +15,7 @@ extends RefCounted
 # the same scenery pieces the maps use, so it looks like it belongs there.
 
 const SiteCampus = preload("res://scripts/site_campus.gd")
+const FStaff = preload("res://systems/franchise_staff.gd")
 
 ## Area of one acre on the map, in px^2.
 const ACRE_PX := 40000.0
@@ -88,7 +89,52 @@ const BUSINESSES: Array = [
     {"id": "hosting", "name": "Hosting Yard (1 MW)", "short": "HOSTING", "cost": 520000.0, "days": 35.0, "rev": 15000.0, "upkeep": 4000.0, "kw": 0.0, "load": 0.92,
         "host_kw": 1000.0, "ground": "gravel", "fit": {"southeast": 1.2, "northwest": 1.1},
         "blurb": "Containers of clients' miners. They pay a monthly fee and the hosting rate per kWh (at least your power cost + 1.5¢); you pay the grid."},
+    {"id": "training", "name": "Training Facility", "short": "TRAINING", "cost": 25000.0, "days": 14.0, "rev": 0.0, "upkeep": 400.0, "kw": 15.0, "load": 0.5,
+        "ground": "concrete", "fit": {},
+        "blurb": "Where your staff learn: XP x1.00 as a Training Room, up to x2.00 as an Advanced Technology Institute. It grows in place, one level at a time, if the lot is big enough. One per company."},
 ]
+
+## The training facility, level by level (cost and XP multiplier come from
+## franchise_staff.gd FACILITIES). Each level is a bigger campus and needs a
+## lot with room for it: build-zone width (lot width - 28 px) and acres.
+## days = build time; upkeep a month; kw drawn while open.
+const TRAINING := [
+    {},
+    {"days": 14.0, "upkeep": 400.0, "kw": 15.0, "min_w": 150.0, "min_acres": 0.0},
+    {"days": 30.0, "upkeep": 2500.0, "kw": 60.0, "min_w": 260.0, "min_acres": 1.4},
+    {"days": 60.0, "upkeep": 12000.0, "kw": 200.0, "min_w": 352.0, "min_acres": 2.4},
+    {"days": 120.0, "upkeep": 60000.0, "kw": 600.0, "min_w": 392.0, "min_acres": 3.0},
+    {"days": 180.0, "upkeep": 200000.0, "kw": 1500.0, "min_w": 432.0, "min_acres": 3.6},
+]
+
+static func training_spec(level: int) -> Dictionary:
+    var lv := clampi(level, 1, TRAINING.size() - 1)
+    var spec: Dictionary = (TRAINING[lv] as Dictionary).duplicate()
+    var fac := FStaff.facility(lv)
+    spec["level"] = lv
+    spec["name"] = String(fac["name"])
+    spec["cost"] = float(fac["cost"])
+    spec["mult"] = float(fac["mult"])
+    return spec
+
+## Whether a training facility of `level` fits on the lot.
+static func training_fits(lot_def: Dictionary, level: int) -> bool:
+    if lot_def.is_empty() or level < 1 or level >= TRAINING.size():
+        return false
+    var spec: Dictionary = TRAINING[level]
+    var r: Rect2 = lot_def["rect"]
+    return r.size.x - 28.0 >= float(spec["min_w"]) and acres(lot_def) >= float(spec["min_acres"])
+
+## The biggest training facility the lot can hold (0 if none).
+static func training_max_level(lot_def: Dictionary) -> int:
+    var best := 0
+    for lv in range(1, TRAINING.size()):
+        if training_fits(lot_def, lv):
+            best = lv
+    return best
+
+## The building names on a training campus, by level.
+const TRAINING_SIGNS := ["", "TRAINING", "TECH LAB", "ACADEMY", "UNIVERSITY", "INSTITUTE"]
 
 ## Solar capacity factor by region (sunshine).
 const SUN := {"southwest": 0.29, "south": 0.24, "east": 0.21, "southeast": 0.22, "northeast": 0.2, "northwest": 0.19, "north": 0.19, "west": 0.22}
@@ -208,7 +254,7 @@ static func _hits(box: Rect2, rects: Array) -> bool:
 ## dicts]}. A decor may carry "box" (its drawn rect, for overlap tests) and
 ## "main" (the building a site raises as a steel frame first).
 ## progress < 1 draws the building site instead.
-static func compose(lot_def: Dictionary, biz_id: String, company: String, progress: float) -> Dictionary:
+static func compose(lot_def: Dictionary, biz_id: String, company: String, progress: float, level: int = 1) -> Dictionary:
     var r: Rect2 = lot_def["rect"]
     var z := zones(r)
     var a: Rect2 = z["a"]
@@ -303,6 +349,9 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 if zone.end.x - 58.0 - 70.0 * float(k2 + 1) > zone.position.x + w + 40.0:
                     decor.append({"kind": "cooler", "pos": Vector2(zone.end.x - 58.0 - 70.0 * float(k2 + 1), by), "w": 60.0, "idx": k2})
             _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "car", "van", "car"])
+        "training":
+            _training_campus(decor, r, zone, a, by, brand_name, clampi(level, 1, TRAINING.size() - 1), sd)
+            _cars(decor, cars_x0, a.end.x - 6.0, front_y, sd, ["car", "van", "car", "car"])
         "hosting":
             var kva2 := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
             decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva2})
@@ -311,6 +360,56 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
     if progress >= 1.0:
         return {"ground": ground, "decor": decor}
     return _building_site(lot_def, z, decor, progress)
+
+## A training campus, laid out left to right along the back of the lot:
+## Lv1 a small training hall, Lv2 a tech lab, Lv3 an academy tower and lab,
+## Lv4 a bigger stepped tower and research hall, Lv5 a compute centre, the
+## tower and an antenna dish. training_fits() guarantees the room.
+static func _training_campus(decor: Array, r: Rect2, zone: Rect2, a: Rect2, by: float, brand_name: String, level: int, sd: int) -> void:
+    var green := Color("2fbf71")
+    var x := zone.position.x + 8.0
+    var tower_h := clampf(by - r.position.y + 50.0, 130.0, 230.0)
+    match level:
+        1:
+            var w := minf(170.0, zone.size.x - 20.0)
+            decor.append({"kind": "warehouse", "pos": Vector2(roundf(x + w * 0.5), by), "w": w, "wall": 70.0, "roof": 26.0,
+                "name": "%s TRAINING" % brand_name, "accent": green, "sd": sd, "main": true, "frame": Vector2(w, 96.0)})
+            x += w + 16.0
+            if (zone.end.x - 4.0 - x) >= 130.0:
+                decor.append({"kind": "picnic", "pos": Vector2(roundf(x + 60.0), by), "umbrella": green})
+        2:
+            var w := minf(210.0, zone.size.x - 40.0)
+            decor.append({"kind": "warehouse", "pos": Vector2(roundf(x + w * 0.5), by), "w": w, "wall": 86.0, "roof": 30.0,
+                "name": "%s TECH LAB" % brand_name, "accent": green, "sd": sd, "main": true, "frame": Vector2(w, 116.0)})
+            x += w + 16.0
+            if (zone.end.x - 4.0 - x) >= 110.0:
+                decor.append({"kind": "bike_rack", "pos": Vector2(roundf(x + 14.0), by), "n": 3, "sd": sd})
+        3, 4:
+            var tw := 130.0 if level == 3 else 140.0
+            decor.append({"kind": "glass_tower", "pos": Vector2(roundf(x + 18.0 + tw * 0.5), by), "w": tw, "h": tower_h if level == 4 else minf(tower_h, 170.0),
+                "style": "stepped" if level == 4 else "flat", "glass": "teal", "name": brand_name, "main": true,
+                "frame": Vector2(tw + 36.0, (tower_h if level == 4 else minf(tower_h, 170.0)) * 0.85)})
+            x += tw + 36.0 + 16.0
+            var lw := minf(170.0 if level == 3 else 200.0, (zone.end.x - 4.0 - x) - 6.0)
+            decor.append({"kind": "warehouse", "pos": Vector2(roundf(x + lw * 0.5), by), "w": lw, "wall": 90.0, "roof": 30.0,
+                "name": "LABS" if level == 3 else "RESEARCH", "accent": green, "sd": sd, "main": true, "frame": Vector2(lw, 120.0)})
+            x += lw + 16.0
+            if (zone.end.x - 4.0 - x) >= 110.0:
+                decor.append({"kind": "bike_rack", "pos": Vector2(roundf(x + 14.0), by), "n": 3, "sd": sd})
+        5:
+            var dw := 200.0
+            decor.append({"kind": "data_center", "pos": Vector2(roundf(x + dw * 0.5), by), "w": dw, "name": "%s INSTITUTE" % brand_name, "accent": green,
+                "main": true, "frame": Vector2(dw, 150.0)})
+            x += dw + 16.0
+            var tw2 := 140.0
+            decor.append({"kind": "glass_tower", "pos": Vector2(roundf(x + 18.0 + tw2 * 0.5), by), "w": tw2, "h": tower_h, "style": "stepped", "glass": "teal",
+                "name": brand_name, "main": true, "frame": Vector2(tw2 + 36.0, tower_h * 0.85)})
+            x += tw2 + 36.0 + 16.0
+            if (zone.end.x - 4.0 - x) >= 60.0:
+                decor.append({"kind": "dish", "pos": Vector2(roundf(x + 30.0), by), "sd": sd})
+                x += 76.0
+            if (zone.end.x - 4.0 - x) >= 110.0:
+                decor.append({"kind": "bike_rack", "pos": Vector2(roundf(x + 14.0), by), "n": 3, "sd": sd})
 
 ## Cars parked side on along the front of the yard, between x0 and x1.
 static func _cars(decor: Array, x0: float, x1: float, y: float, sd: int, kinds: Array) -> void:

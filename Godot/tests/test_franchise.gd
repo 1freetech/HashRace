@@ -81,9 +81,19 @@ func _run() -> void:
 	if not again.contains("still applying"):
 		_fail("training should have a cooldown")
 		return
-	world.call("franchise_upgrade_facility")
+	# The facility stands on a lot you own and opens when it's built.
+	var no_lot: String = world.call("franchise_upgrade_facility")
+	if int(me["facility"]) != 0 or not no_lot.contains("lot"):
+		_fail("a facility needs a lot: " + no_lot)
+		return
+	world.call("rgn_buy_lot", "N2")
+	var started: String = world.call("franchise_upgrade_facility")
+	if int(me["facility"]) != 0 or String(world.call("franchise_facility_lot")) != "N2":
+		_fail("Training Room should be under construction on N2: " + started)
+		return
+	world.call("_rgn_advance", 30.0)
 	if int(me["facility"]) != 1:
-		_fail("Training Room should be built")
+		_fail("Training Room should open once built")
 		return
 	if float(world.call("franchise_xp_mult", "player")) <= 0.9:
 		_fail("facility should lift the XP multiplier")

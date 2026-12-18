@@ -54,7 +54,13 @@ func _on_node_added(node: Node) -> void:
         return
     if enabled and node is Control:
         # Styles are often set just after add_child; restyle at frame end.
-        _restyle.call_deferred(node)
+        # By id: a node freed this same frame must not reach the call.
+        _restyle_id.call_deferred(node.get_instance_id())
+
+func _restyle_id(id: int) -> void:
+    var node := instance_from_id(id) as Node
+    if node != null:
+        _restyle(node)
 
 func _process(delta: float) -> void:
     if not enabled:

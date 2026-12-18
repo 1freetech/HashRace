@@ -690,7 +690,7 @@ func _refresh_lots() -> void:
     var changed := false
     for k in range(lots.size()):
         var s: Dictionary = world.call("rgn_lot_state", String(lots[k]["id"]))
-        var sig := "%s|%s|%.2f" % [str(s["owned"]), String(s["biz"]), snappedf(float(s["progress"]), 0.02)]
+        var sig := "%s|%s|%.2f|%d" % [str(s["owned"]), String(s["biz"]), snappedf(float(s["progress"]), 0.02), int(s.get("level", 0))]
         if sig != String(lot_sigs[k]):
             lot_sigs[k] = sig
             lot_states[k] = s
@@ -705,7 +705,7 @@ func _refresh_lots() -> void:
         var s: Dictionary = lot_states[k]
         if String(s.get("biz", "")) == "":
             continue
-        var comp := LotCatalog.compose(lots[k], String(s["biz"]), company, 1.0 if bool(s["open"]) else float(s["progress"]))
+        var comp := LotCatalog.compose(lots[k], String(s["biz"]), company, 1.0 if bool(s["open"]) else float(s["progress"]), int(s.get("level", 1)))
         lot_ground.append_array(comp["ground"])
         for raw in comp["decor"]:
             var d: Dictionary = (raw as Dictionary).duplicate()
@@ -1256,6 +1256,12 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
         for bid in LotCatalog.ids():
             var bd: Dictionary = LotCatalog.business(String(bid))
             var q: Dictionary = _w("rgn_biz_quote", [id, String(bid)])
+            if String(bid) == "training":
+                var top := LotCatalog.training_max_level(ld)
+                var elsewhere := String(_w("franchise_facility_lot", [])) != ""
+                actions.append({"label": "TRAINING ROOM (Lv1, room for Lv%d)\n%s • %dd • staff XP" % [top, money.call(float(q["cost"])), int(q["days"])],
+                    "call": _wa("rgn_build_business", [id, "training"]), "disabled": cash < float(q["cost"]) or elsewhere})
+                continue
             actions.append({"label": "%s\n%s • %dd • %s/mo" % [String(bd["name"]).to_upper(), money.call(float(q["cost"])), int(q["days"]), money.call(float(q["net"]))],
                 "call": _wa("rgn_build_business", [id, String(bid)]), "disabled": cash < float(q["cost"])})
         actions.append({"label": "SELL THE LOT\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
@@ -1269,9 +1275,32 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
     panel_body.text = "%s  •  %s\n%s\nRevenue %s a month • upkeep %s • power %s • NET %s a month%s." % [
         String(b["name"]), status, String(b["blurb"]), money.call(float(q2["revenue"])), money.call(float(q2["upkeep"])), money.call(float(q2["energy"])),
         money.call(float(q2["net"])), "" if bool(s["open"]) else " once open"]
+    if biz == "training":
+        _training_lot(id, ld, s, actions, money, cash)
     var armed := String(world.get("rgn_demolish_armed")) == id
     actions.append({"label": ("CONFIRM: DEMOLISH\nno money back" if armed else "DEMOLISH\n%s" % String(b["name"]).to_upper()), "call": _wa("rgn_demolish_business", [id])})
     actions.append({"label": "SELL LOT AND BUSINESS\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
+
+## Your training facility's lot: what it is now, and the next level if the
+## lot has room for it.
+func _training_lot(id: String, ld: Dictionary, s: Dictionary, actions: Array, money: Callable, cash: float) -> void:
+    var level := int(s.get("level", 1))
+    var spec := LotCatalog.training_spec(level)
+    var top := LotCatalog.training_max_level(ld)
+    panel_body.text += "\n%s Lv%d: staff XP x%.2f. This lot has room up to Lv%d." % [String(spec["name"]), level, float(spec["mult"]), top]
+    if not bool(s["open"]):
+        return
+    if level >= 5:
+        return
+    if level + 1 > top:
+        var lots_for: Array = _w("franchise_lots_for_level", [level + 1])
+        var shown: Array = lots_for.slice(0, 3)
+        var more := "" if lots_for.size() <= 3 else " +%d more" % (lots_for.size() - 3)
+        panel_body.text += " Lv%d needs a bigger lot: %s%s (TRAINING tab lists them all)." % [level + 1, ", ".join(shown), more]
+        return
+    var q: Dictionary = _w("franchise_facility_quote", [level + 1])
+    actions.append({"label": "UPGRADE: %s Lv%d\n%s • %dd • XP x%.2f" % [String(q["name"]).to_upper(), level + 1, money.call(float(q["cost"])), int(ceil(float(q["days"]))), float(q["mult"])],
+        "call": _wa("rgn_build_business", [id, "training"]), "disabled": cash < float(q["cost"])})
 
 func _open_site(i: int, actions: Array, money: Callable) -> void:
     var biome: Dictionary = Catalog.site_def(i)

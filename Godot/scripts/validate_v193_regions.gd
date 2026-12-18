@@ -48,6 +48,31 @@ func _check_lots(world: Node) -> bool:
                     if not lr.grow(2.0).has_point(d["pos"]):
                         _fail("%s on lot %s puts a %s outside the lot at %s" % [String(bid), String(l["id"]), String(d["kind"]), str(d["pos"])])
                         return false
+        # v0.203: the training facility grows in place; every level the
+        # lot has room for must lay out inside it without buildings overlapping.
+        for lv in range(1, 6):
+            if not lot_catalog.training_fits(l, lv):
+                continue
+            var tc: Dictionary = lot_catalog.compose(l, "training", "Vantablock Mining", 1.0, lv)
+            var spans: Array = []
+            for d in tc["decor"]:
+                if not known.has(String(d["kind"])):
+                    _fail("training Lv%d on lot %s uses unknown scenery %s" % [lv, String(l["id"]), String(d["kind"])])
+                    return false
+                if not lr.grow(2.0).has_point(d["pos"]):
+                    _fail("training Lv%d on lot %s puts a %s outside the lot at %s" % [lv, String(l["id"]), String(d["kind"]), str(d["pos"])])
+                    return false
+                if bool(d.get("main", false)):
+                    var fw := float((d["frame"] as Vector2).x)
+                    var x0 := float((d["pos"] as Vector2).x) - fw * 0.5
+                    if x0 < lr.position.x - 2.0 or x0 + fw > lr.end.x + 2.0:
+                        _fail("training Lv%d on lot %s: %s spills off the lot" % [lv, String(l["id"]), String(d.get("name", d["kind"]))])
+                        return false
+                    for sp in spans:
+                        if x0 < float(sp.y) - 1.0 and x0 + fw > float(sp.x) + 1.0:
+                            _fail("training Lv%d on lot %s: buildings overlap" % [lv, String(l["id"])])
+                            return false
+                    spans.append(Vector2(x0, x0 + fw))
 
     var player: Dictionary = world.get("player")
     player["cash"] = 5.0e10

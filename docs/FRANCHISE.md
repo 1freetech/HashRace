@@ -1,4 +1,4 @@
-# Franchise & Player Development (v0.201, front office v0.202)
+# Franchise & Player Development (v0.201, front office v0.202, facility on your lot v0.203)
 
 Statistics, league leaders, awards, staff development and corporate growth
 form one loop:
@@ -133,16 +133,29 @@ more). Undrafted graduates become free agents.
 The first F7 brings BOLT over for a tour of the front office, and BOLT
 calls you over when each draft class is announced. Esc skips.
 
-## Training facilities
+## Training facilities (on your land since v0.203)
 
-| Level | Cost | XP multiplier |
-| --- | --- | --- |
-| none | - | 0.85× |
-| 1 | $25K | 1.00× |
-| 2 | $150K | 1.25× |
-| 3 | $750K | 1.50× |
-| 4 | $5M | 1.75× |
-| 5 | $25M | 2.00× |
+The facility is a real building on a lot you own, one per company. Buy an
+open lot (G world map, or walk up to a FOR SALE sign), then build a
+TRAINING ROOM there from the lot menu or the TRAINING tab. It grows in place,
+one level at a time, as long as the lot is big enough. While an upgrade is
+under construction staff keep training at the level below.
+
+| Level | Building | Cost | XP | Build | Upkeep/mo | Power | Lot needed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none | - | - | 0.85× | - | - | - | - |
+| 1 | Training Room | $25K | 1.00× | 14d | $400 | 15 kW | any lot |
+| 2 | Technical Laboratory | $150K | 1.25× | 30d | $2.5K | 60 kW | 1.4+ acres |
+| 3 | Engineering Academy | $750K | 1.50× | 60d | $12K | 200 kW | 2.4+ acres |
+| 4 | Research University | $5M | 1.75× | 120d | $60K | 600 kW | 3.0+ acres |
+| 5 | Advanced Technology Institute | $25M | 2.00× | 180d | $200K | 1.5 MW | 3.6+ acres |
+
+Bigger levels also need a wide enough frontage. Lv3 fits most lots; Lv4 needs Lakeside Woods, Windmill Flat, Exchange Green,
+Broker's Meadow, Greenhouse Rise or Harbour View; Lv5 only the last three.
+The TRAINING tab lists every lot with the highest level it holds and its
+price. Your construction staff make the build cheaper and faster. Demolishing
+the building or selling the lot takes the facility away. Saves from before
+v0.203 that had a facility with no lot get its full cost refunded.
 
 XP comes from daily operations, repairs, builds, security incidents, research
 and formal training (one course per employee every 60 days). Rivals upgrade

@@ -9,6 +9,7 @@ extends CanvasLayer
 const FStaff = preload("res://systems/franchise_staff.gd")
 const FLeague = preload("res://systems/franchise_league.gd")
 const FContracts = preload("res://systems/franchise_contracts.gd")
+const LotCatalog = preload("res://scripts/lot_catalog.gd")
 const GREEN := Color("39ff14")
 const ORANGE := Color("ff7a1a")
 const DIM := Color("7fae8a")
@@ -686,30 +687,61 @@ func _draft_pass() -> void:
 func _training() -> void:
     var level := int(_me().get("facility", 0))
     _lbl(body, "TRAINING FACILITIES", Vector2(0, 0), Vector2(600, 26), 18, ORANGE)
-    _lbl(body, "LEVEL", Vector2(0, 40), Vector2(80, 20), 12, DIM)
-    _lbl(body, "FACILITY", Vector2(90, 40), Vector2(330, 20), 12, DIM)
-    _lbl(body, "COST", Vector2(430, 40), Vector2(140, 20), 12, DIM)
-    _lbl(body, "XP MULTIPLIER", Vector2(580, 40), Vector2(160, 20), 12, DIM)
-    for f in FStaff.FACILITIES:
-        var lv := int(f["level"])
-        if lv == 0:
-            continue
-        var y := 40 + lv * 36
+    _lbl(body, "LEVEL", Vector2(0, 34), Vector2(60, 20), 12, DIM)
+    _lbl(body, "FACILITY", Vector2(64, 34), Vector2(300, 20), 12, DIM)
+    _lbl(body, "COST", Vector2(368, 34), Vector2(110, 20), 12, DIM)
+    _lbl(body, "XP", Vector2(482, 34), Vector2(70, 20), 12, DIM)
+    _lbl(body, "BUILD", Vector2(556, 34), Vector2(70, 20), 12, DIM)
+    _lbl(body, "LOT NEEDED", Vector2(630, 34), Vector2(140, 20), 12, DIM)
+    for lv in range(1, 6):
+        var spec := LotCatalog.training_spec(lv)
+        var y := 34 + lv * 30
         var col := ORANGE if lv == level else (GREEN if lv < level else DIM)
-        _lbl(body, "Lv. %d" % lv, Vector2(0, y), Vector2(80, 26), 15, col)
-        _lbl(body, String(f["name"]) + ("  ◀ YOURS" if lv == level else ""), Vector2(90, y), Vector2(330, 26), 15, col)
-        _lbl(body, _money(float(f["cost"])), Vector2(430, y), Vector2(140, 26), 15, col)
-        _lbl(body, "%.2f×" % float(f["mult"]), Vector2(580, y), Vector2(160, 26), 15, col)
-    if level < 5:
-        var nxt := FStaff.facility(level + 1)
-        _btn(body, "BUILD %s  (%s)" % [String(nxt["name"]).to_upper(), _money(float(nxt["cost"]))], Vector2(0, 270), Vector2(560, 36), _build_facility, 13)
+        _lbl(body, "Lv. %d" % lv, Vector2(0, y), Vector2(60, 24), 14, col)
+        _lbl(body, String(spec["name"]) + ("  ◀ YOURS" if lv == level else ""), Vector2(64, y), Vector2(300, 24), 14, col)
+        _lbl(body, _money(float(spec["cost"])), Vector2(368, y), Vector2(110, 24), 14, col)
+        _lbl(body, "%.2f×" % float(spec["mult"]), Vector2(482, y), Vector2(70, 24), 14, col)
+        _lbl(body, "%dd" % int(spec["days"]), Vector2(556, y), Vector2(70, 24), 14, col)
+        _lbl(body, "any lot" if float(spec["min_acres"]) <= 0.0 else "%.1f+ acres" % float(spec["min_acres"]), Vector2(630, y), Vector2(140, 24), 14, col)
+    # Where yours stands, and the button for the next step.
+    var at: String = world.call("franchise_facility_lot")
+    var y2 := 214
+    _lbl(body, "YOUR FACILITY", Vector2(0, y2), Vector2(400, 22), 15, ORANGE)
+    if at != "":
+        var st: Dictionary = world.call("rgn_lot_state", at)
+        var ld := LotCatalog.lot(at)
+        var spec2 := LotCatalog.training_spec(int(st["level"]))
+        var top := LotCatalog.training_max_level(ld)
+        var state_text := "open" if bool(st["open"]) else "under construction, %d days left (staff train at Lv%d meanwhile)" % [int(ceil(float(st["days_left"]))), int(st["level"]) - 1]
+        _wrap(body, "%s Lv%d on %s (%s, %.1f acres): %s. This lot has room up to Lv%d.\nUpkeep %s a month plus power." % [String(spec2["name"]), int(st["level"]), String(ld["name"]),
+            String(ld["region"]), LotCatalog.acres(ld), state_text, top, _money(float(spec2["upkeep"]))], Vector2(0, y2 + 24), Vector2(770, 48), 13)
+        var nxt := int(st["level"]) + 1
+        if bool(st["open"]) and nxt <= 5:
+            if nxt <= top:
+                var q: Dictionary = world.call("franchise_facility_quote", nxt)
+                _btn(body, "UPGRADE TO %s  (%s, %dd)" % [String(q["name"]).to_upper(), _money(float(q["cost"])), int(ceil(float(q["days"])))], Vector2(0, y2 + 78), Vector2(620, 34), _build_facility, 13)
+            else:
+                _wrap(body, "No room here for a %s. Lots that fit: %s." % [String(LotCatalog.training_spec(nxt)["name"]), ", ".join(world.call("franchise_lots_for_level", nxt))], Vector2(0, y2 + 78), Vector2(770, 40), 12, ORANGE)
     else:
-        _lbl(body, "You run the best training institute in the league.", Vector2(0, 276), Vector2(560, 24), 14, ORANGE)
+        _wrap(body, "None yet. A training facility stands on a lot you own: buy one on a region map (press G, walk onto a lot and press E), then build here or from the lot itself. It grows in place, so pick a lot with room for the level you want.", Vector2(0, y2 + 24), Vector2(770, 48), 13)
+        _btn(body, "BUILD A TRAINING ROOM ON YOUR LOT  (%s)" % _money(float(world.call("franchise_facility_quote", 1)["cost"])), Vector2(0, y2 + 78), Vector2(620, 34), _build_facility, 13)
     var mult: float = world.call("franchise_xp_mult", "player")
-    _wrap(body, "Your XP multiplier: %.2f× (facility × leadership × alumni trainers). Without a facility staff learn at 0.85×.\n\nXP SOURCES\n• Daily operations: every employee, every day\n• Repairs: the best diagnostics/electrical/mechanical person, +40\n• Construction projects: your best builder, +80 per site or module finished\n• Security incidents: the cyber/network responder, +60\n• Research: semiconductor engineers earn chip-development points toward patents\n• Formal training: +100 XP per course, every 60 days per employee" % mult, Vector2(0, 320), Vector2(760, 300), 13)
+    _wrap(body, "Your XP multiplier: %.2f× (facility × leadership × alumni trainers). Without a facility staff learn at 0.85×. Your construction staff make builds cheaper and faster.\n\nXP SOURCES\n• Daily operations: every employee, every day\n• Repairs: the best diagnostics/electrical/mechanical person, +40\n• Construction projects: your best builder, +80 per site or module finished\n• Security incidents: the cyber/network responder, +60\n• Research: semiconductor engineers earn chip-development points toward patents\n• Formal training: +100 XP per course, every 60 days per employee" % mult, Vector2(0, y2 + 126), Vector2(770, 300), 12)
+    # Every lot and the biggest facility it could hold.
     var x := 800
-    _lbl(body, "RIVAL FACILITIES", Vector2(x, 0), Vector2(500, 24), 16, ORANGE)
-    var y2 := 34
+    _lbl(body, "WHERE IT CAN GO", Vector2(x, 0), Vector2(500, 24), 16, ORANGE)
+    var y3 := 30
+    var sites: Array = world.call("franchise_facility_sites")
+    for site in sites.slice(0, 15):
+        var mine := bool(site["owned"])
+        var what := "for sale %s" % _money(float(site["price"]))
+        if mine:
+            what = "YOURS, empty" if String(site["biz"]) == "" else "YOURS: %s" % String(LotCatalog.business(String(site["biz"]))["short"]).to_lower()
+        _lbl(body, "%s (%s)  %.1f ac  •  up to Lv%d  •  %s" % [String(site["name"]), String(site["region"]), float(site["acres"]), int(site["max"]), what],
+            Vector2(x, y3), Vector2(530, 20), 11, ORANGE if mine else GREEN)
+        y3 += 21
+    _lbl(body, "RIVAL FACILITIES", Vector2(x, y3 + 10), Vector2(500, 24), 15, ORANGE)
+    y3 += 36
     for key in _fr().get("companies", {}):
         if String(key) == "player":
             continue
@@ -717,8 +749,8 @@ func _training() -> void:
         if not bool(c.get("active", true)):
             continue
         var f := FStaff.facility(int(c.get("facility", 0)))
-        _lbl(body, "%s: %s (%d staff, avg %.0f OVR)" % [String(c["name"]), String(f["name"]), (c["staff"] as Array).size(), FStaff.average_ovr(c["staff"])], Vector2(x, y2), Vector2(520, 22), 12)
-        y2 += 26
+        _lbl(body, "%s: %s (%d staff, avg %.0f OVR)" % [String(c["name"]), String(f["name"]), (c["staff"] as Array).size(), FStaff.average_ovr(c["staff"])], Vector2(x, y3), Vector2(530, 20), 11)
+        y3 += 20
 
 func _build_facility() -> void:
     _say(String(world.call("franchise_upgrade_facility")))

@@ -72,7 +72,8 @@ func _draw() -> void:
     var level := int(me.get("facility", 0))
     if level > 0:
         var info: Dictionary = preload("res://systems/franchise_staff.gd").facility(level)
-        var sign := "%s  Lv.%d" % [String(info["name"]).to_upper(), level]
+        var at: String = world.call("franchise_facility_lot") if world.has_method("franchise_facility_lot") else ""
+        var sign := "%s  Lv.%d%s" % [String(info["name"]).to_upper(), level, ("  @ " + String(preload("res://scripts/lot_catalog.gd").lot(at).get("name", "")).to_upper()) if at != "" else ""]
         var sw := font.get_string_size(sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
         draw_rect(Rect2(Vector2(-sw * 0.5 - 6, 6), Vector2(sw + 12, 17)), Color(0, 0, 0, 0.92), true)
         draw_rect(Rect2(Vector2(-sw * 0.5 - 6, 6), Vector2(sw + 12, 17)), GREEN, false, 1.0)

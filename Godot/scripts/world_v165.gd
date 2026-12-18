@@ -5173,6 +5173,8 @@ func _clock_refresh_hud() -> void:
 ## clock; announce each with the time it happened.
 func _rgn_advance(days: float) -> Array:
     var notes: Array = super._rgn_advance(days)
+    if not franchise.is_empty():
+        _fr_sync_facility()
     if clock_quiet:
         for n in notes:
             _rgn_toast("%s  %s" % [GameClock.clock_text(elapsed_campaign_days), String(n)])
@@ -5449,6 +5451,7 @@ func franchise_ensure() -> void:
         if franchise.has("rng_state"):
             franchise_rng.state = int(franchise["rng_state"])
         _fr_contracts_migrate()
+        _fr_sync_facility()
         _fr_refresh_fx()
         return
     franchise_rng.seed = hash("hashrace-franchise-%d-%s" % [int(get_tree().get_meta("hashrace_company_idx", 0)), String(player.get("name", ""))])
@@ -5995,21 +5998,23 @@ func franchise_train(emp_id: int) -> String:
     _refresh_ui()
     return "%s completed training: +%d XP for %s." % [String(emp["name"]), gained, _rgn_money(cost)]
 
+## The TRAINING tab's BUILD/UPGRADE button: the next level on the lot that
+## already holds your facility, or on the roomiest empty lot you own.
 func franchise_upgrade_facility() -> String:
-    var c := _fr_company("player")
-    var level := int(c.get("facility", 0))
-    if level >= 5:
-        return "Your Advanced Technology Institute is the best there is."
-    var next := FStaff.facility(level + 1)
-    if float(player.get("cash", 0.0)) < float(next["cost"]):
-        return "%s costs %s." % [String(next["name"]), _rgn_money(float(next["cost"]))]
-    player["cash"] = float(player["cash"]) - float(next["cost"])
-    c["facility"] = level + 1
-    _refresh_ui()
-    _fr_log("BUILT: %s (XP x%.2f)." % [String(next["name"]), float(next["mult"])])
-    if is_instance_valid(franchise_hq):
-        franchise_hq.queue_redraw()
-    return "%s open: staff earn XP x%.2f." % [String(next["name"]), float(next["mult"])]
+    var at := franchise_facility_lot()
+    if at != "":
+        return franchise_build_facility(at)
+    var best := ""
+    var best_level := 0
+    for id in rgn_lots.keys():
+        var l: Dictionary = rgn_lots[id]
+        var lv := RGN_LOT_CATALOG.training_max_level(RGN_LOT_CATALOG.lot(String(id)))
+        if String(l.get("biz", "")) == "" and lv > best_level:
+            best = String(id)
+            best_level = lv
+    if best == "":
+        return "A training facility needs a lot you own. Press G for the world map, walk onto a lot and press E to buy it."
+    return franchise_build_facility(best)
 
 func franchise_scout_cost() -> float:
     return 5000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
@@ -6781,3 +6786,171 @@ func _fr_process_front_office() -> void:
     if not bolt.is_empty() and not franchise_open() and not (is_instance_valid(dialog_panel) and dialog_panel.visible):
         if _fr_bolt_say(String(bolt["id"]), bolt["pages"]) or DisplayServer.get_name() == "headless":
             franchise["bolt_pending"] = {}
+
+# ==========================================================================
+# v0.203 The training facility stands on a lot you own. It is a lot business
+# ("training" in lot_catalog.gd) that grows in place one level at a time, as
+# far as the lot has room for. Staff train at the last finished level while
+# an upgrade is under construction. One facility per company.
+# ==========================================================================
+
+## The lot your training facility stands on ("" if none).
+func franchise_facility_lot() -> String:
+    for id in rgn_lots.keys():
+        if String((rgn_lots[id] as Dictionary).get("biz", "")) == "training":
+            return String(id)
+    return ""
+
+## Build Lv1 on an empty lot, or the next level where it stands.
+func franchise_build_facility(lot_id: String) -> String:
+    var lot_def := RGN_LOT_CATALOG.lot(lot_id)
+    if lot_def.is_empty():
+        return "No such lot."
+    if not rgn_lots.has(lot_id):
+        return "Buy %s first: walk onto it and press E." % String(lot_def["name"])
+    var l: Dictionary = rgn_lots[lot_id]
+    var here := String(l.get("biz", ""))
+    var at := franchise_facility_lot()
+    if at != "" and at != lot_id:
+        return "Your training facility is at %s. Upgrade it there, or demolish it first." % String(RGN_LOT_CATALOG.lot(at)["name"])
+    if here != "" and here != "training":
+        return "%s already has a %s." % [String(lot_def["name"]), String(RGN_LOT_CATALOG.business(here)["name"])]
+    if here == "training" and float(l.get("days_left", 0.0)) > 0.0:
+        return "The %s is still under construction (%d days)." % [String(RGN_LOT_CATALOG.training_spec(int(l.get("level", 1)))["name"]), int(ceil(float(l["days_left"])))]
+    var level := (int(l.get("level", 1)) + 1) if here == "training" else 1
+    if level > 5:
+        return "Your Advanced Technology Institute is the best there is."
+    if not RGN_LOT_CATALOG.training_fits(lot_def, level):
+        var spec0 := RGN_LOT_CATALOG.training_spec(level)
+        return "%s (%.1f acres) has no room for a %s: it needs %.1f+ acres and a wider plot. Lots that fit: %s." % [String(lot_def["name"]), rgn_lot_acres(lot_id),
+            String(spec0["name"]), float(spec0["min_acres"]), ", ".join(franchise_lots_for_level(level))]
+    var q := franchise_facility_quote(level)
+    if float(player.get("cash", 0.0)) < float(q["cost"]):
+        return "The %s costs %s." % [String(q["name"]), _rgn_money(float(q["cost"]))]
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    l["biz"] = "training"
+    l["level"] = level
+    l["days_left"] = float(q["days"])
+    l["built"] = float(l.get("built", 0.0)) + float(q["cost"])
+    rgn_lots[lot_id] = l
+    _fr_sync_facility()
+    _fr_log("BUILDING: %s on %s for %s, open in %d days.%s" % [String(q["name"]), String(lot_def["name"]), _rgn_money(float(q["cost"])), int(ceil(float(q["days"]))),
+        "  Staff keep training at Lv%d meanwhile." % (level - 1) if level > 1 else ""])
+    _refresh_ui()
+    return "Building a %s on %s: %s, open in %d days (XP x%.2f)." % [String(q["name"]), String(lot_def["name"]), _rgn_money(float(q["cost"])), int(ceil(float(q["days"]))), float(q["mult"])]
+
+## Cost and build days (your construction staff cut both), upkeep and power.
+func franchise_facility_quote(level: int) -> Dictionary:
+    var spec := RGN_LOT_CATALOG.training_spec(level)
+    var bm := float(franchise_effects("player").get("build_mult", 1.0)) if not franchise.is_empty() else 1.0
+    spec["cost"] = roundf(float(spec["cost"]) * bm / 100.0) * 100.0
+    spec["days"] = float(spec["days"]) * bm
+    return spec
+
+## Names of the lots with room for a facility of `level`.
+func franchise_lots_for_level(level: int) -> Array:
+    var out: Array = []
+    for l in RGN_LOT_CATALOG.all_lots():
+        if RGN_LOT_CATALOG.training_fits(l, level):
+            out.append("%s (%s)" % [String(l["name"]), String(l["region"])])
+    return out
+
+## Every lot with what it could hold, for the TRAINING tab.
+func franchise_facility_sites() -> Array:
+    var out: Array = []
+    for l in RGN_LOT_CATALOG.all_lots():
+        var id := String(l["id"])
+        var st := rgn_lot_state(id)
+        out.append({"id": id, "name": String(l["name"]), "region": String(l["region"]), "acres": rgn_lot_acres(id), "max": RGN_LOT_CATALOG.training_max_level(l),
+            "owned": bool(st["owned"]), "biz": String(st["biz"]), "price": rgn_lot_price(id)})
+    out.sort_custom(func(a, b) -> bool: return int(a["max"]) > int(b["max"]) or (int(a["max"]) == int(b["max"]) and float(a["price"]) < float(b["price"])))
+    return out
+
+## The franchise level is whatever has finished building on the lot. Old
+## saves with a facility but no lot get its cost back: it has to stand
+## somewhere you own now.
+func _fr_sync_facility() -> void:
+    var c := _fr_company("player")
+    if c.is_empty():
+        return
+    var at := franchise_facility_lot()
+    var level := 0
+    if at != "":
+        var l: Dictionary = rgn_lots[at]
+        level = int(l.get("level", 1))
+        if float(l.get("days_left", 0.0)) > 0.0:
+            level -= 1
+    elif int(c.get("facility", 0)) > 0 and not bool(franchise.get("facility_on_lot", false)):
+        var refund := 0.0
+        for lv in range(1, int(c["facility"]) + 1):
+            refund += float(FStaff.facility(lv)["cost"])
+        player["cash"] = float(player.get("cash", 0.0)) + refund
+        _fr_log("TRAINING FACILITY: it now has to stand on a lot you own. %s refunded; build it on a lot from FRANCHISE > TRAINING." % _rgn_money(refund))
+    franchise["facility_on_lot"] = true
+    if int(c.get("facility", 0)) != level:
+        if level > int(c.get("facility", 0)) and at != "":
+            var spec := RGN_LOT_CATALOG.training_spec(level)
+            _fr_log("OPEN: %s Lv%d at %s. Staff XP x%.2f." % [String(spec["name"]), level, String(RGN_LOT_CATALOG.lot(at)["name"]), float(spec["mult"])])
+        c["facility"] = level
+        _fr_refresh_fx()
+        if is_instance_valid(franchise_hq):
+            franchise_hq.queue_redraw()
+
+func rgn_lot_state(id: String) -> Dictionary:
+    var st: Dictionary = super.rgn_lot_state(id)
+    if String(st.get("biz", "")) == "training":
+        var l: Dictionary = rgn_lots[id]
+        var spec := RGN_LOT_CATALOG.training_spec(int(l.get("level", 1)))
+        st["level"] = int(spec["level"])
+        var left := float(l.get("days_left", 0.0))
+        if left > 0.0:
+            st["progress"] = clampf(1.0 - left / maxf(1.0, float(spec["days"])), 0.0, 0.999)
+    return st
+
+func rgn_biz_quote(id: String, biz_id: String) -> Dictionary:
+    var q: Dictionary = super.rgn_biz_quote(id, biz_id)
+    if biz_id != "training" or q.is_empty():
+        return q
+    var level := 1
+    if rgn_lots.has(id) and String((rgn_lots[id] as Dictionary).get("biz", "")) == "training":
+        level = int((rgn_lots[id] as Dictionary).get("level", 1))
+    var spec := franchise_facility_quote(level)
+    var energy := float(spec["kw"]) * RGN_LOT_CATALOG.MONTH_HOURS * 0.5 * _rgn_market_power()
+    q["cost"] = float(spec["cost"])
+    q["days"] = float(spec["days"])
+    q["upkeep"] = float(spec["upkeep"])
+    q["energy"] = energy
+    q["revenue"] = 0.0
+    q["net"] = -float(spec["upkeep"]) - energy
+    q["payback"] = -1.0
+    return q
+
+func rgn_build_business(id: String, biz_id: String) -> String:
+    if biz_id == "training":
+        return franchise_build_facility(id)
+    return super.rgn_build_business(id, biz_id)
+
+func rgn_demolish_business(id: String) -> String:
+    var out: String = super.rgn_demolish_business(id)
+    if rgn_lots.has(id) and String((rgn_lots[id] as Dictionary).get("biz", "")) == "":
+        (rgn_lots[id] as Dictionary).erase("level")
+    _fr_sync_facility()
+    return out
+
+func rgn_sell_lot(id: String) -> String:
+    var out: String = super.rgn_sell_lot(id)
+    _fr_sync_facility()
+    return out
+
+func rgn_lot_sign(id: String) -> Dictionary:
+    var sign: Dictionary = super.rgn_lot_sign(id)
+    var st := rgn_lot_state(id)
+    if String(st.get("biz", "")) != "training":
+        return sign
+    var spec := RGN_LOT_CATALOG.training_spec(int(st["level"]))
+    # Short enough to sit over the lot.
+    var word := String(RGN_LOT_CATALOG.TRAINING_SIGNS[int(spec["level"])])
+    sign["title"] = "%s %s  Lv%d" % [RGN_LOT_CATALOG.brand(_rgn_company()), word, int(spec["level"])]
+    if bool(st["open"]):
+        sign["line"] = "open • staff XP x%.2f • press E" % float(spec["mult"])
+    return sign

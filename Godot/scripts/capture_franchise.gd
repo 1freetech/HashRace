@@ -34,6 +34,7 @@ func _run() -> void:
 	player["cash"] = float(player["cash"]) + 400000.0
 	world.call("franchise_hire", 0)
 	world.call("franchise_hire", 0)
+	world.call("rgn_buy_lot", "N2")
 	world.call("franchise_upgrade_facility")
 	var guard := 0
 	var start: int = world.call("franchise_year")
