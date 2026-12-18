@@ -1,8 +1,8 @@
 extends SceneTree
 
 # v0.205 proof: personal vehicles (e-bike, motorcycle, company car) ridden in
-# HQ City and on a region map in every facing, the vehicle dealer, a bus
-# stop and its menu, and the city bus driving the rider along the roads.
+# HQ City and on a region map in every facing with the rider seated, the
+# vehicle dealer, and the rider beside the traffic (one vehicle scale).
 #   xvfb-run -a godot --path Godot --rendering-method gl_compatibility --script res://scripts/capture_vehicles.gd
 
 const OUT := "res://../visual-proof/"
@@ -70,11 +70,8 @@ func _run() -> void:
 	(region.get("codex") as Control).visible = false
 	region.set("hover_pinned", true)
 	await _settle(6)
-	var stops: Array = (region.get("transit") as Dictionary)["stops"]
-	if stops.size() < 3:
-		_fail("too few stops on the North map")
-		return
-	var spot: Vector2 = stops[1]["pos"]
+	# On the pavement of Ridge Avenue's crossing road, by the traffic.
+	var spot := Vector2(1380.0, 676.0)
 	for kind in ["ebike", "motorcycle", "car"]:
 		world.call("vehicle_ride", kind)
 		for f in ["left", "right", "up", "down"]:
@@ -83,51 +80,12 @@ func _run() -> void:
 			await _settle(3)
 			_shot("region-%s-%s" % [kind, f])
 	world.call("vehicle_dismount")
-
-	# A bus stop and its menu.
-	region.set("rep_pos", spot)
-	region.set("facing", "down")
+	# The same spot zoomed out: riders, people and traffic together.
+	world.call("vehicle_ride", "motorcycle")
+	region.set("facing", "right")
+	region.call("set_zoom_index", 2)
 	await _settle(4)
-	_shot("bus-stop")
-	region.call("_open", {"kind": "bus_stop", "stop": 1, "name": "BUS STOP // %s" % String(stops[1]["name"])})
-	await _settle(3)
-	_shot("bus-stop-menu")
-
-	# Ride the bus: shots along the way (sideways and up/down legs).
-	# The farthest stop by road, so the ride turns corners.
-	var TransitNet = load("res://scripts/transit_net.gd")
-	var net: Dictionary = region.get("transit")
-	var far := 0
-	var best := 0.0
-	for j in range(stops.size()):
-		var len: float = TransitNet.path_length(TransitNet.route(net, int(stops[1]["node"]), int(stops[j]["node"])))
-		if len > best:
-			best = len
-			far = j
-	var msg := String(region.call("_ride_bus", 1, far, ""))
-	if msg != "":
-		_fail("could not board: " + msg)
-		return
-	var took_h := false
-	var took_v := false
-	for _i in range(900):
-		if (region.get("bus_ride") as Dictionary).is_empty():
-			break
-		region.call("_step_bus", 1.0 / 60.0)
-		var d: Vector2 = region.get("bus_ride").get("dir", Vector2.ZERO) if not (region.get("bus_ride") as Dictionary).is_empty() else Vector2.ZERO
-		if not took_h and absf(d.x) > 0.9 and _i > 20:
-			await _settle(2)
-			_shot("bus-ride-side")
-			took_h = true
-		elif not took_v and absf(d.y) > 0.9 and _i > 10:
-			await _settle(2)
-			_shot("bus-ride-%s" % ("down" if d.y > 0.0 else "up"))
-			took_v = true
-	await _settle(3)
-	_shot("bus-arrived")
-	if not took_h:
-		_fail("never caught the bus on a sideways leg")
-		return
+	_shot("region-with-traffic")
 	root.remove_child(region)
 	region.queue_free()
 	root.add_child(world)

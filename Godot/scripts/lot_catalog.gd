@@ -14,6 +14,7 @@ extends RefCounted
 # compose() lays a business (or its building site) out inside its lot from
 # the same scenery pieces the maps use, so it looks like it belongs there.
 
+const GridScenery = preload("res://scripts/grid_scenery.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 const FStaff = preload("res://systems/franchise_staff.gd")
@@ -560,6 +561,15 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 decor.append({"kind": "truck", "pos": Vector2(tx, front_y + 2.0), "right": k % 2 == 0, "cab": Color("e6e6e0") if k == 0 else Color("c8402e"), "box": Color("2a5d8f") if k == 0 else Color("e0ddd2")})
                 tx += TRUCK_LEN + 24.0
                 k += 1
+            # A yard too short for a semi side on (vehicles are in proportion
+            # with people, vehicle_scale.gd) runs box vans instead.
+            if k == 0:
+                var van_len := GridScenery.vehicle_len("van")
+                var vx := cars_x0 + van_len * 0.5
+                while vx + van_len * 0.5 < a.end.x - 4.0 and k < level + 1:
+                    decor.append({"kind": "parked", "vehicle": "van", "pos": Vector2(vx, front_y + 2.0), "right": k % 2 == 0, "color": Color("e9ecef")})
+                    vx += van_len + 20.0
+                    k += 1
         "greenhouse":
             if not lv_row.is_empty():
                 _place_row(decor, zone, by, lv_row)

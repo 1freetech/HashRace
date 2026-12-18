@@ -198,13 +198,13 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://scripts/validate_v193_regions.gd 2>&1 | tee /tmp/hashrace-regions.log
           if grep -E "SCRIPT ERROR|Parse Error" /tmp/hashrace-regions.log; then exit 1; fi
           grep -q "HASH RACE V193 REGIONS PASS" /tmp/hashrace-regions.log
-      - name: Validate vehicles and the city bus
+      - name: Validate personal vehicles and the shared vehicle scale
         shell: bash
         run: |
           set -euo pipefail
-          timeout 300s godot --headless --path Godot --script res://tests/test_vehicles_transit.gd 2>&1 | tee /tmp/hashrace-vehicles.log
-          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|VEHICLES TRANSIT FAIL" /tmp/hashrace-vehicles.log; then exit 1; fi
-          grep -q "VEHICLES TRANSIT PASS" /tmp/hashrace-vehicles.log
+          timeout 300s godot --headless --path Godot --script res://tests/test_vehicles.gd 2>&1 | tee /tmp/hashrace-vehicles.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|VEHICLES FAIL" /tmp/hashrace-vehicles.log; then exit 1; fi
+          grep -q "VEHICLES PASS" /tmp/hashrace-vehicles.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |
@@ -294,14 +294,14 @@ jobs:
           grep -q "LOT LEVELS PROOF PASS" /tmp/hashrace-lot-levels-proof.log
           test -s visual-proof/lot-ne2-training-lv5.png
           test -s visual-proof/lot-se2-solar-lv5.png
-      - name: Render vehicles and city bus proof
+      - name: Render personal vehicles proof
         shell: bash
         run: |
           set -euo pipefail
           timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_vehicles.gd 2>&1 | tee /tmp/hashrace-vehicles-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|VEHICLES PROOF FAIL" /tmp/hashrace-vehicles-proof.log; then exit 1; fi
           grep -q "VEHICLES PROOF PASS" /tmp/hashrace-vehicles-proof.log
-          test -s visual-proof/vehicles-bus-stop-menu.png
+          test -s visual-proof/vehicles-region-with-traffic.png
           test -s visual-proof/vehicles-region-motorcycle-right.png
       - name: Render front office proof (free agency, contract talks, draft)
         shell: bash

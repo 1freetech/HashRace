@@ -1,12 +1,19 @@
 extends RefCounted
 
-# v0.205 The player's own vehicles, drawn under (or around) the rider in HQ
-# City and on the region maps. Side views facing left/right, front and back
-# views facing down/up. `rider` draws the player figure at a foot point; the
-# bikes call it so the rider sits on them, the car keeps its driver inside.
+# v0.205 The player's own vehicles, drawn with the rider in HQ City and on
+# the region maps. Side views facing left/right, front and back views facing
+# down/up. Every vehicle shares one scale with the traffic, sized against the
+# characters (vehicle_scale.gd).
+#
+# The rider is drawn seated: the player's own sprite (the display atlas cell
+# for the facing) cut at the hips sits on the seat, and the legs bend from the
+# hips to the knees and down to the pegs or pedals, painted in the suit and
+# boot colours read from that same sprite. In the car the driver is inside.
 
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
+const Variants = preload("res://scripts/character_variants.gd")
+const Palettes = preload("res://scripts/character_palettes.gd")
 
 const TYRE := Color("1d2024")
 const HUB := Color("8a9096")
@@ -16,27 +23,28 @@ const GLASS := Color("27384a")
 const GLASS_HI := Color("6d8aa3")
 const LAMP := Color("ffe08a")
 const TAIL := Color("ff4d4d")
+const OUTLINE := Color(0.05, 0.055, 0.065)
+## Where the sprite is cut for a seated rider: the hip line, in cell pixels
+## (the 60x90 display cell: head and torso above, legs below).
+const HIP_CELL_Y := 62.0
 
-## How far up the rider sits (pixels) on each vehicle.
-static func rider_lift(kind: String) -> float:
-    match kind:
-        "ebike":
-            return 12.0
-        "motorcycle":
-            return 15.0
-    return 0.0
+## Seat (hip) and foot-rest points in the vehicle's art pixels, for a rider
+## facing right (mirrored for left). Scaled with the vehicle.
+const SEATS := {
+    "motorcycle": {"hip": Vector2(-8.0, -27.0), "knee": Vector2(1.0, -25.0), "foot": Vector2(-1.0, -12.0), "end_hip": -26.0, "end_foot": -13.0},
+    "ebike": {"hip": Vector2(-8.0, -25.0), "knee": Vector2(1.0, -23.0), "foot": Vector2(-1.0, -10.0), "end_hip": -24.0, "end_foot": -9.0},
+}
 
-## Draws the vehicle at `foot` with the rider (a Callable taking the foot
-## point the figure should stand on), in the right order for the view.
-static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: String, col: Color, t: float, moving: bool, rider: Callable) -> void:
+static var _colour_cache: Dictionary = {}
+
+## Draws the vehicle at `foot` with the player seated on it. `atlas` is the
+## player's display atlas (CharacterVariants.display_region cells); null
+## draws the vehicle alone.
+static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: String, col: Color, t: float, moving: bool, atlas: Texture2D) -> void:
     var p := foot.round()
-    var k := draw_scale(kind)
+    var k := VehicleScale.SCALE
     var side := facing in ["left", "right"]
     var right := facing == "right"
-    var lift := Vector2(0.0, -rider_lift(kind) * k)
-    # The vehicle art is drawn at road-traffic size and scaled by the one
-    # vehicle scale every car, bus and truck uses (vehicle_scale.gd); the
-    # rider is drawn unscaled.
     var vehicle := func(draw: Callable) -> void:
         canvas.draw_set_transform(p, 0.0, Vector2(k, k))
         draw.call()
@@ -44,30 +52,138 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
     vehicle.call(func() -> void: _shadow(canvas, Vector2.ZERO, 30.0 if kind == "car" else 22.0))
     match kind:
         "car":
+            # Scales itself, exactly like the cars in traffic; the driver
+            # sits inside.
             if side:
-                # Scales itself, exactly like the cars in traffic.
                 GridScenery.draw_road_vehicle(canvas, p, right, "car", col, t, moving)
             else:
                 vehicle.call(func() -> void: _car_end(canvas, Vector2.ZERO, col, facing == "down"))
         "motorcycle":
             if side:
                 vehicle.call(func() -> void: _moto_side(canvas, Vector2.ZERO, right, col, t, moving))
-                rider.call(p + lift + Vector2((-4.0 if right else 4.0) * k, 0.0))
+                _seated_side(canvas, p, kind, right, atlas, t, moving)
                 vehicle.call(func() -> void: _moto_bars_side(canvas, Vector2.ZERO, right, col))
             else:
-                rider.call(p + lift)
+                _seated_end(canvas, p, kind, facing, atlas)
                 vehicle.call(func() -> void: _bike_end(canvas, Vector2.ZERO, col, facing == "down", true))
         _:
             if side:
                 vehicle.call(func() -> void: _ebike_side(canvas, Vector2.ZERO, right, col, t, moving))
-                rider.call(p + lift + Vector2((-3.0 if right else 3.0) * k, 0.0))
+                _seated_side(canvas, p, kind, right, atlas, t, moving)
             else:
-                rider.call(p + lift)
+                _seated_end(canvas, p, kind, facing, atlas)
                 vehicle.call(func() -> void: _bike_end(canvas, Vector2.ZERO, col, facing == "down", false))
 
-## Every vehicle shares one scale (vehicle_scale.gd).
-static func draw_scale(_kind: String) -> float:
-    return VehicleScale.SCALE
+## Where the rider's hips sit on a bike (screen point), for tests.
+static func seat_point(foot: Vector2, kind: String, facing: String) -> Vector2:
+    var seat: Dictionary = SEATS.get(kind, SEATS["ebike"])
+    var k := VehicleScale.SCALE
+    if facing in ["left", "right"]:
+        var hip: Vector2 = seat["hip"]
+        return foot.round() + Vector2(hip.x * (1.0 if facing == "right" else -1.0), hip.y) * k
+    return foot.round() + Vector2(0.0, float(seat["end_hip"]) * k)
+
+## The upper body (head, arms, torso) of the sprite with its hips at `hip`.
+static func _upper_body(canvas: CanvasItem, hip: Vector2, facing: String, atlas: Texture2D) -> void:
+    var cell := Variants.display_region(facing, 0)
+    var s := Variants.WORLD_SCALE
+    var src := Rect2(cell.position, Vector2(cell.size.x, HIP_CELL_Y))
+    var dest := Rect2((hip - Vector2(float(Palettes.CAST_FOOT.x), HIP_CELL_Y) * s).round(), (src.size * s).round())
+    canvas.draw_texture_rect_region(atlas, dest, src)
+
+## One bent leg: hip -> knee -> foot, suit-coloured, with a boot.
+static func _leg(canvas: CanvasItem, hip: Vector2, knee: Vector2, foot: Vector2, colours: Dictionary, toe: float) -> void:
+    var pants: Color = colours["pants"]
+    var boot: Color = colours["boot"]
+    # As thick as the sprite's own legs (about 11 px on screen).
+    canvas.draw_line(hip, knee, OUTLINE, 15.0)
+    canvas.draw_line(knee, foot, OUTLINE, 14.0)
+    canvas.draw_circle(knee, 7.5, OUTLINE)
+    canvas.draw_line(hip, knee, pants, 11.0)
+    canvas.draw_line(knee, foot, pants, 10.0)
+    canvas.draw_circle(knee, 5.5, pants)
+    # Boot: toe forward (toe = +1 right, -1 left, 0 straight on).
+    var b := Rect2(foot + Vector2(-8.0 + toe * 4.0, -4.0), Vector2(16.0, 10.0))
+    canvas.draw_rect(b.grow(2.0), OUTLINE, true)
+    canvas.draw_rect(b, boot, true)
+    canvas.draw_rect(Rect2(b.position, Vector2(b.size.x, 2.0)), boot.lightened(0.3), true)
+
+## Side on: the leg bends forward over the bike to the peg or pedal (the
+## pedal turns while riding), the upper body sits on the seat.
+static func _seated_side(canvas: CanvasItem, p: Vector2, kind: String, right: bool, atlas: Texture2D, t: float, moving: bool) -> void:
+    if atlas == null:
+        return
+    var seat: Dictionary = SEATS.get(kind, SEATS["ebike"])
+    var k := VehicleScale.SCALE
+    var dir := 1.0 if right else -1.0
+    var at := func(v: Vector2) -> Vector2: return (p + Vector2(v.x * dir, v.y) * k).round()
+    var hip: Vector2 = at.call(seat["hip"])
+    var knee: Vector2 = at.call(seat["knee"])
+    var foot: Vector2 = at.call(seat["foot"])
+    if kind == "ebike" and moving:
+        var a := t * 12.0
+        foot += Vector2(cos(a), sin(a)) * 5.0
+        knee += Vector2(0.0, sin(a) * 2.0)
+    var colours := figure_colours(atlas)
+    _leg(canvas, hip + Vector2(0.0, -2.0), knee, foot, colours, dir)
+    _upper_body(canvas, hip, "right" if right else "left", atlas)
+
+## Front or back: both legs bend out round the bike to the pegs; the bike's
+## front (or tail) is drawn over them afterwards.
+static func _seated_end(canvas: CanvasItem, p: Vector2, kind: String, facing: String, atlas: Texture2D) -> void:
+    if atlas == null:
+        return
+    var seat: Dictionary = SEATS.get(kind, SEATS["ebike"])
+    var k := VehicleScale.SCALE
+    var hip := (p + Vector2(0.0, float(seat["end_hip"]) * k)).round()
+    var foot_y := p.y + float(seat["end_foot"]) * k
+    var colours := figure_colours(atlas)
+    for sx in [-1.0, 1.0]:
+        var h := hip + Vector2(8.0 * sx, -2.0)
+        var knee := Vector2(hip.x + 19.0 * sx, hip.y + 10.0)
+        var f := Vector2(hip.x + 17.0 * sx, foot_y)
+        _leg(canvas, h, knee, f, colours, 0.0)
+    _upper_body(canvas, hip, facing, atlas)
+
+## The suit (trouser) and boot colours of the player's sprite, read once per
+## atlas from the front-facing standing cell: the most common colour across
+## the thighs and across the boots.
+static func figure_colours(atlas: Texture2D) -> Dictionary:
+    var id := atlas.get_instance_id()
+    if _colour_cache.has(id):
+        return _colour_cache[id]
+    var out := {"pants": Color("e8ecef"), "boot": Color("3ad66b")}
+    var img := atlas.get_image()
+    if img != null:
+        if img.is_compressed():
+            img.decompress()
+        var cell := Variants.display_region("down", 0)
+        out["pants"] = _common(img, cell, 63, 70, out["pants"])
+        out["boot"] = _common(img, cell, 79, 86, out["boot"])
+    if _colour_cache.size() > 16:
+        _colour_cache.clear()
+    _colour_cache[id] = out
+    return out
+
+static func _common(img: Image, cell: Rect2, y0: int, y1: int, fallback: Color) -> Color:
+    var counts := {}
+    for y in range(y0, y1 + 1):
+        for x in range(int(cell.size.x)):
+            var px := Vector2i(int(cell.position.x) + x, int(cell.position.y) + y)
+            if px.x >= img.get_width() or px.y >= img.get_height():
+                continue
+            var c := img.get_pixelv(px)
+            if c.a < 0.8 or c.get_luminance() < 0.12:
+                continue
+            var key := c.to_html(false)
+            counts[key] = int(counts.get(key, 0)) + 1
+    var best := ""
+    var n := 0
+    for key in counts:
+        if int(counts[key]) > n:
+            n = int(counts[key])
+            best = String(key)
+    return Color(best) if best != "" else fallback
 
 static func _shadow(canvas: CanvasItem, p: Vector2, rx: float) -> void:
     var pts := PackedVector2Array()
@@ -169,50 +285,3 @@ static func _car_end(canvas: CanvasItem, p: Vector2, col: Color, front: bool) ->
         for dx3 in [-27.0, 21.0]:
             canvas.draw_rect(Rect2(Vector2(p.x + dx3, p.y - 28.0), Vector2(6.0, 6.0)), TAIL, true)
     canvas.draw_rect(Rect2(Vector2(p.x - 30.0, p.y - 12.0), Vector2(60.0, 4.0)), Color("8a8f94"), true)
-
-## The city bus heading up or down the screen: a tall box with the big
-## windscreen (front, coming down) or the back window and lamps (going up).
-static func draw_bus_end(canvas: CanvasItem, foot: Vector2, col: Color, front: bool) -> void:
-    VehicleScale.draw(canvas, foot, func(o: Vector2) -> void: _bus_end_1x(canvas, o, col, front))
-
-static func _bus_end_1x(canvas: CanvasItem, foot: Vector2, col: Color, front: bool) -> void:
-    var p := foot.round()
-    _shadow(canvas, p, 40.0)
-    for dx in [-34.0, 26.0]:
-        canvas.draw_rect(Rect2(Vector2(p.x + dx, p.y - 12.0), Vector2(8.0, 12.0)), TYRE, true)
-    var body := Rect2(Vector2(p.x - 36.0, p.y - 78.0), Vector2(72.0, 68.0))
-    canvas.draw_rect(body, col, true)
-    canvas.draw_rect(Rect2(body.position, Vector2(body.size.x, 4.0)), col.lightened(0.3), true)
-    var glass := Rect2(Vector2(p.x - 30.0, p.y - 70.0), Vector2(60.0, 28.0 if front else 22.0))
-    canvas.draw_rect(glass, GLASS, true)
-    canvas.draw_rect(Rect2(glass.position, Vector2(glass.size.x, 4.0)), GLASS_HI, true)
-    if front:
-        canvas.draw_rect(Rect2(Vector2(p.x - 24.0, p.y - 76.0), Vector2(48.0, 5.0)), Color("ffb347"), true)
-        for dx2 in [-32.0, 24.0]:
-            canvas.draw_rect(Rect2(Vector2(p.x + dx2, p.y - 30.0), Vector2(8.0, 6.0)), LAMP, true)
-    else:
-        for dx3 in [-32.0, 26.0]:
-            canvas.draw_rect(Rect2(Vector2(p.x + dx3, p.y - 32.0), Vector2(6.0, 8.0)), TAIL, true)
-    canvas.draw_rect(Rect2(Vector2(p.x - 36.0, p.y - 22.0), Vector2(72.0, 10.0)), Color("e6e6e0"), true)
-
-## A bus stop on the kerb: pole, the round BUS sign, a little shelter
-## bench and its name. near = the player is close enough to press E.
-static func draw_bus_stop(canvas: CanvasItem, base: Vector2, name: String, near: bool, font: Font) -> void:
-    var p := base.round()
-    # Bench, pole and sign at the street-furniture scale that goes with the
-    # vehicles (vehicle_scale.gd); the name tag below stays at text size.
-    canvas.draw_set_transform(p, 0.0, Vector2.ONE * VehicleScale.STOP_SCALE)
-    canvas.draw_rect(Rect2(Vector2(-22.0, -30.0), Vector2(30.0, 4.0)), Color("8a6a48"), true)
-    canvas.draw_rect(Rect2(Vector2(-20.0, -26.0), Vector2(3.0, 26.0)), STEEL, true)
-    canvas.draw_rect(Rect2(Vector2(3.0, -26.0), Vector2(3.0, 26.0)), STEEL, true)
-    canvas.draw_rect(Rect2(Vector2(14.0, -70.0), Vector2(3.0, 70.0)), Color("c9cdd0"), true)
-    canvas.draw_circle(Vector2(15.5, -76.0), 11.0, Color("1e5aa8"))
-    canvas.draw_circle(Vector2(15.5, -76.0), 8.0, Color("f4f6f8"))
-    canvas.draw_string(font, Vector2(7.5, -72.5), "BUS", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("1e5aa8"))
-    canvas.draw_set_transform(Vector2.ZERO)
-    var label := name.to_upper()
-    var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 14.0
-    var box := Rect2(Vector2(p.x - w * 0.5, p.y + 4.0), Vector2(w, 18.0))
-    canvas.draw_rect(box, Color(0.0, 0.0, 0.0, 0.8), true)
-    canvas.draw_rect(box, Color("8fd3ff") if near else Color("1e5aa8"), false, 1.0)
-    canvas.draw_string(font, box.position + Vector2(7.0, 13.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("8fd3ff") if near else Color.WHITE)

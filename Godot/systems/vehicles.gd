@@ -1,8 +1,7 @@
 extends RefCounted
 
 # v0.205 Personal vehicles. You buy them once and ride them anywhere you
-# can walk, steering them yourself (WASD); V gets on and off. Public transit
-# (the city bus, region_map.gd) drives itself.
+# can walk, steering them yourself (WASD); V gets on and off.
 
 const ORDER := ["ebike", "motorcycle", "car"]
 
@@ -16,9 +15,6 @@ const KINDS := {
         "blurb": "The quickest way round a map, and it keeps the rain off."},
 }
 
-## The city bus: fare per ride and how fast it drives (px/s).
-const BUS_FARE := 3.0
-const BUS_SPEED := 420.0
 
 static func info(kind: String) -> Dictionary:
     return KINDS.get(kind, {})

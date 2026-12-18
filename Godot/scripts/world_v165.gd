@@ -1649,10 +1649,10 @@ func _draw_player_figure(pos: Vector2) -> void:
     if riding == "":
         _draw_player_body(pos)
         return
+    _refresh_v144_player_texture()
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     var moving := not rep_animation_state.ends_with("_idle")
-    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving,
-        func(f: Vector2) -> void: _draw_player_body(f - Vector2(0.0, 43.0), true))
+    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving, v165_player_display)
 
 func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
     _refresh_v144_player_texture()
@@ -7017,14 +7017,6 @@ func vehicle_toggle() -> String:
         kind = VEHICLES.best(owned)
     player["last_vehicle"] = kind
     return vehicle_ride(kind)
-
-## Bus fare: "" if paid, else why not.
-func transit_pay(fare: float) -> String:
-    if float(player.get("cash", 0.0)) < fare:
-        return "The bus costs %s." % _rgn_money(fare)
-    player["cash"] = float(player["cash"]) - fare
-    _refresh_ui()
-    return ""
 
 func _walk(delta: float) -> void:
     walker.speed_scale = vehicle_speed_scale()

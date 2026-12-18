@@ -32,7 +32,7 @@ func _init(world_node: Node) -> void:
     title.set_meta("neon_skip", true)
     panel.add_child(title)
     var help := Label.new()
-    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. The city bus (bus stops on the region maps) drives itself."
+    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more."
     # Wrap first: a label sized before it wraps keeps its one-line width.
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.position = Vector2(24.0, 52.0)
