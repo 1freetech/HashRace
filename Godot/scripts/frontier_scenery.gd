@@ -9,6 +9,7 @@ extends RefCounted
 # draw() paints the piece standing on its base point. Pieces inside a land
 # claim are cleared by region_map.gd once a compound is built over them.
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const KINDS: Array = ["barn", "silo", "farmhouse", "windpump", "cow", "hay", "tractor", "combine", "rail_fence",
 	"powerhouse", "bridge", "dam", "cabin", "canoe", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
 	"power_pole", "signal_pole", "fingerpost", "road_sign"]
@@ -19,7 +20,9 @@ const WOOD_DARK := Color("5e4630")
 const STEEL := Color("8a9096")
 const SNOW := Color("f2f6f8")
 const SKIN: Array = [Color("f1c7a0"), Color("c98d5f"), Color("8a5a3a"), Color("e8b48a")]
-const TANKER_LEN := 190.0
+const TANKER_ART_LEN := 190.0
+## On the map (scaled with every vehicle, vehicle_scale.gd).
+const TANKER_LEN := TANKER_ART_LEN * VehicleScale.SCALE
 ## Wire attachment points on a wooden pole, relative to its base. A line
 ## running across the screen ("ew") carries its three wires at three
 ## heights on side brackets; one running up the screen ("ns") spreads them
@@ -151,16 +154,18 @@ static func footprint(d: Dictionary) -> Dictionary:
 			shadow = Rect2(Vector2(p.x - w * 0.5 + 20.0, p.y - 130.0), Vector2(w - 40.0, 110.0))
 			avoid = vis.grow(18.0)
 		"tanker":
-			vis = Rect2(p + Vector2(-TANKER_LEN * 0.5 - 8.0, -86.0), Vector2(TANKER_LEN + 16.0, 90.0))
-			solids.append(Rect2(p + Vector2(-TANKER_LEN * 0.5, -26.0), Vector2(TANKER_LEN, 24.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-TANKER_LEN * 0.5 - 8.0 * ts, -86.0 * ts), Vector2(TANKER_LEN + 16.0 * ts, 90.0 * ts))
+			solids.append(Rect2(p + Vector2(-TANKER_LEN * 0.5, -26.0 * ts), Vector2(TANKER_LEN, 24.0 * ts)))
 			avoid = vis.grow(12.0)
 		"ice_hut":
 			vis = Rect2(p + Vector2(-40.0, -150.0), Vector2(110.0, 154.0))
 			solids.append(Rect2(p + Vector2(-30.0, -24.0), Vector2(60.0, 22.0)))
 			avoid = vis.grow(10.0)
 		"snowmobile":
-			vis = Rect2(p + Vector2(-50.0, -50.0), Vector2(100.0, 54.0))
-			solids.append(Rect2(p + Vector2(-40.0, -12.0), Vector2(80.0, 10.0)))
+			var ss := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-50.0, -50.0) * ss, Vector2(100.0, 54.0) * ss)
+			solids.append(Rect2(p + Vector2(-40.0, -12.0) * ss, Vector2(80.0, 10.0) * ss))
 		"radar":
 			vis = Rect2(p + Vector2(-90.0, -250.0), Vector2(200.0, 254.0))
 			solids.append(Rect2(p + Vector2(-34.0, -14.0), Vector2(68.0, 12.0)))
@@ -970,10 +975,14 @@ static func draw_oil_tanks(canvas: CanvasItem, base: Vector2, n: int, font: Font
 ## A crude tanker truck side on: cab, chrome cylinder tank with ribs,
 ## ladder and hose reel. Also drives the highway (moving).
 static func draw_tanker(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, t: float, moving: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_tanker_1x(canvas, o, right, cab_col, t, moving))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_tanker_1x(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, t: float, moving: bool) -> void:
 	var p := base.round()
 	var s := 1.0 if right else -1.0
-	var x0 := p.x - TANKER_LEN * 0.5
-	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TANKER_LEN, 7.0)), SHADOW, true)
+	var x0 := p.x - TANKER_ART_LEN * 0.5
+	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TANKER_ART_LEN, 7.0)), SHADOW, true)
 	var tank_x0 := p.x - s * 92.0 if right else p.x - 34.0
 	var tank := Rect2(Vector2(minf(p.x - s * 92.0, p.x + s * 34.0), p.y - 62.0), Vector2(126.0, 40.0))
 	tank_x0 = tank.position.x
@@ -1031,6 +1040,10 @@ static func draw_ice_hut(canvas: CanvasItem, base: Vector2, col: Color, t: float
 
 ## A snowmobile parked side on: track, skis, cowl and windshield.
 static func draw_snowmobile(canvas: CanvasItem, base: Vector2, col: Color, flip: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_snowmobile_1x(canvas, o, col, flip))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_snowmobile_1x(canvas: CanvasItem, base: Vector2, col: Color, flip: bool) -> void:
 	var p := base.round()
 	var s := -1.0 if flip else 1.0
 	canvas.draw_rect(Rect2(p + Vector2(-40.0, -3.0), Vector2(80.0, 5.0)), SHADOW, true)

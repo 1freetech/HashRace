@@ -14,6 +14,7 @@ extends RefCounted
 # compose() lays a business (or its building site) out inside its lot from
 # the same scenery pieces the maps use, so it looks like it belongs there.
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 const FStaff = preload("res://systems/franchise_staff.gd")
 
@@ -376,7 +377,8 @@ const HOST_MARGIN := 0.015
 ## The lot sign's corner (front left), kept clear of everything else.
 const SIGN_ZONE := 190.0
 const SIGN_H := 56.0
-const TRUCK_LEN := 176.0
+## A freight truck on the map (scaled with every vehicle).
+const TRUCK_LEN := 176.0 * VehicleScale.SCALE
 
 static func lots(region_id: String) -> Array:
     return LOTS.get(region_id, [])

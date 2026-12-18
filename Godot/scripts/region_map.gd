@@ -28,6 +28,7 @@ const Vehicles = preload("res://systems/vehicles.gd")
 const VehicleArt = preload("res://scripts/vehicle_art.gd")
 const VehicleShop = preload("res://scripts/vehicle_shop.gd")
 const TransitNet = preload("res://scripts/transit_net.gd")
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const BUS_COLOR := Color("1e5aa8")
 const STOP_REACH := 64.0
 const REGION_SCENE := "res://scenes/region.tscn"
@@ -1484,7 +1485,8 @@ func _blocked(pos: Vector2) -> bool:
 ## Ground footprint of a driving vehicle.
 func _truck_rect(v: Dictionary) -> Rect2:
     var l := float(v.get("len", PortScenery.TRUCK_LEN))
-    return Rect2(Vector2(float(v["x"]) - l * 0.5, float(v["y"]) - 26.0), Vector2(l, 24.0))
+    var ts := VehicleScale.SCALE
+    return Rect2(Vector2(float(v["x"]) - l * 0.5, float(v["y"]) - 26.0 * ts), Vector2(l, 24.0 * ts))
 
 ## Vehicles drive their lane and wrap round at the map ends. Each one stops
 ## for the player and keeps its distance from the vehicle ahead.
@@ -2453,13 +2455,11 @@ func _draw_player() -> void:
     if not bus_ride.is_empty():
         var bp: Vector2 = Vector2(bus_ride["pos"]).round()
         var d: Vector2 = bus_ride["dir"]
-        # Drawn bigger than the traffic so it reads as the one you are on.
-        draw_set_transform(bp, 0.0, Vector2.ONE * 1.6)
+        # The same size as the buses in traffic (vehicle_scale.gd).
         if absf(d.x) >= absf(d.y):
-            GridScenery.draw_road_vehicle(self, Vector2.ZERO, d.x > 0.0, "bus", BUS_COLOR, t, true)
+            GridScenery.draw_road_vehicle(self, bp, d.x > 0.0, "bus", BUS_COLOR, t, true)
         else:
-            VehicleArt.draw_bus_end(self, Vector2.ZERO, BUS_COLOR, d.y > 0.0)
-        draw_set_transform(Vector2.ZERO)
+            VehicleArt.draw_bus_end(self, bp, BUS_COLOR, d.y > 0.0)
         return
     var riding := String(world.call("vehicle_riding")) if world != null else ""
     if riding != "" and player_texture != null:

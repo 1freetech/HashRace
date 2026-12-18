@@ -6,6 +6,7 @@ extends RefCounted
 # bikes call it so the rider sits on them, the car keeps its driver inside.
 
 const GridScenery = preload("res://scripts/grid_scenery.gd")
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 
 const TYRE := Color("1d2024")
 const HUB := Color("8a9096")
@@ -15,7 +16,6 @@ const GLASS := Color("27384a")
 const GLASS_HI := Color("6d8aa3")
 const LAMP := Color("ffe08a")
 const TAIL := Color("ff4d4d")
-const STOP_SCALE := 1.7
 
 ## How far up the rider sits (pixels) on each vehicle.
 static func rider_lift(kind: String) -> float:
@@ -34,8 +34,9 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
     var side := facing in ["left", "right"]
     var right := facing == "right"
     var lift := Vector2(0.0, -rider_lift(kind) * k)
-    # The vehicle art is drawn small (road-traffic size) and scaled up round
-    # the foot point to match the figure; the rider is drawn unscaled.
+    # The vehicle art is drawn at road-traffic size and scaled by the one
+    # vehicle scale every car, bus and truck uses (vehicle_scale.gd); the
+    # rider is drawn unscaled.
     var vehicle := func(draw: Callable) -> void:
         canvas.draw_set_transform(p, 0.0, Vector2(k, k))
         draw.call()
@@ -44,7 +45,8 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
     match kind:
         "car":
             if side:
-                vehicle.call(func() -> void: GridScenery.draw_road_vehicle(canvas, Vector2.ZERO, right, "car", col, t, moving))
+                # Scales itself, exactly like the cars in traffic.
+                GridScenery.draw_road_vehicle(canvas, p, right, "car", col, t, moving)
             else:
                 vehicle.call(func() -> void: _car_end(canvas, Vector2.ZERO, col, facing == "down"))
         "motorcycle":
@@ -63,9 +65,9 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
                 rider.call(p + lift)
                 vehicle.call(func() -> void: _bike_end(canvas, Vector2.ZERO, col, facing == "down", false))
 
-## How much the vehicle art is scaled to sit with the (large) figures.
-static func draw_scale(kind: String) -> float:
-    return 2.1 if kind == "car" else 1.9
+## Every vehicle shares one scale (vehicle_scale.gd).
+static func draw_scale(_kind: String) -> float:
+    return VehicleScale.SCALE
 
 static func _shadow(canvas: CanvasItem, p: Vector2, rx: float) -> void:
     var pts := PackedVector2Array()
@@ -171,6 +173,9 @@ static func _car_end(canvas: CanvasItem, p: Vector2, col: Color, front: bool) ->
 ## The city bus heading up or down the screen: a tall box with the big
 ## windscreen (front, coming down) or the back window and lamps (going up).
 static func draw_bus_end(canvas: CanvasItem, foot: Vector2, col: Color, front: bool) -> void:
+    VehicleScale.draw(canvas, foot, func(o: Vector2) -> void: _bus_end_1x(canvas, o, col, front))
+
+static func _bus_end_1x(canvas: CanvasItem, foot: Vector2, col: Color, front: bool) -> void:
     var p := foot.round()
     _shadow(canvas, p, 40.0)
     for dx in [-34.0, 26.0]:
@@ -194,9 +199,9 @@ static func draw_bus_end(canvas: CanvasItem, foot: Vector2, col: Color, front: b
 ## bench and its name. near = the player is close enough to press E.
 static func draw_bus_stop(canvas: CanvasItem, base: Vector2, name: String, near: bool, font: Font) -> void:
     var p := base.round()
-    # Bench, pole and sign at figure scale (STOP_SCALE); the name tag below
-    # stays at text size.
-    canvas.draw_set_transform(p, 0.0, Vector2.ONE * STOP_SCALE)
+    # Bench, pole and sign at the street-furniture scale that goes with the
+    # vehicles (vehicle_scale.gd); the name tag below stays at text size.
+    canvas.draw_set_transform(p, 0.0, Vector2.ONE * VehicleScale.STOP_SCALE)
     canvas.draw_rect(Rect2(Vector2(-22.0, -30.0), Vector2(30.0, 4.0)), Color("8a6a48"), true)
     canvas.draw_rect(Rect2(Vector2(-20.0, -26.0), Vector2(3.0, 26.0)), STEEL, true)
     canvas.draw_rect(Rect2(Vector2(3.0, -26.0), Vector2(3.0, 26.0)), STEEL, true)

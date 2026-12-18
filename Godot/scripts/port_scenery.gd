@@ -6,6 +6,7 @@ extends RefCounted
 # footprint() gives a piece's collision, the area kept free of trees, its
 # shadow and the screen rect used for culling; draw() paints it.
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 const TANK_TEX: Texture2D = preload("res://art/energy/fuel_tank_atlas.png")
 const COOLER_TEX: Texture2D = preload("res://art/energy/dry_cooler_atlas.png")
@@ -35,7 +36,9 @@ const CRANE_BACK := 80.0
 ## Customs hold blocks: columns wide.
 const HOLD_COLS := 2
 const CAB_COLORS: Array = [Color("e6e6e0"), Color("c8402e"), Color("2a5d8f"), Color("ff7a1a"), Color("3d7a4a"), Color("2b2f33")]
-const TRUCK_LEN := 176.0
+const TRUCK_ART_LEN := 176.0
+## On the map (scaled with every vehicle, vehicle_scale.gd).
+const TRUCK_LEN := TRUCK_ART_LEN * VehicleScale.SCALE
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
 const YELLOW := Color("e0b12a")
 
@@ -94,8 +97,9 @@ static func footprint(d: Dictionary) -> Dictionary:
 			vis = Rect2(p + Vector2(-26.0, -46.0 - l), Vector2(52.0, 50.0 + l))
 			solids.append(Rect2(p + Vector2(-21.0, -30.0 - l), Vector2(42.0, l + 28.0)))
 		"truck":
-			vis = Rect2(p + Vector2(-TRUCK_LEN * 0.5 - 4.0, -84.0), Vector2(TRUCK_LEN + 20.0, 90.0))
-			solids.append(Rect2(p + Vector2(-TRUCK_LEN * 0.5 + 2.0, -24.0), Vector2(TRUCK_LEN - 4.0, 22.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-TRUCK_LEN * 0.5 - 4.0 * ts, -84.0 * ts), Vector2(TRUCK_LEN + 20.0 * ts, 90.0 * ts))
+			solids.append(Rect2(p + Vector2(-TRUCK_LEN * 0.5 + 2.0 * ts, -24.0 * ts), Vector2(TRUCK_LEN - 4.0 * ts, 22.0 * ts)))
 		"scrap":
 			var w := float(d.get("w", 200.0))
 			var h := float(d.get("h", 100.0))
@@ -674,14 +678,18 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 
 ## Container truck seen side on, for the roads. base = ground centre.
 static func draw_road_truck(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, box_col: Color, t: float, moving: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_road_truck_1x(canvas, o, right, cab_col, box_col, t, moving))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_road_truck_1x(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, box_col: Color, t: float, moving: bool) -> void:
 	var p := base.round()
-	var x0 := p.x - TRUCK_LEN * 0.5
-	var x1 := p.x + TRUCK_LEN * 0.5
-	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TRUCK_LEN, 7.0)), SHADOW, true)
+	var x0 := p.x - TRUCK_ART_LEN * 0.5
+	var x1 := p.x + TRUCK_ART_LEN * 0.5
+	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TRUCK_ART_LEN, 7.0)), SHADOW, true)
 	var cab_w := 42.0
 	var cab_x := x1 - cab_w if right else x0
 	var box_x := x0 + 2.0 if right else x1 - 2.0 - BOX_W
-	canvas.draw_rect(Rect2(Vector2(x0 + 2.0, p.y - 20.0), Vector2(TRUCK_LEN - 4.0, 6.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(Vector2(x0 + 2.0, p.y - 20.0), Vector2(TRUCK_ART_LEN - 4.0, 6.0)), Color("2b2f33"), true)
 	box_face(canvas, Rect2(Vector2(box_x, p.y - 20.0 - BOX_H), Vector2(BOX_W, BOX_H)), box_col)
 	box_roof(canvas, Rect2(Vector2(box_x, p.y - 20.0 - BOX_H - 8.0), Vector2(BOX_W, 8.0)), box_col)
 	var cab := Rect2(Vector2(cab_x, p.y - 64.0), Vector2(cab_w, 46.0))

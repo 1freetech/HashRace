@@ -7,6 +7,7 @@ extends RefCounted
 # standing on its base point so region_map.gd depth-sorts it with the
 # player. Flat pieces (lily pads, the court) sort under everything.
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 
 const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "boat", "ducks",
@@ -143,8 +144,9 @@ static func footprint(d: Dictionary) -> Dictionary:
 			avoid = vis.grow(12.0)
 		"parked":
 			var l := GridScenery.vehicle_len(String(d.get("vehicle", "car")))
-			vis = Rect2(p + Vector2(-l * 0.5 - 8.0, -84.0), Vector2(l + 16.0, 88.0))
-			solids.append(Rect2(p + Vector2(-l * 0.5, -26.0), Vector2(l, 24.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-l * 0.5 - 8.0 * ts, -84.0 * ts), Vector2(l + 16.0 * ts, 88.0 * ts))
+			solids.append(Rect2(p + Vector2(-l * 0.5, -26.0 * ts), Vector2(l, 24.0 * ts)))
 			avoid = vis.grow(12.0)
 		"trail_sign":
 			vis = Rect2(p + Vector2(-56.0, -96.0), Vector2(112.0, 100.0))

@@ -7,6 +7,7 @@ extends RefCounted
 # rect used for culling; draw() paints it. Conductors between pylons hang
 # above everything, so region_map.gd draws them last with draw_wires().
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 
 const KINDS: Array = ["pylon", "gantry", "breaker", "switch", "bus", "control_house", "lightning_mast", "battery",
@@ -983,8 +984,9 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 # Road vehicles
 # ---------------------------------------------------------------------------
 
+## Length on the map (scaled); the art itself is drawn at VEHICLE_LEN.
 static func vehicle_len(kind: String) -> float:
-	return float(VEHICLE_LEN.get(kind, 84.0))
+	return VehicleScale.len(float(VEHICLE_LEN.get(kind, 84.0)))
 
 static func vehicle_color(kind: String, h: int) -> Color:
 	match kind:
@@ -996,8 +998,12 @@ static func vehicle_color(kind: String, h: int) -> Color:
 
 ## Car, utility van or city bus seen side on. base = ground centre.
 static func draw_road_vehicle(canvas: CanvasItem, base: Vector2, right: bool, kind: String, col: Color, t: float, moving: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_road_vehicle_1x(canvas, o, right, kind, col, t, moving))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_road_vehicle_1x(canvas: CanvasItem, base: Vector2, right: bool, kind: String, col: Color, t: float, moving: bool) -> void:
 	var p := base.round()
-	var l := vehicle_len(kind)
+	var l := float(VEHICLE_LEN.get(kind, 84.0))
 	var x0 := p.x - l * 0.5
 	var x1 := p.x + l * 0.5
 	var front := x1 if right else x0

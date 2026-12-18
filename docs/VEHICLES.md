@@ -13,6 +13,10 @@
 - Riding is manual. WASD steers just like walking, only faster. You can go anywhere you can walk, in HQ City and on every region map.
 - The catalog is `Godot/systems/vehicles.gd`, the art is `Godot/scripts/vehicle_art.gd`, and the dealer panel is `Godot/scripts/vehicle_shop.gd`.
 
+## One scale for every vehicle
+
+Every vehicle is drawn at one shared size next to the characters: `SCALE` in `Godot/scripts/vehicle_scale.gd`, currently 1.5. That covers the cars, vans and buses in traffic, freight trucks, tankers, parked cars, snowmobiles, the bus you ride, and your own bikes and car. Bus stops use `STOP_SCALE`. Each piece of art is drawn at its original size and scaled around its ground point, so vehicles keep their sizes relative to each other. Lengths, footprints, lot truck spacing and traffic gaps all use the scaled sizes. To resize every vehicle together, change that one number.
+
 ## City bus (region maps)
 
 - Each region map builds its bus network from its roads (`Godot/scripts/transit_net.gd`). Nodes sit where roads cross or end. A stop stands about every 760 px along each road. Stops go on open pavement on a kerb and stay clear of scenery, lots, building fronts and the gates. Each one is named after the nearest place that no other stop has taken, or after the area and a number ("FRONTIER 3").
