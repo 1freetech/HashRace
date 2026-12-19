@@ -81,14 +81,22 @@ static func arch(canvas: CanvasItem, c: Vector2, r: float) -> void:
 static func wheel(canvas: CanvasItem, c: Vector2, r: float, t: float, moving: bool, spokes: int = 5, rim_col: Color = RIM) -> void:
 	canvas.draw_circle(c, r, TYRE)
 	canvas.draw_circle(c, r * 0.84, SIDEWALL)
+	canvas.draw_arc(c, r * 0.93, PI * 1.12, PI * 1.88, 12, Color("3b4046"), maxf(0.5, r * 0.09))
 	var rr := r * 0.62
-	canvas.draw_circle(c, rr, rim_col.darkened(0.25))
-	canvas.draw_circle(c + Vector2(0.0, -rr * 0.15), rr * 0.86, rim_col)
+	# v0.215 A lit rim lip, the barrel and a brake disc behind the spokes.
+	canvas.draw_circle(c, rr, rim_col.lightened(0.15))
+	canvas.draw_arc(c, rr - 0.3, PI * 1.1, PI * 1.9, 10, rim_col.lightened(0.45), 0.5)
+	canvas.draw_circle(c, rr * 0.88, Color("1b1f23"))
+	canvas.draw_circle(c, rr * 0.7, Color("7f858b"))
+	canvas.draw_circle(c, rr * 0.36, Color("4a5056"))
 	var spin := t * 9.0 if moving else 0.0
 	for k in range(spokes):
 		var a := spin + TAU * float(k) / float(spokes) + c.x * 0.05
 		var dir := Vector2(cos(a), sin(a))
-		canvas.draw_line(c + dir * rr * 0.32, c + dir * rr * 0.92, RIM_DARK, maxf(0.8, r * 0.12))
+		canvas.draw_line(c + dir * rr * 0.32, c + dir * rr * 0.86, rim_col.darkened(0.35), maxf(0.9, r * 0.14))
+		canvas.draw_line(c + dir * rr * 0.32, c + dir * rr * 0.86, rim_col, maxf(0.5, r * 0.08))
+	if moving:
+		canvas.draw_arc(c, rr * 0.58, 0.0, TAU, 24, Color(rim_col, 0.35), rr * 0.5)
 	canvas.draw_circle(c, rr * 0.34, RIM_DARK)
 	canvas.draw_circle(c, rr * 0.16, CHROME)
 	# Tread blocks on the tyre's rim.
@@ -102,6 +110,15 @@ static func lamp(canvas: CanvasItem, r: Rect2, col: Color) -> void:
 	canvas.draw_rect(r.grow(0.6), TRIM, true)
 	canvas.draw_rect(r, col, true)
 	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, maxf(0.6, r.size.y * 0.35))), col.lightened(0.45), true)
+
+## v0.215 Someone behind tinted glass: a head and shoulders in shadow, the
+## drivers of vans, buses and trucks (and bus passengers).
+static func silhouette(canvas: CanvasItem, c: Vector2, bottom: float, r: float = 3.8) -> void:
+	var col := Color(0.03, 0.05, 0.07, 0.55)
+	canvas.draw_circle(c, r, col)
+	var top := c.y + r * 0.75
+	if bottom > top:
+		canvas.draw_rect(Rect2(Vector2(c.x - r * 1.45, top), Vector2(r * 2.9, bottom - top)), col, true)
 
 # ---------------------------------------------------------------------------
 # Car (84 long, roof 45 up)
@@ -161,6 +178,8 @@ static func van_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t:
 	# Cab glass, a rear side window, mirror.
 	glass(canvas, pt(p, s, 23.5, -53), pt(p, s, 29, -53), pt(p, s, 40, -38), pt(p, s, 23.5, -38))
 	glass(canvas, pt(p, s, -44, -53), pt(p, s, -18, -53), pt(p, s, -18, -42), pt(p, s, -44, -42))
+	if moving:
+		silhouette(canvas, pt(p, s, 28.5, -46.0), p.y - 38.0)
 	shaded(canvas, pts(p, s, [[39, -41], [43, -42], [44, -37], [40, -36]]), col.lightened(0.1), TRIM, -42.0, -36.0)
 	# Roof rack.
 	canvas.draw_rect(rc(p, s, -38.0, -63.0, 60.0, 1.5), Color("8a8f94"), true)
@@ -202,6 +221,9 @@ static func bus_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t:
 		var w := minf(22.0, 76.0 - wx)
 		glass(canvas, pt(p, s, wx, -54), pt(p, s, wx + w, -54), pt(p, s, wx + w, -34), pt(p, s, wx, -34))
 		canvas.draw_rect(rc(p, s, wx + w - 0.5, -54.0, 2.0, 20.0), TRIM, true)
+		# Passengers in some of the seats.
+		if moving and int(absf(wx) + absf(col.r * 31.0)) % 3 != 0:
+			silhouette(canvas, pt(p, s, wx + w * 0.5, -42.0), p.y - 34.0, 3.4)
 		wx += 24.0
 	# Doors (front by the driver, middle), each two glass leaves.
 	for dx: float in [80.0, 10.0]:
@@ -213,6 +235,8 @@ static func bus_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t:
 		canvas.draw_rect(Rect2(Vector2(dr.position.x + 8.6, dr.position.y), Vector2(0.8, dr.size.y)), CHROME, true)
 	# Windscreen and destination board at the front, engine grille at the back.
 	glass(canvas, pt(p, s, 98, -57), pt(p, s, 101, -57), pt(p, s, 101, -30), pt(p, s, 98, -30))
+	if moving:
+		silhouette(canvas, pt(p, s, 93.5, -44.0), p.y - 33.0)
 	canvas.draw_rect(rc(p, s, 52.0, -60.5, 44.0, 5.0), Color("101418"), true)
 	canvas.draw_rect(rc(p, s, 54.0, -59.5, 40.0, 3.0), Color("ffb347"), true)
 	for k in range(6):
@@ -246,6 +270,8 @@ static func tractor_cab(canvas: CanvasItem, p: Vector2, s: float, x0: float, w: 
 	# Windscreen and door glass, door seam, handle, steps.
 	glass(canvas, pt(p, s, x1 - 22, -60), pt(p, s, x1 - 15.5, -60), pt(p, s, x1 - 9.5, -46), pt(p, s, x1 - 22, -46))
 	glass(canvas, pt(p, s, x0 + 12, -59), pt(p, s, x1 - 24, -59), pt(p, s, x1 - 24, -47), pt(p, s, x0 + 12, -47))
+	if moving:
+		silhouette(canvas, pt(p, s, x1 - 29.0, -53.0), p.y - 47.0)
 	canvas.draw_line(pt(p, s, x0 + 10.5, -60), pt(p, s, x0 + 10.5, -22), col.darkened(0.45), 0.7)
 	canvas.draw_line(pt(p, s, x1 - 23, -60), pt(p, s, x1 - 23, -22), col.darkened(0.45), 0.7)
 	canvas.draw_rect(rc(p, s, x1 - 30.0, -41.0, 4.0, 1.0), CHROME, true)

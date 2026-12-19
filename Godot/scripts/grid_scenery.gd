@@ -1071,7 +1071,8 @@ static func _draw_road_vehicle_1x(canvas: CanvasItem, base: Vector2, right: bool
 			VehicleParts.bus_side(canvas, base.round(), right, col, t, moving)
 		"van":
 			VehicleParts.van_side(canvas, base.round(), right, col, t, moving)
-		"hatch", "pickup", "suv", "ev", "sports":
-			CarModels.side(canvas, base.round(), right, kind, col, t, moving)
+		"car", "hatch", "pickup", "suv", "ev", "sports":
+			# v0.215 Someone at the wheel of every car that is driving.
+			CarModels.side(canvas, base.round(), right, kind, col, t, moving, {"ghost": true} if moving else {})
 		_:
 			VehicleParts.car_side(canvas, base.round(), right, col, t, moving)

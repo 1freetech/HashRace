@@ -83,4 +83,4 @@ func _draw() -> void:
 				var fx := [ox + 110.0, ox + 320.0, ox + 490.0, ox + 630.0]
 				var facings := ["right", "left", "down", "up"]
 				for j in range(4):
-					VehicleArt.draw_ride(self, Vector2(fx[j], y), models[i], facings[j], col, t, false, null, {"skin": Color("b87750"), "hair": Color("2e2c31"), "suit": Color("39ff14"), "lens": Color("39d0ff")})
+					VehicleArt.draw_ride(self, Vector2(fx[j], y), models[i], facings[j], col, t, false, figure, {"skin": Color("b87750"), "hair": Color("2e2c31"), "suit": Color("39ff14"), "lens": Color("39d0ff")})

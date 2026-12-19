@@ -144,3 +144,37 @@ motorcycle up to 290 km/h for the sports coupe. The setting is saved in
 A few older screens from before the region maps still show acres in both
 modes. These are the company stats card, rival scanner readouts and the
 early land-parcel prompts.
+
+## Detailed cars and the driver at the wheel (v0.215)
+
+`scripts/car_models.gd` now draws every car: the company sedan, hatchback,
+pickup, SUV, electric sedan and sports coupe. Traffic uses the same art.
+
+- **Bodies.** Each outline is corner-cut (Chaikin) into a smooth curve; a
+  third value in a point keeps that corner sharp. The paint is a multi-stop
+  gradient: a sky reflection on the roof, a bright shoulder over the
+  beltline, a dark horizon reflection across the doors, and a rocker that
+  goes dark with a little light bounced off the road. The outline is cut
+  into one band per pair of stops. The bands are cached per model and
+  facing, so each frame only recolours them.
+- **Glass.** Windows show a dark cabin, seats and headrests, the steering
+  wheel and (from the front) the dashboard and mirror. The driver is drawn
+  next, then a translucent reflection and the rubber seal on top.
+- **The driver.** The player's own character sprite (riding pose) sits
+  behind the driver's glass, clipped exactly to the window. It is seen side
+  on, from the front (on the car's left, the viewer's right) or from
+  behind. The display atlas is shrunk to 0.6 once and cached, so it lands on
+  screen pixel for pixel. Where images can't be read back (headless runs),
+  a drawn head in the player's colours stands in.
+- **Wheels.** Tyre with tread and a lit sidewall, rim lip and barrel, brake
+  disc and caliper, spokes in each model's style (split five-spoke, five,
+  six, ten, or the EV's closed aero face), centre cap and lug nuts. The
+  spokes blur when moving.
+- **Details.** Lamp clusters with projectors and light strips, mirrors with
+  repeaters, door shut lines and handles, fuel or charge doors, side
+  markers, plates, wipers, a high-level brake lamp, aerial fins, exhausts
+  and each model's own kit (bed and toolbox, roof rails and spare wheel,
+  wing and intakes, glass roof).
+- **Traffic.** Moving cars have a driver in silhouette. Vans, trucks and
+  buses have a driver too, and buses carry passengers. Their wheels have the
+  new rim lip, disc and motion blur.

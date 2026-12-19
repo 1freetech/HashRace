@@ -103,6 +103,42 @@ func _run() -> void:
 		if Vehicles.is_car(kind) and kind != "car" and not bool(CarModels.has_model(kind)):
 			_fail("%s has no car art" % kind)
 			return
+	# v0.215 Every car, the company sedan too, is drawn by car_models.gd: the
+	# body is a smooth curve, and the driver's eyes are behind the glass.
+	for kind in Vehicles.ORDER:
+		if Vehicles.is_car(kind) and not bool(CarModels.has_model(kind)):
+			_fail("%s is not drawn by the detailed car art" % kind)
+			return
+	for model in CarModels.SIDE.keys():
+		var m: Dictionary = CarModels.SIDE[model]
+		var raw: Array = m["body"]
+		var curve: Array = CarModels.smooth(raw, 3)
+		if curve.size() < raw.size() * 4:
+			_fail("%s body is not smoothed (%d points)" % [model, curve.size()])
+			return
+		for v in raw:
+			if (v as Array).size() > 2 and not curve.any(func(c) -> bool: return absf(float(c[0]) - float(v[0])) < 0.001 and absf(float(c[1]) - float(v[1])) < 0.001):
+				_fail("%s lost a sharp corner" % model)
+				return
+		var win: Array = (m["windows"] as Array)[int(m["drv"])]
+		var quad := PackedVector2Array()
+		for q in win:
+			quad.append(Vector2(float(q[0]), float(q[1])))
+		var eye := Vector2(float(m["head_x"]), float(m["belt"]) - 4.4 + float(m["sit"]))
+		if not Geometry2D.is_point_in_polygon(eye, quad):
+			_fail("%s driver's eyes at %s are not behind the side glass" % [model, str(eye)])
+			return
+		if float(m["belt"]) - float(win[0][1]) < 7.5:
+			_fail("%s side glass is too short to see the driver" % model)
+			return
+	# The gradient paint cuts a polygon into bands that add back up to it.
+	var box := PackedVector2Array([Vector2(-10, -20), Vector2(10, -20), Vector2(12, 0), Vector2(-12, 0)])
+	var area := 0.0
+	for band in [[-30.0, -12.0], [-12.0, -5.0], [-5.0, 10.0]]:
+		area += absf(_area(CarModels.clip_y(box, band[0], band[1])))
+	if absf(area - absf(_area(box))) > 0.01:
+		_fail("paint bands don't cover the body: %f vs %f" % [area, absf(_area(box))])
+		return
 	if Vehicles.ORDER.filter(func(k) -> bool: return Vehicles.is_car(k)).size() < 5:
 		_fail("the dealer should offer a range of cars")
 		return
@@ -223,3 +259,11 @@ func _run() -> void:
 
 	print("VEHICLES PASS")
 	quit(0)
+
+func _area(poly: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in range(poly.size()):
+		var p0 := poly[i]
+		var p1 := poly[(i + 1) % poly.size()]
+		a += p0.x * p1.y - p1.x * p0.y
+	return a * 0.5
