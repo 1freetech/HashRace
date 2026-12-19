@@ -15,7 +15,7 @@ const ORANGE := Color("ff7a1a")
 const DIM := Color("7fae8a")
 const PANEL_POS := Vector2(30, 30)
 const PANEL_SIZE := Vector2(1380, 840)
-const TABS := [["leaders", "LEAGUE LEADERS"], ["awards", "AWARDS"], ["roster", "ROSTER"], ["payroll", "PAYROLL"],
+const TABS := [["inbox", "INBOX"], ["leaders", "LEAGUE LEADERS"], ["awards", "AWARDS"], ["roster", "ROSTER"], ["payroll", "PAYROLL"],
     ["free_agency", "FREE AGENCY"], ["rivals", "RIVALS"], ["draft", "DRAFT"], ["training", "TRAINING"], ["records", "RECORDS + HOF"]]
 
 var world: Node
@@ -82,7 +82,7 @@ func setup(owner_world: Node) -> void:
     title.name = "FranchiseTitle"
     for i in range(TABS.size()):
         var t: Array = TABS[i]
-        var b := _btn(panel, String(t[1]), Vector2(22 + i * 148, 52), Vector2(143, 34), _set_tab.bind(String(t[0])))
+        var b := _btn(panel, String(t[1]), Vector2(22 + i * 134, 52), Vector2(129, 34), _set_tab.bind(String(t[0])))
         b.name = "Tab_" + String(t[0])
     _btn(panel, "X", Vector2(PANEL_SIZE.x - 50, 10), Vector2(36, 32), close)
     status = _lbl(panel, "", Vector2(22, PANEL_SIZE.y - 34), Vector2(PANEL_SIZE.x - 44, 24), 13, ORANGE)
@@ -131,7 +131,13 @@ func refresh() -> void:
         var b := panel.get_node_or_null("Tab_" + String(t[0])) as Button
         if b != null:
             b.text = ("▶ " if String(t[0]) == tab else "") + String(t[1])
+    var inbox_b := panel.get_node_or_null("Tab_inbox") as Button
+    if inbox_b != null:
+        var n := (world.call("franchise_inbox") as Array).size()
+        inbox_b.text = ("▶ " if tab == "inbox" else "") + ("INBOX (%d)" % n if n > 0 else "INBOX")
     match tab:
+        "inbox":
+            _inbox()
         "leaders":
             _leaders()
         "awards":
@@ -427,9 +433,11 @@ func _employee_card(emp: Dictionary) -> void:
     _wrap(body, "100 XP per point up to potential; points above potential cost more. Potential sets the expected ceiling and growth speed, not a hard limit.", Vector2(x, y), Vector2(540, 36), 10, DIM)
     y += 40
     var train_cost: float = world.call("franchise_training_cost")
-    _btn(body, "FORMAL TRAINING  (%s, +100 XP × mult)" % _money(train_cost), Vector2(x, y), Vector2(300, 30), _train.bind(int(emp["id"])), 11)
-    _btn(body, "AUTO-DEVELOP", Vector2(x + 308, y), Vector2(130, 30), _auto.bind(int(emp["id"])), 11)
-    _btn(body, "CONFIRM RELEASE" if confirm_release == int(emp["id"]) else "RELEASE", Vector2(x + 446, y), Vector2(110, 30), _release.bind(int(emp["id"])), 11)
+    _btn(body, "TRAINING  (%s, +100 XP)" % _money(train_cost), Vector2(x, y), Vector2(200, 30), _train.bind(int(emp["id"])), 11)
+    _btn(body, "AUTO-DEVELOP", Vector2(x + 206, y), Vector2(112, 30), _auto.bind(int(emp["id"])), 11)
+    var bonus_b := _btn(body, "BONUS %s" % _money(float(world.call("franchise_bonus_cost", emp))), Vector2(x + 324, y), Vector2(120, 30), _bonus.bind(int(emp["id"])), 11)
+    bonus_b.tooltip_text = "A one-off retention bonus: +10 morale, once every four months."
+    _btn(body, "CONFIRM" if confirm_release == int(emp["id"]) else "RELEASE", Vector2(x + 450, y), Vector2(106, 30), _release.bind(int(emp["id"])), 11)
     _extension_box(emp, Vector2(x, y + 40))
     # Career: OVR by season, titles, stats, awards.
     var chart := CareerChart.new()
@@ -451,6 +459,15 @@ func _employee_card(emp: Dictionary) -> void:
         career += "\n%s" % String(c)
     var cl := _wrap(body, career, Vector2(x + 560, 284), Vector2(200, 380), 10)
     cl.clip_text = true
+
+func _bonus(id: int) -> void:
+    _say(String(world.call("franchise_retention_bonus", id)))
+
+func _team_event() -> void:
+    _say(String(world.call("franchise_team_event")))
+
+func _exercise_option(id: int) -> void:
+    _say(String(world.call("franchise_exercise_option", id)))
 
 func _upgrade(id: int, attr: String) -> void:
     world.call("franchise_upgrade", id, attr)
@@ -486,9 +503,11 @@ func _contract_text(emp: Dictionary) -> String:
     if c.is_empty():
         return "Asking about %s/yr" % _money(FStaff.salary(emp))
     var left := FContracts.years_left(emp, _year())
-    return "%s deal: %s, through %d  •  %s still owed (%d yr%s)%s" % [String(c.get("kind", "signed")).capitalize(),
+    var ct := FContracts.clause_text(c.get("clauses", {}))
+    return "%s deal: %s, through %d  •  %s still owed (%d yr%s)%s%s" % [String(c.get("kind", "signed")).capitalize(),
         FContracts.deal_text(float(c["salary"]), int(c["years"]), float(c.get("bonus", 0.0)), _money), int(c["end"]),
-        _money(FContracts.remaining_value(emp, _year())), left, "" if left == 1 else "s", "  •  EXPIRING" if left <= 1 else ""]
+        _money(FContracts.remaining_value(emp, _year())), left, "" if left == 1 else "s", "  •  EXPIRING" if left <= 1 else "",
+        ("  •  " + ct) if ct != "" else ""]
 
 ## The roster row's contract: "$82K / 5y (3 left)".
 func _contract_short(emp: Dictionary) -> String:
@@ -521,6 +540,23 @@ func _term(step: int, top: int) -> void:
     term_years = clampi(term_years + step, 1, top)
     refresh()
 
+## v0.213 Clause toggles for the deal on the table.
+func _clause_row(pos: Vector2) -> void:
+    var draft: Dictionary = world.call("franchise_clause_draft")
+    for i in range(FContracts.CLAUSE_ORDER.size()):
+        var k := String(FContracts.CLAUSE_ORDER[i])
+        var cl: Dictionary = FContracts.CLAUSES[k]
+        var on := bool(draft.get(k, false))
+        var pct := int(round((float(cl["mult"]) - 1.0) * 100.0))
+        var b := _btn(body, "%s %s (%+d%%)" % ["☑" if on else "☐", String(cl["name"]), pct], pos + Vector2(i * 182, 0), Vector2(176, 26), _toggle_clause.bind(k), 11)
+        b.tooltip_text = String(cl["desc"])
+        if on:
+            b.add_theme_color_override("font_color", ORANGE)
+
+func _toggle_clause(k: String) -> void:
+    world.call("franchise_toggle_clause", k)
+    refresh()
+
 func _extension_box(emp: Dictionary, pos: Vector2) -> void:
     if bool(emp.get("founder", false)):
         return
@@ -537,14 +573,17 @@ func _extension_box(emp: Dictionary, pos: Vector2) -> void:
         _lbl(body, "Extensions open in the last two years of a deal (%d left), or any time they're unhappy." % left, pos + Vector2(0, 58), Vector2(560, 22), 12, DIM)
         return
     if left > 2:
-        _lbl(body, "Unhappy: they'll talk about a new deal now.", pos + Vector2(250, 120), Vector2(320, 32), 11, ORANGE)
+        _lbl(body, "Unhappy: they'll talk about a new deal now.", pos + Vector2(250, 150), Vector2(320, 32), 11, ORANGE)
     var years := _term_picker(emp, pos + Vector2(0, 58), left)
     var ask: Dictionary = world.call("franchise_ask", int(emp["id"]), years)
     if ask.is_empty():
         return
+    _clause_row(pos + Vector2(0, 94))
     _lbl(body, "Ask: %s%s" % [FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money),
-        ("  •  market interest: %s" % String(ask["best"]["company"])) if not (ask["best"] as Dictionary).is_empty() else ""], pos + Vector2(0, 94), Vector2(560, 22), 12)
-    _btn(body, "NEGOTIATE EXTENSION", pos + Vector2(0, 120), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
+        ("  •  market interest: %s" % String(ask["best"]["company"])) if not (ask["best"] as Dictionary).is_empty() else ""], pos + Vector2(0, 124), Vector2(560, 22), 12)
+    _btn(body, "NEGOTIATE EXTENSION", pos + Vector2(0, 150), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
+    if FContracts.has_clause(emp, "team_option") and left <= 1:
+        _btn(body, "EXERCISE TEAM OPTION (+1 yr)", pos + Vector2(250, 150), Vector2(240, 32), _exercise_option.bind(int(emp["id"])), 12)
 
 ## v0.210 A rival is trying to poach them: their offer, the day they
 ## decide, and your chance to outbid (face to face, or match at their ask).
@@ -560,15 +599,42 @@ func _poach_box(emp: Dictionary, poach: Dictionary, pos: Vector2) -> void:
     var ask: Dictionary = world.call("franchise_ask", int(emp["id"]), years)
     if ask.is_empty():
         return
-    _lbl(body, "To stay: %s" % FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money), pos + Vector2(0, 94), Vector2(560, 22), 12)
-    _btn(body, "COUNTER  (face to face)", pos + Vector2(0, 120), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
-    _btn(body, "MATCH AT ASK", pos + Vector2(250, 120), Vector2(170, 32), _match.bind(int(emp["id"])), 12)
+    _clause_row(pos + Vector2(0, 94))
+    _lbl(body, "To stay: %s" % FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money), pos + Vector2(0, 124), Vector2(560, 22), 12)
+    _btn(body, "COUNTER  (face to face)", pos + Vector2(0, 150), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
+    _btn(body, "MATCH AT ASK", pos + Vector2(250, 150), Vector2(170, 32), _match.bind(int(emp["id"])), 12)
 
 func _match(id: int) -> void:
     _say(String(world.call("franchise_match", id, term_years)))
 
 func _negotiate(id: int) -> void:
     _say(String(world.call("franchise_negotiate", id, term_years)))
+
+# -- inbox (v0.213) ----------------------------------------------------------------------------
+
+func _inbox() -> void:
+    var items: Array = world.call("franchise_inbox")
+    _lbl(body, "INBOX  •  %d waiting on you" % items.size(), Vector2(0, 0), Vector2(700, 24), 16, ORANGE)
+    if items.is_empty():
+        _lbl(body, "Nothing needs you right now.", Vector2(0, 34), Vector2(700, 22), 13, DIM)
+    for i in range(mini(items.size(), 16)):
+        var it: Dictionary = items[i]
+        var urgent := bool(it["urgent"])
+        _lbl(body, String(it["kind"]), Vector2(0, 34 + i * 36 + 6), Vector2(80, 22), 11, Color("ff6b5a") if urgent else ORANGE)
+        var b := _btn(body, ("⚠ " if urgent else "") + String(it["text"]), Vector2(84, 34 + i * 36), Vector2(650, 30), _jump.bind(it), 11)
+        b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    _lbl(body, "RECENT", Vector2(760, 0), Vector2(400, 24), 16, ORANGE)
+    var log: Array = world.call("franchise_recent_log", 16)
+    _wrap(body, "\n".join(log) if not log.is_empty() else "No front-office news yet.", Vector2(760, 34), Vector2(570, 640), 11, GREEN if not log.is_empty() else DIM).clip_text = true
+
+func _jump(it: Dictionary) -> void:
+    var t := String(it["tab"])
+    if t == "roster" and int(it.get("emp", -1)) >= 0:
+        selected_emp = int(it["emp"])
+    elif t == "rivals" and int(it.get("emp", -1)) >= 0:
+        rival_key = String(it.get("key", rival_key))
+        selected_rival_emp = int(it["emp"])
+    _set_tab(t)
 
 # -- payroll (v0.212) -------------------------------------------------------------------------
 
@@ -606,6 +672,9 @@ func _payroll() -> void:
     _wrap(body, "The soft cap grows with your fleet ($300K + $1,000 a machine). Every dollar of payroll over it costs %d cents of luxury tax, charged with payroll. Still owed on all deals: %s. Dead money from buyouts: %s. Team morale: %.0f (%s)." % [
         int(float(world.LUXURY_TAX_RATE) * 100.0), _money(owed), _money(dead), FStaff.average_morale(staff), FStaff.mood(int(FStaff.average_morale(staff)))],
         Vector2(0, 62), Vector2(1300, 36), 12, DIM)
+    var ev_ready: float = world.call("franchise_team_event_ready")
+    var ev := _btn(body, "TEAM OFFSITE  (%s, everyone +5 morale)" % _money(float(world.call("franchise_team_event_cost"))), Vector2(900, 100), Vector2(400, 28), _team_event, 11)
+    ev.disabled = float(world.get("elapsed_campaign_days")) < ev_ready
     # Committed salary, season by season.
     _lbl(body, "COMMITTED SALARY BY SEASON", Vector2(0, 104), Vector2(400, 22), 14, ORANGE)
     var commits: Array = world.call("franchise_commitments", 6)
@@ -615,6 +684,15 @@ func _payroll() -> void:
         _lbl(body, str(int(row["year"])), Vector2(0, y), Vector2(50, 22), 13)
         _bar(body, Vector2(56, y + 8), 300, clampf(float(row["salary"]) / maxf(1.0, cap), 0.0, 1.0), ORANGE if float(row["salary"]) > cap else GREEN)
         _lbl(body, "%s  •  %d %s" % [_money(float(row["salary"])), int(row["people"]), "deal" if int(row["people"]) == 1 else "deals"], Vector2(366, y), Vector2(200, 22), 12)
+    # v0.213 Next season, before you sign anyone.
+    var fc: Dictionary = world.call("franchise_payroll_forecast")
+    _lbl(body, "NEXT SEASON (%d) FORECAST" % int(fc["year"]), Vector2(0, 310), Vector2(400, 22), 14, ORANGE)
+    var ftext := "Deals still running: %s\nRe-signing everyone whose deal ends: %s\nProjected payroll: %s against a %s cap%s" % [
+        _money(float(fc["committed"])), _money(float(fc["resign"])), _money(float(fc["projected"])), _money(float(fc["cap"])),
+        ("  •  luxury tax %s" % _money(float(fc["tax"]))) if float(fc["tax"]) > 0.0 else "  •  under the cap"]
+    for ex in (fc["expiring"] as Array).slice(0, 8):
+        ftext += "\n  %s: %s now, would ask about %s%s" % [String(ex["name"]), _money(float(ex["now"])), _money(float(ex["ask"])), "  (team option: keep at today's salary)" if bool(ex["option"]) else ""]
+    _wrap(body, ftext, Vector2(0, 336), Vector2(570, 320), 12, ORANGE if float(fc["tax"]) > 0.0 else GREEN)
     # Everyone, by salary.
     var x := 590
     _lbl(body, "WHO EARNS WHAT", Vector2(x, 104), Vector2(400, 22), 14, ORANGE)
@@ -721,6 +799,8 @@ func _agent_card(p: Dictionary, draft: bool) -> void:
     if ask.is_empty():
         return
     var best: Dictionary = ask["best"]
+    _clause_row(Vector2(x, y + 62))
+    y += 34
     _wrap(body, "Their number: %s. Fair value for %d years: %s a year. Face to face they open higher and you talk them down; SIGN AT ASK pays exactly this.%s" % [FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money), years, _money(float(ask["market"])),
         ("  Best rival offer by their measure: %s." % String(best["company"])) if not best.is_empty() else ""], Vector2(x, y + 62), Vector2(740, 40), 12)
     _btn(body, "NEGOTIATE  (face to face)", Vector2(x, y + 108), Vector2(280, 36), _negotiate.bind(int(p["id"])), 13)
@@ -773,7 +853,9 @@ func _rivals() -> void:
         var tag := "★ " if _high_potential(int(e.get("pot_hi", e["pot"])), FStaff.overall(e)) else ""
         if not (world.call("franchise_bid_for", int(e["id"])) as Dictionary).is_empty():
             tag = "⇄ BID OUT  " + tag
-        var text := "%s%s  •  %s  •  %d  •  %d OVR  •  %s" % [tag, String(e["name"]), _spec_short(e), int(e["age"]), FStaff.overall(e), _contract_short(e)]
+        if FStaff.morale(e) < 52:
+            tag = "☹ " + tag
+        var text := "%s%s  •  %s  •  %d  •  %d OVR  •  mood %d  •  %s" % [tag, String(e["name"]), _spec_short(e), int(e["age"]), FStaff.overall(e), FStaff.morale(e), _contract_short(e)]
         var row := _btn(body, ("▶ " if int(e["id"]) == selected_rival_emp else "") + text, Vector2(0, y0 + 26 + i * 34), Vector2(560, 30), _pick_rival_emp.bind(int(e["id"])), 11)
         row.alignment = HORIZONTAL_ALIGNMENT_LEFT
     if selected_rival_emp >= 0:
@@ -804,6 +886,9 @@ func _rival_card(p: Dictionary, key: String) -> void:
     _lbl(body, "POT", Vector2(x + 680, 0), Vector2(60, 20), 12, DIM)
     _lbl(body, _pot_text(p) if p.has("pot_lo") else "?", Vector2(x + 680, 14), Vector2(80, 44), 26 if _pot_text(p).length() > 2 else 32, ORANGE)
     _lbl(body, _contract_text(p), Vector2(x, 54), Vector2(760, 20), 12, DIM)
+    var rm := FStaff.morale(p)
+    _lbl(body, "MORALE %d %s%s" % [rm, FStaff.mood(rm).to_upper(), ("  •  " + String(p["morale_why"])) if String(p.get("morale_why", "")) != "" else ""],
+        Vector2(x + 420, 80), Vector2(340, 20), 11, GREEN if rm >= 68 else (ORANGE if rm >= 35 else Color("ff6b5a")))
     _lbl(body, "SCOUTING REPORT%s" % ("  (scouted)" if bool(p.get("scouted", false)) else ""), Vector2(x, 80), Vector2(400, 22), 14, ORANGE)
     var report: Array = world.call("franchise_report", int(p["id"]))
     var rep := _wrap(body, "\n".join(report), Vector2(x, 104), Vector2(740, 170), 12)
@@ -828,6 +913,8 @@ func _rival_card(p: Dictionary, key: String) -> void:
         return
     var fee: float = world.call("franchise_transfer_fee", p)
     var chance: float = world.call("franchise_match_chance", p, key, float(ask["salary"]))
+    _clause_row(Vector2(x, y + 62))
+    y += 34
     var odds := "unlikely" if chance < 0.15 else ("possible" if chance < 0.35 else "likely")
     _wrap(body, "To leave %s: %s. Transfer fee to %s: %s (a quarter of what's left on their deal). %s matching: %s (%d%%). Pay more and matching gets harder." % [
         company, FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money), company, _money(fee), company, odds, int(chance * 100.0)],

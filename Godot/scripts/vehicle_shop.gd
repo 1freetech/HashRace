@@ -41,7 +41,7 @@ func _init(world_node: Node) -> void:
     title.set_meta("neon_skip", true)
     panel.add_child(title)
     var help := Label.new()
-    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more."
+    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more, to buy and to run: every vehicle you own pays upkeep (insurance and servicing) daily, plus fuel for each km you ride."
     # Wrap first: a label sized before it wraps keeps its one-line width.
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.position = Vector2(24.0, 52.0)
@@ -70,7 +70,10 @@ func _init(world_node: Node) -> void:
     visible = false
 
 func open() -> void:
-    status.text = ""
+    var yr: float = world.call("vehicle_upkeep_per_year")
+    status.text = ("Garage: %s a year in upkeep, %s spent on running costs so far, %.0f km ridden." % [String(world.call("_rgn_money", yr)),
+        String(world.call("_rgn_money", float((world.get("player") as Dictionary).get("vehicle_costs_total", 0.0)))),
+        float((world.get("player") as Dictionary).get("vehicle_km", 0.0))]) if yr > 0.0 else ""
     _rebuild()
     visible = true
 
@@ -88,7 +91,7 @@ func _rebuild() -> void:
         frame.custom_minimum_size = Vector2(124.0, 80.0)
         var pic := Preview.new()
         pic.kind = String(kind)
-        pic.col = Color(v["color"])
+        pic.col = Color(world.call("vehicle_color", String(kind))) if owned.has(kind) else Color(v["color"])
         pic.size = Vector2(248.0, 160.0)
         pic.scale = Vector2(0.5, 0.5)
         frame.add_child(pic)
@@ -98,8 +101,10 @@ func _rebuild() -> void:
         text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         text.add_theme_font_size_override("font_size", 14)
-        text.text = "%s  •  %.1fx walking speed  •  %s\n%s" % [String(v["name"]).to_upper(), float(v["speed"]),
-            "YOURS" if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"])]
+        text.text = "%s  •  %.1fx walking speed  •  %s\n%s\nRunning: %s/yr upkeep + %s/km%s" % [String(v["name"]).to_upper(), float(v["speed"]),
+            "YOURS" if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"]),
+            String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), "$%.2f" % Vehicles.fuel_per_km(String(kind)),
+            ("  •  paint: %s" % String(world.call("vehicle_paint_name", String(kind)))) if owned.has(kind) else ""]
         row.add_child(text)
         var b := Button.new()
         b.custom_minimum_size = Vector2(200.0, 48.0)
@@ -114,7 +119,29 @@ func _rebuild() -> void:
         else:
             b.text = "RIDE IT"
             b.pressed.connect(_act.bind("vehicle_ride", String(kind)))
-        row.add_child(b)
+        var side := VBoxContainer.new()
+        side.add_theme_constant_override("separation", 4)
+        side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        b.custom_minimum_size = Vector2(200.0, 36.0 if owned.has(kind) else 48.0)
+        side.add_child(b)
+        if owned.has(kind):
+            # v0.213 The garage: respray or sell back to the dealer.
+            var extra := HBoxContainer.new()
+            extra.add_theme_constant_override("separation", 4)
+            var paint := Button.new()
+            paint.text = "RESPRAY %s" % String(world.call("_rgn_money", Vehicles.RESPRAY_COST))
+            paint.custom_minimum_size = Vector2(108.0, 30.0)
+            paint.add_theme_font_size_override("font_size", 11)
+            paint.pressed.connect(_act.bind("vehicle_repaint", String(kind)))
+            extra.add_child(paint)
+            var sell := Button.new()
+            sell.text = "SELL %s" % String(world.call("_rgn_money", roundf(float(v["price"]) * Vehicles.RESALE / 100.0) * 100.0))
+            sell.custom_minimum_size = Vector2(88.0, 30.0)
+            sell.add_theme_font_size_override("font_size", 11)
+            sell.pressed.connect(_act.bind("vehicle_sell", String(kind)))
+            extra.add_child(sell)
+            side.add_child(extra)
+        row.add_child(side)
         body.add_child(row)
 
 func _act(method: String, kind: String) -> void:

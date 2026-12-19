@@ -9,6 +9,7 @@ const Vehicles = preload("res://systems/vehicles.gd")
 const VehicleArt = preload("res://scripts/vehicle_art.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const Catalog = preload("res://scripts/region_catalog.gd")
+const GridScenery = preload("res://scripts/grid_scenery.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -168,6 +169,57 @@ func _run() -> void:
 		region.call("_process", 0.016)
 		region.queue_free()
 		await process_frame
+
+	# v0.213 Running costs, resprays, selling, and the new models in traffic.
+	player = world.get("player")
+	player["cash"] = 500000.0
+	if not (world.call("vehicle_owned") as Array).has("sports"):
+		world.call("vehicle_buy", "sports")
+	world.call("vehicle_ride", "sports")
+	var up: float = world.call("vehicle_upkeep_per_year")
+	var expect_up := 0.0
+	for k in world.call("vehicle_owned"):
+		expect_up += Vehicles.upkeep(String(k))
+	if up <= 0.0 or absf(up - expect_up) > 0.01:
+		_fail("garage upkeep should add up every owned vehicle (%.0f vs %.0f)" % [up, expect_up])
+		return
+	player["vehicle_fuel_due"] = 0.0
+	world.call("vehicle_add_distance", Vehicles.KM_PX * 10.0)
+	if absf(float(player["vehicle_fuel_due"]) - Vehicles.fuel_per_km("sports") * 10.0) > 0.01:
+		_fail("10 km in the sports coupe should owe its fuel")
+		return
+	var c0 := float(player["cash"])
+	world.call("_vehicle_after_settle", 365.0)
+	if absf(c0 - float(player["cash"]) - (up + Vehicles.fuel_per_km("sports") * 10.0)) > 0.5 or float(player["vehicle_fuel_due"]) != 0.0:
+		_fail("a year of settlement should charge upkeep and the fuel owed")
+		return
+	world.call("vehicle_dismount")
+	world.call("vehicle_add_distance", 5000.0)
+	if float(player["vehicle_fuel_due"]) != 0.0:
+		_fail("walking shouldn't burn fuel")
+		return
+	var col0: Color = world.call("vehicle_color", "sports")
+	var c1 := float(player["cash"])
+	world.call("vehicle_repaint", "sports")
+	if (world.call("vehicle_color", "sports") as Color) == col0 or absf(c1 - float(player["cash"]) - Vehicles.RESPRAY_COST) > 0.01:
+		_fail("a respray should change the colour and cost %.0f" % Vehicles.RESPRAY_COST)
+		return
+	var c2 := float(player["cash"])
+	world.call("vehicle_sell", "sports")
+	if (world.call("vehicle_owned") as Array).has("sports") or absf(float(player["cash"]) - c2 - 140000.0 * Vehicles.RESALE) > 1.0:
+		_fail("selling the coupe should refund %.0f%%" % (Vehicles.RESALE * 100.0))
+		return
+	var seen := {}
+	for h in range(200):
+		seen[GridScenery.traffic_model(h)] = true
+	for m in ["car", "hatch", "pickup", "suv", "ev", "sports"]:
+		if not seen.has(m):
+			_fail("traffic never shows a " + m)
+			return
+	var look: Dictionary = world.call("vehicle_driver_look")
+	if not (look.get("skin") is Color) or not (look.get("suit") is Color):
+		_fail("the driver should wear the player's colours")
+		return
 
 	print("VEHICLES PASS")
 	quit(0)

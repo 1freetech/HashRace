@@ -250,6 +250,64 @@ mood word and where it is heading, with the main reason.
 | Just signed | starts at 78 |
 | Poached from a rival | starts at 80 |
 
+### Lifting morale, rival moods and clauses (v0.213)
+
+**Ways to lift morale**
+- **Retention bonus** (BONUS on the employee card): 8% of their salary,
+  at least $5,000. It adds +10 morale and can be given once every 120 days
+  per person.
+- **Team offsite** (PAYROLL tab): $3,000 per person on the roster. Everyone
+  gets +5 morale, once every 90 days.
+
+**Rival staff moods.** Rival employees' morale drifts every month, the same
+way yours does. The target comes from:
+- pay against market;
+- the rival's prestige;
+- "budget cuts" (-5) when the rival is over its payroll budget.
+
+Rival rosters show each person's mood, and the rival card says why. A
+miserable rival employee is easier to lure in two ways:
+- staying is worth (morale - 70) / 250 less to them;
+- the rival is less likely to match your bid, by
+  (70 - morale) / 150.
+
+**Clauses.** Use the toggles under the term picker on free agents,
+extensions, retention talks and rival bids. They change the ask, are written
+onto the contract, and show in the contract line.
+
+| Clause | Ask | Effect |
+|---|---|---|
+| Team option | +5% | In the last year, EXERCISE TEAM OPTION adds one year at the same salary (once). |
+| Uptime bonus | -6% | At season end, pays 12% of salary if fleet uptime was 97% or more (+3 morale); a miss costs 2 morale. |
+| No-poach | +8% | Rivals can't approach them while the deal runs. |
+
+**Deeper rival rosters.** Each rival's mining model now books a crew that
+grows with its fleet: $120K plus $300 a machine. Its payroll budget is that
+crew, plus 45% of its margin, plus 3% of its cash. Rivals now start with 4-9
+people and settle at about 3-6 after the halving.
+
+### Inbox and payroll forecast (v0.213)
+
+The **INBOX** tab, first in the hub, shows a count of open items. It lists
+everything waiting on you, urgent items first:
+- poach attempts on your staff;
+- your bids out;
+- unhappy or miserable staff;
+- deals in their last year, and any team options;
+- luxury tax;
+- draft day and the class announcement;
+- a suggested offsite when team morale is low.
+
+Click an item to jump to the right tab with that person selected. On the
+right, the tab shows the latest front-office news.
+
+The PAYROLL tab adds a **next-season forecast**:
+- salary on deals that run into next season;
+- what it would take to re-sign everyone whose deal ends (their market
+  value, plus extra for unhappy people);
+- projected payroll against the cap, and the luxury tax that would follow;
+- each expiring person, with what they earn now and what they would ask.
+
 ### Payroll and the soft cap (v0.212)
 
 The **PAYROLL** tab shows the team's finances.

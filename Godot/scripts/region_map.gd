@@ -315,6 +315,8 @@ func _build_set_dressing() -> void:
         for k in range(n):
             var h := Scenery._hash(k, int(lane["y"]), 91)
             var vkind := String(kinds[k % kinds.size()])
+            if vkind == "car":
+                vkind = GridScenery.traffic_model(h / 3)
             traffic.append({"x": x0 + (x1 - x0) * (float(k) + float(h % 40) / 100.0) / float(n), "y": float(lane["y"]),
                 "dir": float(lane.get("dir", 1.0)), "speed": float(lane.get("speed", 90.0)) * (0.8 if vkind == "bus" else 1.0),
                 "x0": x0, "x1": x1, "kind": vkind, "len": FrontierScenery.TANKER_LEN if vkind == "tanker" else GridScenery.vehicle_len(vkind),
@@ -1405,7 +1407,10 @@ func _process(delta: float) -> void:
 ## moved, so the feet never cycle while the body is stopped against a wall.
 func _step_walk(raw: Vector2, delta: float) -> void:
     walker.facing = facing
+    var was_at := rep_pos
     rep_pos = walker.tick(delta, rep_pos, raw, self)
+    if world != null and world.has_method("vehicle_add_distance"):
+        world.call("vehicle_add_distance", (rep_pos - was_at).length())
     facing = walker.facing
     moving = walker.moving
     step_phase = walker.phase
@@ -2420,7 +2425,7 @@ func _draw_player() -> void:
     var t := float(Time.get_ticks_msec()) / 1000.0
     var riding := String(world.call("vehicle_riding")) if world != null else ""
     if riding != "":
-        VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving, player_texture)
+        VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving, player_texture, world.call("vehicle_driver_look"))
         return
     # Identical to HQ City's _draw_player_figure: distance-synced walk frame,
     # step/stand/step/stand order, on-screen-size atlas, pixel-snapped feet.

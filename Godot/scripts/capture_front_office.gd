@@ -126,6 +126,10 @@ func _run() -> void:
 	panel.call("refresh")
 	await _shot("front-office-poach.png")
 	world.call("close_top_screen")
+	# v0.213 The inbox: the poach first, then everything else waiting on you.
+	world.call("open_franchise", "inbox")
+	await _shot("front-office-inbox.png")
+	world.call("close_top_screen")
 	var rmsg: String = world.call("franchise_negotiate", int(signed["id"]), 4)
 	await process_frame
 	var rscene: Node = nm.get("active_scene")

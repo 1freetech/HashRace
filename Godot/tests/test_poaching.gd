@@ -23,6 +23,7 @@ func _hire(world: Node, ovr_target: int, year: int) -> Dictionary:
 		var e := FStaff.generate(rng, 90000 + ovr_target * 100 + i, year - 2, "", 27, 0.8)
 		if best.is_empty() or absi(FStaff.overall(e) - ovr_target) < absi(FStaff.overall(best) - ovr_target):
 			best = e
+	best["id"] = int(world.call("_fr_next_id"))
 	FContracts.ensure_profile(best, rng)
 	best["contract"] = FContracts.make_contract(FStaff.salary_for_rating(FStaff.overall(best)), 4, year - 1, "signed")
 	best["hired_year"] = year - 1
@@ -291,6 +292,103 @@ func _run() -> void:
 		_fail("commitments should list six seasons from this one (%s)" % str(commits[0] if not commits.is_empty() else {}))
 		return
 	world.call("open_franchise", "payroll")
+	await process_frame
+
+	# v0.213 Lifting morale: a retention bonus and a team offsite.
+	big["contract"]["salary"] = FStaff.salary_for_rating(FStaff.overall(big))
+	FStaff.set_morale(big, 40.0)
+	var cb := float(player["cash"])
+	world.call("franchise_retention_bonus", int(big["id"]))
+	if FStaff.morale(big) != 50 or float(player["cash"]) >= cb:
+		_fail("a retention bonus should cost cash and add 10 morale (%d)" % FStaff.morale(big))
+		return
+	if String(world.call("franchise_retention_bonus", int(big["id"]))).find("recently") < 0:
+		_fail("a second bonus right away should be refused")
+		return
+	var before_ev := FStaff.morale(big)
+	world.call("franchise_team_event")
+	if FStaff.morale(big) != before_ev + 5 or String(world.call("franchise_team_event")).find("recent") < 0:
+		_fail("a team offsite should lift everyone 5 and then wait")
+		return
+
+	# Clauses: the ask moves, signing writes them on, no-poach keeps rivals off.
+	var fa: Dictionary = (fr["prospects"] as Array)[0]
+	var fa_id := int(fa["id"])
+	fr["clause_draft"] = {}
+	var plain := float(world.call("franchise_ask", fa_id, 3)["salary"])
+	world.call("franchise_toggle_clause", "no_poach")
+	var guarded := float(world.call("franchise_ask", fa_id, 3)["salary"])
+	if guarded <= plain:
+		_fail("a no-poach clause should cost more (%.0f vs %.0f)" % [guarded, plain])
+		return
+	var hmsg: String = world.call("franchise_hire", 0, 3)
+	var signed_fa: Dictionary = world.call("_fr_find", fa_id)
+	if signed_fa.is_empty() or not FContracts.has_clause(signed_fa, "no_poach") or not (world.call("franchise_clause_draft") as Dictionary).is_empty():
+		_fail("signing should write the clause on and clear the draft: " + hmsg)
+		return
+	signed_fa["contract"]["start"] = year - 1
+	for raw_attr in signed_fa["attrs"]:
+		signed_fa["attrs"][raw_attr] = 90
+	for i in range((world.get("rivals") as Array).size()):
+		var pt: Dictionary = world.call("_fr_poach_target", "r%d" % i)
+		if not pt.is_empty() and int(pt["id"]) == fa_id:
+			_fail("rivals shouldn't target someone with a no-poach clause")
+			return
+	# A team option: one more year at the same money.
+	big["contract"]["end"] = year
+	big["contract"]["clauses"] = {"team_option": true}
+	var end0 := int(big["contract"]["end"])
+	world.call("franchise_exercise_option", int(big["id"]))
+	if int(big["contract"]["end"]) != end0 + 1 or not (big["contract"]["clauses"]["team_option"] is String):
+		_fail("exercising the option should add a year and use it up")
+		return
+	# An uptime bonus pays out, or costs a little morale when missed.
+	big["contract"]["clauses"]["incentive"] = true
+	FStaff.set_morale(big, 60.0)
+	var ci := float(player["cash"])
+	world.call("_fr_pay_incentives", year)
+	var paid_out := float(player["cash"]) < ci
+	if (paid_out and FStaff.morale(big) != 63) or (not paid_out and FStaff.morale(big) != 58):
+		_fail("the uptime bonus should pay with +3 morale or miss with -2 (%d, paid %s)" % [FStaff.morale(big), str(paid_out)])
+		return
+
+	# Rival staff have moods: underpaid ones sour, and are harder to keep.
+	var rs: Dictionary = {}
+	var rsk := ""
+	for i in range((world.get("rivals") as Array).size()):
+		for e in fr["companies"].get("r%d" % i, {}).get("staff", []):
+			if not bool(e.get("founder", false)) and rs.is_empty():
+				rs = e
+				rsk = "r%d" % i
+	if not rs.is_empty():
+		rs["contract"]["salary"] = FContracts.market_salary(rs, 3) * 0.5
+		rs["contract"]["start"] = year - 1
+		FStaff.set_morale(rs, 70.0)
+		var bid_salary := FContracts.market_salary(rs, 3)
+		var ch_happy: float = world.call("franchise_match_chance", rs, rsk, bid_salary)
+		var stay_happy := float(world.call("_fr_stay_option", rs, rsk)["utility"])
+		world.call("_fr_morale_tick")
+		if FStaff.morale(rs) >= 70:
+			_fail("an underpaid rival employee should sour (%d)" % FStaff.morale(rs))
+			return
+		FStaff.set_morale(rs, 25.0)
+		if float(world.call("_fr_stay_option", rs, rsk)["utility"]) >= stay_happy or float(world.call("franchise_match_chance", rs, rsk, bid_salary)) > ch_happy:
+			_fail("a miserable rival employee should be easier to lure")
+			return
+
+	# The inbox: a poach on your roster comes first; the forecast adds up.
+	var lure := FContracts.poach_offer(big, world.call("_fr_ctx", big, "r5"), "r5", rng, now)
+	fr["poach"] = [{"emp_id": int(big["id"]), "offer": lure, "day": now, "decide": now + 10.0}]
+	var inbox: Array = world.call("franchise_inbox")
+	if inbox.is_empty() or String(inbox[0]["kind"]) != "POACH" or String(inbox[0]["tab"]) != "roster":
+		_fail("the inbox should lead with the poach attempt (%s)" % str(inbox.slice(0, 2)))
+		return
+	fr["poach"] = []
+	var fc: Dictionary = world.call("franchise_payroll_forecast")
+	if absf(float(fc["projected"]) - float(fc["committed"]) - float(fc["resign"])) > 1.0 or int(fc["year"]) != year + 1:
+		_fail("the forecast should be committed + re-signing for next season")
+		return
+	world.call("open_franchise", "inbox")
 	await process_frame
 
 	world.call("open_franchise", "rivals")

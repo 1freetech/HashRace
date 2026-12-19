@@ -87,3 +87,38 @@ The last bus stop signs are gone from the region maps.
 
 - `Godot/tests/test_vehicles.gd` covers buying, riding and getting off, cash, speed in HQ City and on every region map, and the dealer. It checks that the rider's hips sit on the seat in every facing, that the vehicle scale fits the characters, and that no region still runs a bus.
 - `Godot/scripts/capture_vehicles.gd` captures each vehicle in each facing in HQ City and on a region map, both dealer states, and a rider beside the traffic.
+
+## Driver, paint, traffic and running costs (v0.213)
+
+- **The driver.** In a car you can see yourself through the glass, in your
+  own skin tone, hair colour, suit and visor:
+  - side on, at the wheel behind the front side window (`DRIVER_SIDE`);
+  - from the front, on the car's left;
+  - from behind, through the rear window.
+
+  `VehicleArt.draw_driver` draws it, using `vehicle_driver_look()` from
+  the world.
+- **Paint.** RESPRAY ($800) at the dealer moves an owned vehicle to the next
+  colour: Factory, Racing Red, Midnight Blue, Forest Green, Pearl White,
+  Graphite, Sunburst Yellow, Hash Orange, Neon Lime. The colour is saved
+  per vehicle in `player["vehicle_paint"]`.
+- **Traffic.** On the region maps, cars in traffic are now a mix of sedans,
+  hatchbacks, pickups, SUVs, electric sedans and the odd sports coupe
+  (`GridScenery.traffic_model`).
+- **Running costs.** Every vehicle you own pays a yearly upkeep (insurance
+  and servicing), charged daily at settlement. Riding also costs fuel per
+  km, where a map km is 1,000 px of travel:
+
+| Vehicle | Upkeep a year | Fuel per km |
+|---|---|---|
+| Motorcycle | $900 | $0.80 |
+| City Hatchback | $1,400 | $1.00 |
+| Company Sedan | $2,100 | $1.40 |
+| Pickup Truck | $2,600 | $2.00 |
+| Executive SUV | $3,200 | $2.20 |
+| Electric Sedan | $2,800 | $0.40 |
+| Sports Coupe | $6,500 | $3.00 |
+
+- **The garage.** The dealer shows each vehicle's running costs and paint.
+  It also shows the garage's yearly upkeep, total spent so far and km
+  ridden. SELL returns 55% of the price.

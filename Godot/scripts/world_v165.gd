@@ -1652,7 +1652,7 @@ func _draw_player_figure(pos: Vector2) -> void:
     _refresh_v144_player_texture()
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     var moving := not rep_animation_state.ends_with("_idle")
-    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving, v165_player_display)
+    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving, v165_player_display, vehicle_driver_look())
 
 func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
     _refresh_v144_player_texture()
@@ -2586,6 +2586,7 @@ func _end_quarter() -> void:
         _econ_after_settle(advanced)
         _clock_after_settle()
         _franchise_after_settle(advanced)
+        _vehicle_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -5654,7 +5655,12 @@ func _fr_snapshot(key: String) -> Dictionary:
 
 ## A rival's money for `days`: mining revenue at its uptime, power, opex,
 ## payroll and interest. Staff results reach the rival's real cash.
-const FRANCHISE_RIVAL_CREW_BOOKED := 150000.0
+const FRANCHISE_RIVAL_CREW_BOOKED := 120000.0
+
+## v0.213 The crew a rival's mining model already pays for grows with its
+## fleet: $120K plus $300 a machine.
+func _fr_crew_booked(key: String) -> float:
+    return FRANCHISE_RIVAL_CREW_BOOKED + float(_fr_machines(key)) * 300.0
 
 func _fr_rival_flows(key: String, snap: Dictionary, days: float) -> Dictionary:
     var rival: Dictionary = rivals[_fr_rival_idx(key)]
@@ -5666,7 +5672,7 @@ func _fr_rival_flows(key: String, snap: Dictionary, days: float) -> Dictionary:
     # The existing rival model books mining at a flat uptime; staff move it.
     # v0.210 That flat model already books a basic site crew
     # (FRANCHISE_RIVAL_CREW_BOOKED a year), so only pay above it costs extra.
-    var extra_pay := maxf(0.0, payroll - FRANCHISE_RIVAL_CREW_BOOKED / 365.0 * days)
+    var extra_pay := maxf(0.0, payroll - _fr_crew_booked(key) / 365.0 * days)
     var staff_edge := revenue * float(franchise_effects(key)["uptime_bonus"]) - extra_pay
     rival["cash"] = float(rival.get("cash", 0.0)) + staff_edge
     return {"revenue": revenue, "net_income": net}
@@ -5798,6 +5804,7 @@ func _fr_check_mergers() -> void:
 # -- seasons, awards and careers ------------------------------------------------------
 
 func _franchise_close_season() -> void:
+    _fr_pay_incentives(int(franchise["year"]))
     # A draft still waiting on your pick at the new year: the scouts finish it.
     if String((franchise.get("draft", {}) as Dictionary).get("state", "")) == "live":
         _fr_draft_run(true)
@@ -6281,7 +6288,7 @@ func _fr_refresh_budgets() -> void:
         # What is left after power, equipment and interest: a share of that
         # (and a little of the cash pile) pays the people.
         var margin := maxf(0.0, revenue - costs)
-        _fr_budget[key] = maxf(FRANCHISE_PAYROLL_FLOOR, margin * FRANCHISE_PAYROLL_SHARE + maxf(0.0, _fr_cash(key)) * 0.03)
+        _fr_budget[key] = maxf(FRANCHISE_PAYROLL_FLOOR, _fr_crew_booked(key) + margin * FRANCHISE_PAYROLL_SHARE + maxf(0.0, _fr_cash(key)) * 0.03)
 
 func _fr_payroll_budget(key: String) -> float:
     if not _fr_budget.has(key):
@@ -6396,8 +6403,12 @@ func franchise_ask(emp_id: int, years: int) -> Dictionary:
     elif extension:
         # v0.212 Unhappy people want more to stay.
         salary = roundf(salary * (1.0 + maxf(0.0, 60.0 - float(FStaff.morale(emp))) / 200.0) / 100.0) * 100.0
+    # v0.213 Clauses on the table move the number.
+    var clauses := franchise_clause_draft()
+    if String(who["where"]) != "draft":
+        salary = roundf(salary * FContracts.clause_mult(clauses) / 100.0) * 100.0
     var bonus := FContracts.signing_bonus(salary, years)
-    return {"salary": salary, "bonus": bonus, "total": FContracts.contract_total(salary, years, bonus), "years": years, "best": best,
+    return {"salary": salary, "bonus": bonus, "total": FContracts.contract_total(salary, years, bonus), "years": years, "best": best, "clauses": clauses,
         "fit": FContracts.term_fit(emp, years), "range": FContracts.term_range(emp), "market": FContracts.market_salary(emp, years),
         "max_years": FContracts.market_max_years(emp)}
 
@@ -6422,6 +6433,7 @@ func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -
     if kind == "extension":
         FStaff.shift_morale(emp, 12.0, "new deal")
         emp["contract"] = FContracts.make_contract(salary, years, year, "extension", bonus)
+        _fr_apply_clauses(emp)
         _fr_log("EXTENDED: %s, %s." % [String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money)])
         _v193_post("%s extends %s: %s" % [String(player.get("name", "You")), String(emp["name"]), FContracts.deal_text(salary, years, bonus, _v193_short)])
     else:
@@ -6432,6 +6444,7 @@ func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -
         emp["hired_year"] = year
         FStaff.set_morale(emp, 78.0, "just signed")
         emp["contract"] = FContracts.make_contract(salary, years, year, kind, bonus)
+        _fr_apply_clauses(emp)
         staff.append(emp)
         _fr_log("SIGNED: %s, %s (%d OVR): %s." % [String(emp["name"]),
             String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), FContracts.deal_text(salary, years, bonus, _rgn_money)])
@@ -6682,7 +6695,7 @@ func _fr_poach_target(key: String) -> Dictionary:
     var best_v := 0.0
     for raw in _fr_company("player").get("staff", []):
         var e: Dictionary = raw
-        if bool(e.get("founder", false)) or not franchise_poach_for(int(e["id"])).is_empty():
+        if bool(e.get("founder", false)) or not franchise_poach_for(int(e["id"])).is_empty() or FContracts.has_clause(e, "no_poach"):
             continue
         var c: Dictionary = e.get("contract", {})
         if c.is_empty() or int(c.get("start", year)) >= year:
@@ -6831,7 +6844,7 @@ func _fr_stay_option(emp: Dictionary, key: String) -> Dictionary:
     var left := maxi(1, FContracts.years_left(emp, franchise_year()))
     var salary := FStaff.salary(emp)
     return {"key": key, "company": String(_fr_company(key).get("name", key)), "salary": salary, "years": left, "stay": true,
-        "utility": FContracts.utility(emp, salary, left, _fr_ctx(emp, key)) + 0.08}
+        "utility": FContracts.utility(emp, salary, left, _fr_ctx(emp, key)) + 0.08 + float(FStaff.morale(emp) - FStaff.MORALE_NEUTRAL) / 250.0}
 
 ## The transfer fee for taking someone mid-contract.
 func franchise_transfer_fee(emp: Dictionary) -> float:
@@ -6844,6 +6857,8 @@ func franchise_match_chance(emp: Dictionary, key: String, salary: float) -> floa
         return 0.0
     var avg := FStaff.average_ovr(c.get("staff", []))
     var chance := 0.2 + clampf((float(FStaff.overall(emp)) - avg) / 20.0, -0.15, 0.35)
+    # Unhappy people are hard to keep, whatever the money.
+    chance -= maxf(0.0, float(FStaff.MORALE_NEUTRAL - FStaff.morale(emp))) / 150.0
     # Every bit over their market value makes matching harder to justify.
     var over := salary / maxf(1.0, FContracts.market_salary(emp, 3)) - 1.0
     return clampf(chance - maxf(0.0, over) * 0.6, 0.0, 0.7)
@@ -6887,7 +6902,8 @@ func _fr_place_bid(emp: Dictionary, key: String, salary: float, years: int) -> S
     var list: Array = franchise.get("bids", [])
     var company := String(_fr_company(key).get("name", key))
     list.append({"emp_id": int(emp["id"]), "key": key, "company": company, "salary": salary, "years": years, "day": elapsed_campaign_days,
-        "decide": decide})
+        "decide": decide, "clauses": franchise_clause_draft().duplicate()})
+    franchise["clause_draft"] = {}
     franchise["bids"] = list
     var deal := FContracts.deal_text(salary, years, bonus, _rgn_money)
     _fr_log("BID: %s agrees to join you, %s. %s has until %s to match." % [String(emp["name"]), deal, company, rgn_date_text(decide)])
@@ -6951,6 +6967,9 @@ func _fr_bid_decide(emp: Dictionary, bid: Dictionary, force_match: int = -1) -> 
     emp["hired_year"] = year
     FStaff.set_morale(emp, 80.0, "fresh start")
     emp["contract"] = FContracts.make_contract(salary, years, year, "poached", bonus)
+    var bc: Dictionary = bid.get("clauses", {})
+    if not bc.is_empty():
+        emp["contract"]["clauses"] = bc.duplicate()
     staff.append(emp)
     _fr_refresh_fx()
     _refresh_ui()
@@ -7000,6 +7019,208 @@ func _fr_morale_tick() -> void:
         FStaff.set_morale(emp, next, String(t["why"]) if absf(next - m) >= 1.0 else "")
         if int(next) < 35 and int(m) >= 35:
             _fr_log("MORALE: %s is miserable (%s). Rivals will notice." % [String(emp["name"]), String(emp.get("morale_why", "unhappy"))])
+    # v0.213 Rival staff have moods too: pay, prestige and a strained budget.
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        var strained := FStaff.payroll_per_day(c.get("staff", [])) * 365.0 > _fr_payroll_budget(key)
+        for raw in c.get("staff", []):
+            var e: Dictionary = raw
+            var target := float(FStaff.MORALE_NEUTRAL) + clampf(float(c.get("prestige", 0.0)) * 1.0, 0.0, 8.0) - (5.0 if strained else 0.0)
+            var why := "a winning company" if float(c.get("prestige", 0.0)) >= 4.0 else ""
+            if bool(e.get("founder", false)):
+                target += 8.0
+            else:
+                var pay := clampf((FStaff.salary(e) / maxf(1.0, FContracts.market_salary(e, 3)) - 1.0) * 60.0, -25.0, 10.0)
+                target += pay
+                if pay < -6.0:
+                    why = "underpaid"
+            if strained and why == "":
+                why = "budget cuts"
+            var em := float(FStaff.morale(e))
+            FStaff.set_morale(e, em + (clampf(target, 5.0, 100.0) - em) * 0.25, why)
+
+# -- lifting morale and clauses (v0.213) ------------------------------------------------------
+
+const BONUS_COOLDOWN_DAYS := 120.0
+const TEAM_EVENT_COOLDOWN_DAYS := 90.0
+
+func franchise_bonus_cost(emp: Dictionary) -> float:
+    return maxf(5000.0, roundf(FStaff.salary(emp) * 0.08 / 500.0) * 500.0)
+
+## A one-off retention bonus: cash now, +10 morale, once every four months.
+func franchise_retention_bonus(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if elapsed_campaign_days < float(emp.get("bonus_ready_day", 0.0)):
+        return "%s had a bonus recently (again from %s)." % [String(emp["name"]), rgn_date_text(float(emp["bonus_ready_day"]))]
+    var cost := franchise_bonus_cost(emp)
+    if float(player.get("cash", 0.0)) < cost:
+        return "A retention bonus costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    emp["bonus_ready_day"] = elapsed_campaign_days + BONUS_COOLDOWN_DAYS
+    FStaff.shift_morale(emp, 10.0, "retention bonus")
+    _refresh_ui()
+    return "%s got a %s retention bonus: morale %d." % [String(emp["name"]), _rgn_money(cost), FStaff.morale(emp)]
+
+func franchise_team_event_cost() -> float:
+    return 3000.0 * float(maxi(1, (_fr_company("player").get("staff", []) as Array).size()))
+
+func franchise_team_event_ready() -> float:
+    return float(franchise.get("event_ready_day", 0.0))
+
+## A team offsite: everyone +5 morale, once a quarter.
+func franchise_team_event() -> String:
+    if elapsed_campaign_days < franchise_team_event_ready():
+        return "The last offsite was recent (next from %s)." % rgn_date_text(franchise_team_event_ready())
+    var cost := franchise_team_event_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "A team offsite costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    franchise["event_ready_day"] = elapsed_campaign_days + TEAM_EVENT_COOLDOWN_DAYS
+    _fr_team_morale(5.0, "team offsite")
+    _fr_log("TEAM OFFSITE: %s spent on the team; everyone's morale is up." % _rgn_money(cost))
+    _refresh_ui()
+    return "Team offsite for %s: everyone +5 morale." % _rgn_money(cost)
+
+## The clauses you're putting on the table (FRONT OFFICE toggles).
+func franchise_clause_draft() -> Dictionary:
+    return franchise.get("clause_draft", {})
+
+func franchise_toggle_clause(key: String) -> void:
+    if not FContracts.CLAUSES.has(key):
+        return
+    var d: Dictionary = franchise.get("clause_draft", {})
+    d[key] = not bool(d.get(key, false))
+    if not bool(d[key]):
+        d.erase(key)
+    franchise["clause_draft"] = d
+
+func _fr_apply_clauses(emp: Dictionary) -> void:
+    var d := franchise_clause_draft()
+    if d.is_empty():
+        return
+    (emp["contract"] as Dictionary)["clauses"] = d.duplicate()
+    franchise["clause_draft"] = {}
+
+## Exercise a team option: one more year at the same salary.
+func franchise_exercise_option(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    var c: Dictionary = emp.get("contract", {})
+    var cl: Dictionary = c.get("clauses", {})
+    if not (cl.get("team_option", false) is bool and bool(cl.get("team_option", false))):
+        return "No team option on that deal."
+    if FContracts.years_left(emp, franchise_year()) > 1:
+        return "The option opens in the last year of the deal."
+    c["end"] = int(c["end"]) + 1
+    c["years"] = int(c["years"]) + 1
+    c["total"] = FContracts.total_of({"salary": c["salary"], "years": c["years"], "bonus": c.get("bonus", 0.0)})
+    cl["team_option"] = "used"
+    FStaff.shift_morale(emp, -2.0, "kept on the option")
+    _fr_log("OPTION: you exercised %s's team option: one more year at %s, through %d." % [String(emp["name"]), _rgn_money(float(c["salary"])), int(c["end"])])
+    _refresh_ui()
+    return "%s stays through %d on the option." % [String(emp["name"]), int(c["end"])]
+
+## Uptime bonuses at season end.
+func _fr_pay_incentives(year: int) -> void:
+    var up := float(_fr_snapshot("player").get("uptime", 0.0))
+    for raw in _fr_company("player").get("staff", []):
+        var emp: Dictionary = raw
+        var cl: Dictionary = (emp.get("contract", {}) as Dictionary).get("clauses", {})
+        if not bool(cl.get("incentive", false)):
+            continue
+        if up >= FContracts.INCENTIVE_UPTIME:
+            var pay := roundf(FStaff.salary(emp) * FContracts.INCENTIVE_SHARE / 100.0) * 100.0
+            player["cash"] = float(player.get("cash", 0.0)) - pay
+            FStaff.shift_morale(emp, 3.0, "hit the uptime bonus")
+            _fr_log("BONUS: %s earned the %d uptime bonus: %s (uptime %.1f%%)." % [String(emp["name"]), year, _rgn_money(pay), up * 100.0])
+        else:
+            FStaff.shift_morale(emp, -2.0, "missed the uptime bonus")
+
+# -- the inbox (v0.213) -------------------------------------------------------------------------
+
+## Everything waiting on you, most urgent first: {text, tab, emp (id or -1), key (rival), urgent}.
+func franchise_inbox() -> Array:
+    var out: Array = []
+    var now := elapsed_campaign_days
+    var year := franchise_year()
+    for raw in franchise.get("poach", []):
+        var pc: Dictionary = raw
+        var emp := _fr_find(int(pc["emp_id"]))
+        if not emp.is_empty():
+            out.append({"text": "%s is trying to poach %s. They decide by %s." % [String((pc["offer"] as Dictionary)["company"]), String(emp["name"]), rgn_date_text(float(pc["decide"]))],
+                "tab": "roster", "emp": int(emp["id"]), "urgent": true, "kind": "POACH"})
+    for raw in franchise.get("bids", []):
+        var bid: Dictionary = raw
+        var who := franchise_person(int(bid["emp_id"]))
+        if not who.is_empty():
+            out.append({"text": "Your bid for %s: %s can match until %s." % [String(who["emp"]["name"]), String(bid["company"]), rgn_date_text(float(bid["decide"]))],
+                "tab": "rivals", "emp": int(bid["emp_id"]), "key": String(bid["key"]), "urgent": false, "kind": "BID"})
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        if bool(e.get("founder", false)):
+            continue
+        var m := FStaff.morale(e)
+        if m < 52:
+            out.append({"text": "%s is %s (%d): %s." % [String(e["name"]), FStaff.mood(m).to_lower(), m, String(e.get("morale_why", "unhappy"))],
+                "tab": "roster", "emp": int(e["id"]), "urgent": m < 35, "kind": "MORALE"})
+        var left := FContracts.years_left(e, year)
+        if left <= 1:
+            var opt := FContracts.has_clause(e, "team_option")
+            out.append({"text": "%s's deal ends this season.%s" % [String(e["name"]), " You hold a team option." if opt else " Extend or they hit free agency."],
+                "tab": "roster", "emp": int(e["id"]), "urgent": false, "kind": "CONTRACT"})
+    var tax := franchise_luxury_tax()
+    if tax > 0.0:
+        out.append({"text": "Payroll is over the soft cap: %s a year in luxury tax." % _rgn_money(tax), "tab": "payroll", "emp": -1, "urgent": true, "kind": "CAP"})
+    var dates := franchise_draft_dates(-1)
+    var d: Dictionary = franchise.get("draft", {})
+    var state := String(d.get("state", ""))
+    if state == "live" and franchise_draft_on_clock() == "player":
+        out.append({"text": "Draft day: you're on the clock.", "tab": "draft", "emp": -1, "urgent": true, "kind": "DRAFT"})
+    elif float(dates["draft"]) > now and float(dates["draft"]) - now <= 45.0:
+        out.append({"text": "Draft day is %s. Scout the class." % rgn_date_text(float(dates["draft"])), "tab": "draft", "emp": -1, "urgent": false, "kind": "DRAFT"})
+    elif float(dates["announce"]) > now and float(dates["announce"]) - now <= 30.0:
+        out.append({"text": "The draft class is announced %s." % rgn_date_text(float(dates["announce"])), "tab": "draft", "emp": -1, "urgent": false, "kind": "DRAFT"})
+    if now >= franchise_team_event_ready() and FStaff.average_morale(_fr_company("player").get("staff", [])) < 60.0:
+        out.append({"text": "Team morale is low. A team offsite would help.", "tab": "payroll", "emp": -1, "urgent": false, "kind": "MORALE"})
+    out.sort_custom(func(a, b) -> bool: return bool(a["urgent"]) and not bool(b["urgent"]))
+    return out
+
+## Recent front-office news, newest first.
+func franchise_recent_log(n: int = 14) -> Array:
+    var log: Array = franchise.get("log", [])
+    var out: Array = log.slice(maxi(0, log.size() - n))
+    out.reverse()
+    return out
+
+## Next season's payroll before you sign anyone: deals still running, what
+## it would take to re-sign the people whose deals end, and the tax on that.
+func franchise_payroll_forecast() -> Dictionary:
+    var next_year := franchise_year() + 1
+    var committed := 0.0
+    var resign := 0.0
+    var expiring: Array = []
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        var c: Dictionary = e.get("contract", {})
+        if bool(e.get("founder", false)) or c.is_empty():
+            continue
+        if int(c.get("end", 0)) >= next_year:
+            committed += float(c.get("salary", 0.0))
+        else:
+            # A year older and better: what the market would ask for them.
+            var ask := FContracts.market_salary(e, 3) * (1.0 + maxf(0.0, 60.0 - float(FStaff.morale(e))) / 200.0)
+            resign += ask
+            expiring.append({"name": String(e["name"]), "now": FStaff.salary(e), "ask": roundf(ask / 500.0) * 500.0, "option": FContracts.has_clause(e, "team_option")})
+    var cap := franchise_salary_cap()
+    var projected := committed + resign
+    return {"year": next_year, "committed": committed, "resign": resign, "projected": projected, "cap": cap,
+        "tax": maxf(0.0, projected - cap) * LUXURY_TAX_RATE, "expiring": expiring}
 
 # -- the salary cap (v0.212) --------------------------------------------------------------
 
@@ -7536,7 +7757,66 @@ func vehicle_riding() -> String:
     return r if not VEHICLES.info(r).is_empty() else ""
 
 func vehicle_color(kind: String) -> Color:
-    return Color(VEHICLES.info(kind).get("color", Color.WHITE))
+    return VEHICLES.paint_color(kind, int((player.get("vehicle_paint", {}) as Dictionary).get(kind, 0)))
+
+## v0.213 Respray: the next colour in the list, for a flat fee.
+func vehicle_repaint(kind: String) -> String:
+    if not vehicle_owned().has(kind):
+        return "You don't own that."
+    if float(player.get("cash", 0.0)) < VEHICLES.RESPRAY_COST:
+        return "A respray costs %s." % _rgn_money(VEHICLES.RESPRAY_COST)
+    var paints: Dictionary = player.get("vehicle_paint", {})
+    var idx := (int(paints.get(kind, 0)) + 1) % VEHICLES.PAINTS.size()
+    paints[kind] = idx
+    player["vehicle_paint"] = paints
+    player["cash"] = float(player["cash"]) - VEHICLES.RESPRAY_COST
+    _refresh_ui()
+    return "Resprayed the %s: %s (%s)." % [String(VEHICLES.info(kind)["name"]), String(VEHICLES.PAINTS[idx]["name"]), _rgn_money(VEHICLES.RESPRAY_COST)]
+
+func vehicle_paint_name(kind: String) -> String:
+    return String(VEHICLES.PAINTS[clampi(int((player.get("vehicle_paint", {}) as Dictionary).get(kind, 0)), 0, VEHICLES.PAINTS.size() - 1)]["name"])
+
+## Sell one back to the dealer at RESALE of the price.
+func vehicle_sell(kind: String) -> String:
+    var owned := vehicle_owned()
+    if not owned.has(kind):
+        return "You don't own that."
+    var refund := roundf(float(VEHICLES.info(kind)["price"]) * VEHICLES.RESALE / 100.0) * 100.0
+    owned.erase(kind)
+    player["vehicles"] = owned
+    if vehicle_riding() == kind:
+        player["riding"] = ""
+    if String(player.get("last_vehicle", "")) == kind:
+        player["last_vehicle"] = ""
+    player["cash"] = float(player.get("cash", 0.0)) + refund
+    _refresh_ui()
+    return "Sold the %s for %s." % [String(VEHICLES.info(kind)["name"]), _rgn_money(refund)]
+
+## What the garage costs a year in insurance and servicing.
+func vehicle_upkeep_per_year() -> float:
+    var t := 0.0
+    for k in vehicle_owned():
+        t += VEHICLES.upkeep(String(k))
+    return t
+
+## Running costs: upkeep for the days that passed plus fuel for the
+## kilometres ridden since the last settlement.
+func _vehicle_after_settle(days: float) -> void:
+    var upkeep := vehicle_upkeep_per_year() / 365.0 * days
+    var fuel := float(player.get("vehicle_fuel_due", 0.0))
+    var total := upkeep + fuel
+    if total <= 0.0:
+        return
+    player["cash"] = float(player.get("cash", 0.0)) - total
+    player["vehicle_fuel_due"] = 0.0
+    player["vehicle_costs_total"] = float(player.get("vehicle_costs_total", 0.0)) + total
+
+## The driver seen through the glass: the player's skin, hair and suit.
+func vehicle_driver_look() -> Dictionary:
+    var look := CharacterCustomization.look_for(player)
+    var hair: Array = Palettes.HAIR_RAMPS[clampi(int(look["hair_color"]), 0, Palettes.HAIR_RAMPS.size() - 1)]["ramp"]
+    return {"skin": Color(CharacterCustomization.skin_tone(int(look["skin"]))["skin"]), "hair": Color(hair[2]), "suit": Color(look["accent"]),
+        "lens": Color(look["lens"])}
 
 ## Walking speed multiple right now.
 func vehicle_speed_scale() -> float:
@@ -7590,7 +7870,18 @@ func vehicle_toggle() -> String:
 
 func _walk(delta: float) -> void:
     walker.speed_scale = vehicle_speed_scale()
+    var before := rep_pos
     super._walk(delta)
+    vehicle_add_distance((rep_pos - before).length())
+
+## Distance moved (map pixels): fuel is owed for it if you were riding.
+func vehicle_add_distance(px: float) -> void:
+    var r := vehicle_riding()
+    if r == "" or px <= 0.0:
+        return
+    var km := px / VEHICLES.KM_PX
+    player["vehicle_km"] = float(player.get("vehicle_km", 0.0)) + km
+    player["vehicle_fuel_due"] = float(player.get("vehicle_fuel_due", 0.0)) + km * VEHICLES.fuel_per_km(r)
 
 func open_vehicle_shop() -> void:
     if not is_instance_valid(vehicle_shop):

@@ -48,7 +48,7 @@ const SEATS := {
 ## Draws the vehicle at `foot` with the player seated on it. `atlas` is the
 ## player's display atlas (CharacterVariants.display_region cells); null
 ## draws the vehicle alone.
-static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: String, col: Color, t: float, moving: bool, atlas: Texture2D) -> void:
+static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: String, col: Color, t: float, moving: bool, atlas: Texture2D, driver: Dictionary = {}) -> void:
     var p := foot.round()
     var k := VehicleScale.SCALE
     var side := facing in ["left", "right"]
@@ -66,6 +66,8 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
             GridScenery.draw_road_vehicle(canvas, p, right, "car", col, t, moving)
         else:
             vehicle.call(func() -> void: _car_end(canvas, Vector2.ZERO, col, facing == "down"))
+        if not driver.is_empty():
+            vehicle.call(func() -> void: draw_driver(canvas, Vector2.ZERO, kind, facing, driver))
         return
     if is_model:
         # v0.209 The rest of the car range (car_models.gd).
@@ -73,6 +75,8 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
             vehicle.call(func() -> void: CarModels.side(canvas, Vector2.ZERO, right, kind, col, t, moving))
         else:
             vehicle.call(func() -> void: CarModels.end(canvas, Vector2.ZERO, kind, col, facing == "down"))
+        if not driver.is_empty():
+            vehicle.call(func() -> void: draw_driver(canvas, Vector2.ZERO, kind, facing, driver))
         return
     # The motorcycle (the only bike).
     if side:
@@ -88,6 +92,64 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
         vehicle.call(func() -> void: _moto_back_bars(canvas, Vector2.ZERO))
         _rider(canvas, p, "up", atlas)
         vehicle.call(func() -> void: _moto_back(canvas, Vector2.ZERO, col))
+
+## v0.213 Where the driver's head sits, in car art pixels: side views are for
+## a car facing right (x forward); "bottom" is the bottom of the glass.
+const DRIVER_SIDE := {
+    "car": {"x": 3.0, "y": -36.5, "bottom": -31.5},
+    "hatch": {"x": -9.0, "y": -38.0, "bottom": -32.0},
+    "pickup": {"x": 1.0, "y": -40.5, "bottom": -34.5},
+    "suv": {"x": 1.0, "y": -44.5, "bottom": -38.0},
+    "ev": {"x": -2.0, "y": -38.5, "bottom": -32.5},
+    "sports": {"x": -4.0, "y": -34.0, "bottom": -29.5},
+}
+
+## The driver seen through the glass: head, hair, headset and the shoulders
+## of the suit, in the player's own colours (driver: skin, hair, suit, lens).
+## Side on they face forward; from the front the driver sits on the left of
+## the car (the viewer's right); from behind, on the viewer's left.
+static func draw_driver(canvas: CanvasItem, p: Vector2, kind: String, facing: String, driver: Dictionary) -> void:
+    var skin := Color(driver.get("skin", Color("b87750")))
+    var hair := Color(driver.get("hair", Color("2e2c31")))
+    var suit := Color(driver.get("suit", Color("39ff14")))
+    var lens := Color(driver.get("lens", Color("39d0ff")))
+    var shade := Color(0.08, 0.12, 0.18, 0.28)
+    if facing in ["left", "right"]:
+        var d: Dictionary = DRIVER_SIDE.get(kind, DRIVER_SIDE["car"])
+        var s := 1.0 if facing == "right" else -1.0
+        var c := p + Vector2(float(d["x"]) * s, float(d["y"]))
+        var bottom := p.y + float(d["bottom"])
+        # Shoulders and seat back, then the head turned to the road.
+        canvas.draw_rect(Rect2(Vector2(c.x - 6.0 * s - (5.0 if s < 0.0 else 0.0), c.y - 3.0), Vector2(5.0, bottom - c.y + 3.0)), Color("1c1f24"), true)
+        canvas.draw_rect(Rect2(Vector2(c.x - 4.5, c.y + 3.5), Vector2(9.0, maxf(0.0, bottom - c.y - 3.5))), suit.darkened(0.15), true)
+        canvas.draw_circle(c, 3.6, skin)
+        canvas.draw_rect(Rect2(Vector2(c.x - 3.8, c.y - 4.2), Vector2(7.6, 2.6)), hair, true)
+        canvas.draw_rect(Rect2(Vector2(c.x - 3.8 * s - (1.6 if s > 0.0 else 0.0), c.y - 3.0), Vector2(1.6, 4.0)), hair, true)
+        canvas.draw_circle(c + Vector2(-0.8 * s, 0.4), 1.3, Color("2a2e33"))
+        canvas.draw_rect(Rect2(Vector2(c.x + 1.4 * s - (1.8 if s < 0.0 else 0.0), c.y - 0.9), Vector2(1.8, 1.0)), lens, true)
+        # The glass still reads as glass over them.
+        canvas.draw_rect(Rect2(Vector2(c.x - 6.0, c.y - 5.0), Vector2(12.0, bottom - c.y + 5.0)), shade, true)
+        return
+    # End views: inside the windscreen (or rear window).
+    var e: Dictionary = CarModels.ENDS.get(kind, {"body_y": -34.0, "cab_y": -50.0, "roof_hw": 20.0})
+    var by := float(e["body_y"])
+    var cy := float(e["cab_y"])
+    var rw := float(e["roof_hw"])
+    var dx := rw * 0.42 * (1.0 if facing == "down" else -1.0)
+    var hc := p + Vector2(dx, cy + (by - cy) * 0.48)
+    var gb := p.y + by - 2.0
+    if kind == "pickup" and facing == "up":
+        # Only the cab's small back window: head and shoulders tucked in it.
+        hc = p + Vector2(dx, cy + 7.0)
+        gb = p.y + cy + 11.0
+    canvas.draw_rect(Rect2(Vector2(hc.x - 5.0, hc.y + 3.5), Vector2(10.0, maxf(0.0, gb - hc.y - 3.5))), suit.darkened(0.15), true)
+    canvas.draw_circle(hc, 3.6, skin if facing == "down" else hair)
+    canvas.draw_rect(Rect2(Vector2(hc.x - 3.8, hc.y - 4.2), Vector2(7.6, 2.4)), hair, true)
+    for sx: float in [-1.0, 1.0]:
+        canvas.draw_rect(Rect2(Vector2(hc.x + sx * 3.8 - 0.8, hc.y - 1.6), Vector2(1.6, 3.2)), Color("2a2e33"), true)
+    if facing == "down":
+        canvas.draw_rect(Rect2(Vector2(hc.x - 2.5, hc.y - 0.8), Vector2(5.0, 1.1)), lens, true)
+    canvas.draw_rect(Rect2(Vector2(hc.x - 6.0, hc.y - 5.0), Vector2(12.0, gb - hc.y + 5.0)), shade, true)
 
 ## Where the rider's hips sit on the bike (screen point), for tests.
 static func seat_point(foot: Vector2, kind: String, facing: String) -> Vector2:

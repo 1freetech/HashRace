@@ -32,6 +32,12 @@ v0.211 lets you poach staff from rivals. The new RIVALS tab in the franchise hub
 
 v0.212 adds morale and a payroll view. Each employee has a mood that drifts with their pay against the market, your prestige and your training facility. It also changes with events: teammates poached or cut, new deals, and bids you didn't counter. Mood changes their working rating, XP gain, how loyal they are when rivals call and how much they ask. Unhappy people will reopen their deal at any time. The new PAYROLL tab shows payroll against a soft cap that grows with your fleet, a 50% luxury tax on anything over it, committed salary for the next six seasons, and who earns what against their market value. See docs/FRANCHISE.md.
 
+v0.213 adds more front-office tools and finishes the vehicle work.
+- Front office: retention bonuses and team offsites lift morale. Rival staff have moods too, and unhappy ones are easier to lure. Deals can carry clauses (team option, uptime bonus, no-poach). Rival rosters are deeper. A new INBOX tab collects everything waiting on you, and the PAYROLL tab forecasts next season.
+- Vehicles: you can see yourself at the wheel in your own colours. You can respray or sell what you own. Traffic shows the new car models, and vehicles cost upkeep and fuel to run.
+
+See docs/FRANCHISE.md and docs/VEHICLES.md.
+
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.

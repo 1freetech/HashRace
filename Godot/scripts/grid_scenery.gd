@@ -10,6 +10,7 @@ extends RefCounted
 const BuildingParts = preload("res://scripts/building_parts.gd")
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
+const CarModels = preload("res://scripts/car_models.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 
 const KINDS: Array = ["pylon", "gantry", "breaker", "switch", "bus", "control_house", "lightning_mast", "battery",
@@ -28,7 +29,24 @@ const PYLON_H := 250.0
 const PYLON_ARMS: Array = [[205.0, 58.0], [160.0, 78.0], [115.0, 64.0]]
 const PYLON_STRING := 22.0
 ## Road vehicles seen side on.
-const VEHICLE_LEN := {"car": 84.0, "van": 104.0, "bus": 204.0, "truck": 176.0}
+const VEHICLE_LEN := {"car": 84.0, "van": 104.0, "bus": 204.0, "truck": 176.0,
+	"hatch": 76.0, "pickup": 96.0, "suv": 92.0, "ev": 90.0, "sports": 90.0}
+
+## v0.213 Which car a "car" slot in traffic becomes: mostly sedans, then
+## hatchbacks, pickups, SUVs, electric sedans and the odd sports coupe.
+static func traffic_model(h: int) -> String:
+	var r := h % 20
+	if r < 7:
+		return "car"
+	if r < 11:
+		return "hatch"
+	if r < 14:
+		return "pickup"
+	if r < 17:
+		return "suv"
+	if r < 19:
+		return "ev"
+	return "sports"
 const CAR_COLORS: Array = [Color("c8402e"), Color("2a5d8f"), Color("e6e6e0"), Color("3d7a4a"), Color("2b2f33"), Color("c9a23a"), Color("8a8f94"), Color("6b3f8a")]
 
 static func _hash(x: int, y: int, salt: int = 0) -> int:
@@ -1053,5 +1071,7 @@ static func _draw_road_vehicle_1x(canvas: CanvasItem, base: Vector2, right: bool
 			VehicleParts.bus_side(canvas, base.round(), right, col, t, moving)
 		"van":
 			VehicleParts.van_side(canvas, base.round(), right, col, t, moving)
+		"hatch", "pickup", "suv", "ev", "sports":
+			CarModels.side(canvas, base.round(), right, kind, col, t, moving)
 		_:
 			VehicleParts.car_side(canvas, base.round(), right, col, t, moving)

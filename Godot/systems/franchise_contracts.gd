@@ -182,6 +182,42 @@ static func remaining_value(emp: Dictionary, year: int) -> float:
     return float(c.get("salary", 0.0)) * float(years_left(emp, year))
 
 ## v0.210 Cutting someone under contract: half of what is still owed.
+## v0.213 Clauses you can add to a deal. `mult` scales the salary they ask.
+const CLAUSES := {
+    "team_option": {"name": "Team option", "short": "+1 yr option", "mult": 1.05,
+        "desc": "You may add one more year at the same salary in the last year."},
+    "incentive": {"name": "Uptime bonus", "short": "uptime bonus", "mult": 0.94,
+        "desc": "A lower base; pays 12% of salary at season end if fleet uptime was 97%+."},
+    "no_poach": {"name": "No-poach", "short": "no-poach", "mult": 1.08,
+        "desc": "Rivals can't approach them while the deal runs."},
+}
+const CLAUSE_ORDER := ["team_option", "incentive", "no_poach"]
+const INCENTIVE_SHARE := 0.12
+const INCENTIVE_UPTIME := 0.97
+
+static func clause_mult(clauses: Dictionary) -> float:
+    var m := 1.0
+    for k in CLAUSE_ORDER:
+        if bool(clauses.get(k, false)):
+            m *= float(CLAUSES[k]["mult"])
+    return m
+
+## The clauses on someone's current deal ("used" counts for a spent option).
+static func has_clause(emp: Dictionary, key: String) -> bool:
+    var c: Dictionary = (emp.get("contract", {}) as Dictionary).get("clauses", {})
+    var v: Variant = c.get(key, false)
+    return v is bool and bool(v)
+
+static func clause_text(clauses: Dictionary) -> String:
+    var parts: Array = []
+    for k in CLAUSE_ORDER:
+        var v: Variant = clauses.get(k, false)
+        if v is String:
+            parts.append("option used")
+        elif v is bool and bool(v):
+            parts.append(String(CLAUSES[k]["short"]))
+    return ", ".join(parts)
+
 const BUYOUT_SHARE := 0.5
 
 static func buyout(emp: Dictionary, year: int) -> float:
