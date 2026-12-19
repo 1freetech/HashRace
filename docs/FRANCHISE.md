@@ -115,6 +115,64 @@ You can put any term from 1 to 20 years on the table, for anyone. Terms
 outside what the person wants, or past what the market would give them,
 lower the term fit, so their asking salary goes up.
 
+### Real pay, buyouts and poaching (v0.210)
+
+**Salaries** follow real engineering pay. Fair value is
+`FStaff.salary_for_rating`: $38,000 plus 79 x (OVR - 40)^2, rounded to $500.
+
+| OVR | Fair salary a year |
+|---|---|
+| 40 or less | $38,000 |
+| 55 | $56,000 |
+| 65 | $87,000 |
+| 80 | $164,500 |
+| 99 | $313,000 |
+
+Training costs $6,000 x (1 + facility level). A market scouting report
+costs $20,000 x the same multiplier, and scouting one person costs $6,000 x it.
+
+**Releasing someone** under contract pays a buyout of half what is still
+owed (`FContracts.buyout`, `BUYOUT_SHARE` 0.5). The buyout is dead money: the
+roster header shows the running total. Founders cost nothing to release. If
+you can't pay the buyout, the release is refused. The first RELEASE click
+shows the price, and a second click confirms it. Released people go to the
+open market.
+
+**Rival payroll budgets.** Each rival can spend 45% of its mining margin on
+people: revenue minus power, equipment and interest, plus 3% of its cash, with
+a floor of $80,000 a year. Rivals bid on free agents, re-sign, hire between
+seasons and make draft picks only when the budget carries the salary. A rival
+always keeps at least three people. At mid-season, a rival more than 60% over
+budget releases its worst-value deal, with the buyout capped at 15% of its
+cash. The rival mining model already books a basic site crew (about
+$150,000 a year), so only pay above that costs a rival extra.
+If you can't pay a rookie's salary and bonus, your auto pick passes.
+
+**Term at the table.** The negotiation screen has a TERM - N YRS + row under
+your number. Changing the term asks the employee again. Their number and
+yours scale with the change, and they say what the new term costs ("6 years?
+Then it's $91,000 a year."). The agreed term is the one that gets signed.
+
+**Poaching.** Once someone has finished a season with you, a rival may try
+to take them, if they have 58+ OVR or 74+ potential and the rival has the room
+and the budget.
+- The rival offers 12-35% over the larger of their salary and their market
+  value, for a term they like. You get a POACH ATTEMPT log line, a news post
+  and a toast. Their roster row is tagged WANTED.
+- You have 10 days (`POACH_DECIDE_DAYS`) to respond. The employee card shows
+  the offer, the decision date, the transfer fee and a term picker.
+  - COUNTER (face to face) opens retention talks, "KEEP THEM: <RIVAL> IS
+    BIDDING", even outside the last two contract years. Their ask tracks the
+    rival bid. If they walk out, they leave right away.
+  - MATCH AT ASK signs them at their ask straight away.
+  - Either way, a deal is a new contract of kind `retention`.
+- If you don't respond, on decision day they compare the rival deal with
+  staying: their current salary, the years left and your context, plus a
+  small loyalty edge. If they leave, they join the rival on a `poached`
+  contract. The rival pays you a transfer fee of 25% of what was still owed
+  on the contract (`POACH_FEE_SHARE`). If they stay, you get a STAYS log line.
+- At most two poach attempts run at once.
+
 ## Free agency
 
 The market is open all year and always holds at least seven people:

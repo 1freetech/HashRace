@@ -181,6 +181,23 @@ static func remaining_value(emp: Dictionary, year: int) -> float:
     var c: Dictionary = emp.get("contract", {})
     return float(c.get("salary", 0.0)) * float(years_left(emp, year))
 
+## v0.210 Cutting someone under contract: half of what is still owed.
+const BUYOUT_SHARE := 0.5
+
+static func buyout(emp: Dictionary, year: int) -> float:
+    if bool(emp.get("founder", false)):
+        return 0.0
+    return roundf(remaining_value(emp, year) * BUYOUT_SHARE / 500.0) * 500.0
+
+## v0.210 A rival's bid for someone on your roster: above market, for a term
+## they like, to pry them loose.
+static func poach_offer(emp: Dictionary, company: Dictionary, key: String, rng: RandomNumberGenerator, day: float) -> Dictionary:
+    var r := term_range(emp)
+    var years := clampi(rng.randi_range(r.x, r.y), 1, MAX_YEARS)
+    var salary := maxf(market_salary(emp, years), float((emp.get("contract", {}) as Dictionary).get("salary", 0.0))) * rng.randf_range(1.12, 1.35)
+    return {"key": key, "company": String(company.get("name", key)), "salary": roundf(salary / 500.0) * 500.0, "years": years, "day": day,
+        "need": 0.5, "poach": true}
+
 ## "5 yrs, $82.5K" with an optional breakdown, the way sports deals are told.
 static func deal_text(salary: float, years: int, bonus: float, money: Callable, breakdown: bool = true) -> String:
     var head := "%d yr%s, %s" % [years, "" if years == 1 else "s", String(money.call(contract_total(salary, years, bonus)))]

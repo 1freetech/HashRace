@@ -131,9 +131,12 @@ static func salary(emp: Dictionary) -> float:
         return float(c.get("salary", 0.0))
     return salary_for_rating(float(overall(emp)))
 
-## Market pay for a rating: $9K at 40 OVR, about $50K at 94.
+## Market pay for a rating, at real-world levels (v0.210): about $38K at 40
+## OVR (a site technician), $56K at 55, $87K at 65, $166K at 80, $240K at 90
+## and $310K at 99 (the best in the industry).
 static func salary_for_rating(o: float) -> float:
-    return round((9000.0 + maxf(0.0, o - 40.0) * maxf(0.0, o - 40.0) * 14.0) / 500.0) * 500.0
+    var d := maxf(0.0, o - 40.0)
+    return roundf((38000.0 + d * d * 79.0) / 500.0) * 500.0
 
 static func signing_bonus(emp: Dictionary) -> float:
     return round((salary(emp) * 0.25 + float(int(emp.get("pot", 60)) - 60) * 400.0) / 500.0) * 500.0 + 2500.0

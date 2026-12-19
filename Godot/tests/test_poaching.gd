@@ -1,0 +1,165 @@
+extends SceneTree
+
+# Pay and poaching (v0.210): real-world salaries, release buyouts with dead
+# money, rival payroll budgets, the contract term set at the negotiation
+# table, and rivals trying to poach your people (match, counter or lose them
+# for a transfer fee).
+
+const FStaff = preload("res://systems/franchise_staff.gd")
+const FContracts = preload("res://systems/franchise_contracts.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _fail(message: String) -> void:
+	push_error("POACHING FAIL: " + message)
+	quit(1)
+
+func _hire(world: Node, ovr_target: int, year: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7000 + ovr_target
+	var best: Dictionary = {}
+	for i in range(60):
+		var e := FStaff.generate(rng, 90000 + ovr_target * 100 + i, year - 2, "", 27, 0.8)
+		if best.is_empty() or absi(FStaff.overall(e) - ovr_target) < absi(FStaff.overall(best) - ovr_target):
+			best = e
+	FContracts.ensure_profile(best, rng)
+	best["contract"] = FContracts.make_contract(FStaff.salary_for_rating(FStaff.overall(best)), 4, year - 1, "signed")
+	best["hired_year"] = year - 1
+	(world.get("franchise")["companies"]["player"]["staff"] as Array).append(best)
+	return best
+
+func _run() -> void:
+	set_meta("hashrace_campaign_years", 12)
+	set_meta("hashrace_company_idx", 0)
+	set_meta("hashrace_run_goal", "survive")
+	set_meta("hashrace_run_market", "bull")
+	set_meta("hashrace_run_power", "market")
+	set_meta("hashrace_run_region", "center")
+	set_meta("hashrace_tutorial", false)
+	set_meta("hashrace_campaign_regression", true)
+	var world := (load("res://scenes/world.tscn") as PackedScene).instantiate()
+	root.add_child(world)
+	current_scene = world
+	for i in range(8):
+		await process_frame
+	var fr: Dictionary = world.get("franchise")
+	var player: Dictionary = world.get("player")
+	player["cash"] = 20000000.0
+	player["machines"] = 600
+	var year: int = world.call("franchise_year")
+
+	# Real-world pay: an average engineer earns tens of thousands, a star six figures.
+	var s55 := FStaff.salary_for_rating(55)
+	var s80 := FStaff.salary_for_rating(80)
+	var s99 := FStaff.salary_for_rating(99)
+	if s55 < 45000.0 or s55 > 70000.0 or s80 < 130000.0 or s80 > 200000.0 or s99 < 250000.0 or s99 < s80:
+		_fail("salary curve off: 55 -> %.0f, 80 -> %.0f, 99 -> %.0f" % [s55, s80, s99])
+		return
+
+	# Rivals carry what their margins pay for.
+	for i in range((world.get("rivals") as Array).size()):
+		var key := "r%d" % i
+		var c: Dictionary = fr["companies"].get(key, {})
+		if c.is_empty():
+			continue
+		if float(world.call("_fr_payroll_budget", key)) < world.FRANCHISE_PAYROLL_FLOOR:
+			_fail("payroll budget below the floor for " + key)
+			return
+
+	# Releasing someone mid-contract pays half of what is still owed.
+	var cut := _hire(world, 60, year)
+	var owed := FContracts.remaining_value(cut, year)
+	var expect := FContracts.buyout(cut, year)
+	var cash0 := float(player["cash"])
+	var rmsg: String = world.call("franchise_release", int(cut["id"]))
+	var paid := cash0 - float(player["cash"])
+	var me: Dictionary = fr["companies"]["player"]
+	if absf(paid - expect) > 1.0 or paid < owed * 0.45 or absf(float(me.get("dead_money", 0.0)) - paid) > 1.0:
+		_fail("release should pay half the remaining value as dead money (paid %.0f of %.0f owed): %s" % [paid, owed, rmsg])
+		return
+	var on_market: Dictionary = world.call("franchise_person", int(cut["id"]))
+	if on_market.is_empty() or String(on_market["where"]) != "market":
+		_fail("a released employee should go to the open market")
+		return
+
+	# A rival bids for your best engineer: the ask rises, MATCH keeps them.
+	var star := _hire(world, 74, year)
+	var sid := int(star["id"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var offer := FContracts.poach_offer(star, world.call("_fr_ctx", star, "r1"), "r1", rng, float(world.get("elapsed_campaign_days")))
+	if not bool(offer.get("poach", false)) or float(offer["salary"]) <= FStaff.salary(star):
+		_fail("a poach offer should beat the current salary (%s)" % str(offer))
+		return
+	var now := float(world.get("elapsed_campaign_days"))
+	fr["poach"] = [{"emp_id": sid, "offer": offer, "day": now, "decide": now + 10.0}]
+	var yrs := 4
+	var ask_before_offer := float(world.call("franchise_ask", sid, yrs)["salary"])
+	if ask_before_offer < float(offer["salary"]) * 0.9:
+		_fail("with a rival bid on the table the ask should follow it (%.0f vs %.0f)" % [ask_before_offer, float(offer["salary"])])
+		return
+	# Talks open even outside the last two contract years.
+	var nmsg: String = world.call("franchise_negotiate", sid, yrs)
+	await process_frame
+	var nm: Node = world.get("negotiation_manager")
+	var ctx: Dictionary = nm.call("debug_snapshot")["context"]
+	if String(ctx.get("deal_type", "")) != "franchise_contract" or not String(ctx.get("deal_label", "")).contains("BIDDING") or not (ctx.get("contract_ask") is Callable):
+		_fail("a poach should open retention talks with a term picker: %s %s" % [nmsg, str(ctx.get("deal_label", ""))])
+		return
+	# The term can change at the table; the ask follows it.
+	var scene: Node = nm.get("active_scene")
+	if scene == null or not scene.has_method("change_term"):
+		_fail("the negotiation screen should offer a term picker")
+		return
+	if true:
+		var y0 := int(scene.get("contract_years"))
+		scene.call("change_term", 1)
+		if int(scene.get("contract_years")) != y0 + 1:
+			_fail("TERM + should add a year (%d -> %d)" % [y0, int(scene.get("contract_years"))])
+			return
+		scene.call("change_term", -1)
+	nm.call("close_active")
+	for i in range(4):
+		await process_frame
+	world.call("close_top_screen")
+	var mmsg: String = world.call("franchise_match", sid, yrs)
+	if not (world.call("franchise_poach_for", sid) as Dictionary).is_empty() or String(star["contract"]["kind"]) != "retention" or int(star["contract"]["years"]) != yrs:
+		_fail("MATCH should keep them on a retention deal: %s %s" % [mmsg, str(star["contract"])])
+		return
+
+	# A rich bid nobody answers: on decision day they leave, and you get a fee.
+	var gem := _hire(world, 76, year)
+	var gid := int(gem["id"])
+	var rich := FContracts.poach_offer(gem, world.call("_fr_ctx", gem, "r2"), "r2", rng, now)
+	rich["salary"] = FStaff.salary(gem) * 3.0
+	fr["poach"] = [{"emp_id": gid, "offer": rich, "day": now, "decide": now}]
+	var fee := roundf(FContracts.remaining_value(gem, year) * world.POACH_FEE_SHARE / 500.0) * 500.0
+	var cash1 := float(player["cash"])
+	world.call("_fr_poach_tick", 0.0)
+	var landed := false
+	for e in fr["companies"]["r2"]["staff"]:
+		landed = landed or int(e["id"]) == gid
+	if not landed or not (world.call("_fr_find", gid) as Dictionary).is_empty():
+		_fail("an unanswered rich bid should take them to the rival")
+		return
+	if absf(float(player["cash"]) - cash1 - fee) > 1.0 or fee <= 0.0:
+		_fail("losing someone under contract should pay a transfer fee (%.0f, got %.0f)" % [fee, float(player["cash"]) - cash1])
+		return
+
+	# A weak bid on decision day: they stay.
+	var loyal := _hire(world, 70, year)
+	var lid := int(loyal["id"])
+	var weak := FContracts.poach_offer(loyal, world.call("_fr_ctx", loyal, "r3"), "r3", rng, now)
+	weak["salary"] = FStaff.salary(loyal) * 0.7
+	fr["poach"] = [{"emp_id": lid, "offer": weak, "day": now, "decide": now}]
+	world.call("_fr_poach_tick", 0.0)
+	if (world.call("_fr_find", lid) as Dictionary).is_empty() or not (world.call("franchise_poach_for", lid) as Dictionary).is_empty():
+		_fail("a weak bid should be turned down")
+		return
+
+	world.call("open_franchise", "roster")
+	await process_frame
+	world.call("close_top_screen")
+	print("POACHING PASS: pay 55/80/99 = %.0f/%.0f/%.0f, buyout %.0f, poach fee %.0f" % [s55, s80, s99, paid, fee])
+	quit(0)

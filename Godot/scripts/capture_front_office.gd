@@ -1,5 +1,7 @@
 extends SceneTree
 
+const FContracts = preload("res://systems/franchise_contracts.gd")
+
 # Front office proof (v0.202): the draft class on scouting day, draft day on
 # the clock, free agency with competing offers, a face-to-face contract talk
 # on the negotiation screen, a contract extension, and BOLT's tour.
@@ -81,6 +83,8 @@ func _run() -> void:
 	for i in range(150):
 		await process_frame
 	scene.call("debug_force_open")
+	# v0.210 The term is set at the table: one more year, and the ask follows.
+	scene.call("change_term", 1)
 	scene.call("_negotiate")
 	for i in range(90):
 		await process_frame
@@ -91,8 +95,16 @@ func _run() -> void:
 	world.call("close_top_screen")
 
 	# Extension: a founder can't, so sign someone and put them in a contract year.
-	world.call("franchise_hire", 0)
 	var staff: Array = fr["companies"]["player"]["staff"]
+	var n_before := staff.size()
+	var hmsg := ""
+	for idx in range((fr["prospects"] as Array).size()):
+		hmsg = world.call("franchise_hire", idx)
+		if staff.size() > n_before:
+			break
+	if staff.size() == n_before:
+		_fail("could not sign anyone: " + hmsg)
+		return
 	var signed: Dictionary = staff[-1]
 	signed["contract"]["end"] = int(world.call("franchise_year"))
 	world.call("open_franchise", "roster")
@@ -100,6 +112,37 @@ func _run() -> void:
 	panel.call("refresh")
 	await _shot("front-office-extension.png")
 	world.call("close_top_screen")
+
+	# v0.210 A rival tries to poach them: the roster shows the bid.
+	signed["contract"]["end"] = int(world.call("franchise_year")) + 3
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 11
+	var now := float(world.get("elapsed_campaign_days"))
+	var poffer: Dictionary = FContracts.poach_offer(signed, world.call("_fr_ctx", signed, "r1"), "r1", prng, now)
+	fr["poach"] = [{"emp_id": int(signed["id"]), "offer": poffer, "day": now, "decide": now + 10.0}]
+	world.call("open_franchise", "roster")
+	panel = world.get("franchise_panel")
+	panel.set("selected_emp", int(signed["id"]))
+	panel.call("refresh")
+	await _shot("front-office-poach.png")
+	world.call("close_top_screen")
+	var rmsg: String = world.call("franchise_negotiate", int(signed["id"]), 4)
+	await process_frame
+	var rscene: Node = nm.get("active_scene")
+	if rscene == null:
+		_fail("retention talks did not open: " + rmsg)
+		return
+	for i in range(150):
+		await process_frame
+	rscene.call("debug_force_open")
+	for i in range(30):
+		await process_frame
+	await _shot("front-office-retention.png")
+	rscene.call("close_screen")
+	for i in range(6):
+		await process_frame
+	world.call("close_top_screen")
+	fr["poach"] = []
 
 	# The draft: scouting season, then draft day on the clock.
 	var dates: Dictionary = world.call("franchise_draft_dates", -1)

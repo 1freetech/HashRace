@@ -172,6 +172,11 @@ const RULE := Color("2a3440")
 ## also shows what the whole deal is worth (years x salary + the bonus).
 var contract_years := 0
 var contract_bonus_rate := 0.0
+## v0.210 The term can be changed at the table: −/+ asks the world for the
+## person's number at the new length (context "contract_ask").
+var contract_min_years := 1
+var contract_max_years := 20
+var term_label: Label
 
 @onready var offer_state_label: Label = $NegotiationPanel/Margin/Layout/VBox/StatusRow/OfferState
 @onready var pressure_label: Label = $NegotiationPanel/Margin/Layout/VBox/PressureLabel
@@ -200,6 +205,8 @@ func configure(context_data: Dictionary) -> void:
     target_asset_label = String(context_data.get("target_asset_label", target_asset_label))
     contract_years = int(context_data.get("contract_years", 0))
     contract_bonus_rate = float(context_data.get("contract_bonus_rate", 0.0))
+    contract_min_years = int(context_data.get("contract_min_years", 1))
+    contract_max_years = int(context_data.get("contract_max_years", 20))
     rival_idx = int(context_data.get("rival_idx", rival_idx))
     position_score = clampf(float(context_data.get("position_score", 0.0)), -1.0, 1.0)
     position_band = String(context_data.get("position_band", "STABLE"))
@@ -365,6 +372,7 @@ func _apply_context_to_ui() -> void:
     opponent_meter.value = 100.0
     deal_label_node.text = deal_label
     pressure_label.text = "TARGET %s" % target_asset_label
+    _build_term_row()
     dialogue.text = ""
     result_label.text = ""
     success_meter.value = 0.0
@@ -758,6 +766,7 @@ func _resolve(success: bool, outcome: String, final_cost_usd: float, reputation_
         "computer_company_id": String(_context.get("computer_company_id", "")),
         "deal_label": deal_label,
         "target_asset_label": target_asset_label,
+        "contract_years": contract_years,
         "rival_idx": rival_idx,
         "opponent_name": opponent_name,
         "opponent_company": opponent_company
@@ -818,6 +827,77 @@ func _refresh_offer_state() -> void:
 
 func _round_money(value: float) -> float:
     return roundf(value / 100.0) * 100.0
+
+## v0.210 YEARS − / + under the number box, for player contracts.
+func _build_term_row() -> void:
+    if contract_years <= 0 or not (_context.get("contract_ask") is Callable) or is_instance_valid(term_label):
+        return
+    var vbox := amount_input.get_parent().get_parent()
+    var row := HBoxContainer.new()
+    row.name = "TermRow"
+    row.add_theme_constant_override("separation", 8)
+    var cap := Label.new()
+    cap.text = "TERM"
+    cap.add_theme_font_size_override("font_size", 13)
+    cap.add_theme_color_override("font_color", Color("ff9f43"))
+    row.add_child(cap)
+    for step in [-1, 1]:
+        var b := Button.new()
+        b.text = "−" if step < 0 else "+"
+        b.custom_minimum_size = Vector2(34.0, 26.0)
+        b.focus_mode = Control.FOCUS_NONE
+        b.pressed.connect(change_term.bind(step))
+        row.add_child(b)
+        if step < 0:
+            term_label = Label.new()
+            term_label.custom_minimum_size = Vector2(84.0, 0.0)
+            term_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+            term_label.add_theme_font_size_override("font_size", 16)
+            term_label.add_theme_color_override("font_color", Color("64ff8c"))
+            row.add_child(term_label)
+    vbox.add_child(row)
+    vbox.move_child(row, amount_input.get_parent().get_index() + 1)
+    # Make room for the extra row so DEAL CHANCE stays on screen.
+    vbox.add_theme_constant_override("separation", 3)
+    amount_input.custom_minimum_size.y = 30.0
+    for raw in vbox.find_children("*", "Button", true, false):
+        var btn: Button = raw
+        if btn.get_parent() != row:
+            btn.custom_minimum_size.y = minf(btn.custom_minimum_size.y, 29.0)
+    _refresh_term_label()
+
+func _refresh_term_label() -> void:
+    if is_instance_valid(term_label):
+        term_label.text = "%d YR%s" % [contract_years, "" if contract_years == 1 else "S"]
+
+## Change the length of the deal on the table. Their number moves with it
+## (a term they dislike costs more).
+func change_term(step: int) -> void:
+    if resolved or contract_years <= 0:
+        return
+    var years := clampi(contract_years + step, contract_min_years, contract_max_years)
+    if years == contract_years or not (_context.get("contract_ask") is Callable):
+        return
+    var ask: Dictionary = (_context["contract_ask"] as Callable).call(years)
+    if ask.is_empty():
+        return
+    var fair := maxf(1.0, float(ask.get("salary", deal_value_usd)))
+    var ratio := fair / maxf(1.0, deal_value_usd)
+    deal_value_usd = fair
+    contract_years = years
+    contract_bonus_rate = float(ask.get("bonus", 0.0)) / fair
+    target_asset_label = "%d-YEAR DEAL, SALARY PER YEAR" % years
+    pressure_label.text = "TARGET %s" % target_asset_label
+    _refresh_term_label()
+    if opponent_offer > 0.0:
+        opponent_offer = _round_money(opponent_offer * ratio)
+        var fit := float(ask.get("fit", 1.0))
+        var line := "%d years? Then it's %s a year." % [years, _money(opponent_offer)]
+        if fit < 1.0:
+            line = "%d years isn't what I want. For that it's %s a year." % [years, _money(opponent_offer)]
+        _log(opponent_name, line)
+        _refresh_amount_suggestion()
+    _refresh_offer_state()
 
 ## The whole deal at `per_year`: every year's salary and the signing bonus.
 func contract_total(per_year: float) -> float:

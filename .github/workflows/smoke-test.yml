@@ -83,6 +83,13 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://tests/test_front_office.gd 2>&1 | tee /tmp/hashrace-front-office.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRONT OFFICE FAIL" /tmp/hashrace-front-office.log; then exit 1; fi
           grep -q "FRONT OFFICE PASS" /tmp/hashrace-front-office.log
+      - name: Validate salaries, buyouts and poaching
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_poaching.gd 2>&1 | tee /tmp/hashrace-poaching.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|POACHING FAIL" /tmp/hashrace-poaching.log; then exit 1; fi
+          grep -q "POACHING PASS" /tmp/hashrace-poaching.log
       - name: Validate real-time clock, hours of the day and living economy
         shell: bash
         run: |
