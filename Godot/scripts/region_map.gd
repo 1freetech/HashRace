@@ -5,6 +5,7 @@ extends Node2D
 # are here; every action calls back into it, so the economy never forks.
 
 const Catalog = preload("res://scripts/region_catalog.gd")
+const Units = preload("res://systems/units.gd")
 const Sites = preload("res://scripts/site_modules.gd")
 const MapWidget = preload("res://scripts/region_world_map.gd")
 const Variants = preload("res://scripts/character_variants.gd")
@@ -1140,7 +1141,7 @@ func _open(b: Dictionary) -> void:
             _open_facility(int(b["facility_idx"]), actions, money)
         "land_office":
             var ids: Array = Catalog.sites_in(region_id)
-            panel_body.text = "Land market today: %s per acre (it moves with the economy; each parcel prices at its own multiple). BUY = freehold, the land is yours. LEASE = a small signing fee and yearly ground rent; the owner keeps the land and you can buy it out later. Sell any site here or from its own panel." % money.call(float(world.get("land_price_per_acre")))
+            panel_body.text = "Land market today: %s per %s (it moves with the economy; each parcel prices at its own multiple). BUY = freehold, the land is yours. LEASE = a small signing fee and yearly ground rent; the owner keeps the land and you can buy it out later. Sell any site here or from its own panel." % [money.call(Units.per_land(float(world.get("land_price_per_acre")))), Units.land_unit()]
             for i in ids:
                 var sname := String(Catalog.site_def(i)["name"])
                 var site: Dictionary = _w("rgn_site", [i])
@@ -1253,11 +1254,11 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
     var s: Dictionary = _w("rgn_lot_state", [id])
     var acres := float(_w("rgn_lot_acres", [id]))
     var cash := float((world.get("player") as Dictionary).get("cash", 0.0))
-    panel_title.text = "%s  //  %.1f ACRES OF OPEN LAND" % [String(ld["name"]).to_upper(), acres]
+    panel_title.text = "%s  //  %s OF OPEN LAND" % [String(ld["name"]).to_upper(), Units.land(acres).to_upper()]
     if not bool(s["owned"]):
         var price := float(_w("rgn_lot_price", [id]))
-        panel_body.text = "Unclaimed land owned by %s: nobody has built here. BUY it for %s (%.1f acres at %s an acre, x%.1f for the location), then build one business on it. Once open it earns every day: its revenue less upkeep and the power it draws. Hover the lot to see what would pay best here." % [
-            String(ld["owner"]), money.call(price), acres, money.call(float(world.get("land_price_per_acre"))), float(ld.get("mult", 1.0))]
+        panel_body.text = "Unclaimed land owned by %s: nobody has built here. BUY it for %s (%s at %s a %s, x%.1f for the location), then build one business on it. Once open it earns every day: its revenue less upkeep and the power it draws. Hover the lot to see what would pay best here." % [
+            String(ld["owner"]), money.call(price), Units.land(acres), money.call(Units.per_land(float(world.get("land_price_per_acre")))), Units.land_unit(), float(ld.get("mult", 1.0))]
         actions.append({"label": "BUY THE LOT\n%s" % money.call(price), "call": _wa("rgn_buy_lot", [id]), "disabled": cash < price})
         return
     var biz := String(s["biz"])
@@ -1322,8 +1323,8 @@ func _open_site(i: int, actions: Array, money: Callable) -> void:
     var cap := float(_w("rgn_site_cap", [i]))
     if not bool(site["claimed"]):
         var lq: Dictionary = _w("rgn_lease_quote", [i])
-        panel_body.text = "%s\nOwned by %s.  Power x%.2f • uptime %+.1f%% • build cost x%.2f • up to %s.\nBUY the %d-acre site outright for %s, or GROUND-LEASE it: %s to sign and about %s a year in rent while %s keeps the land." % [
-            String(biome["note"]), String(biome.get("seller", "")), float(biome["power"]), float(biome["uptime"]) * 100.0, float(biome["capex"]), Sites.format_mw(cap), 20,
+        panel_body.text = "%s\nOwned by %s.  Power x%.2f • uptime %+.1f%% • build cost x%.2f • up to %s.\nBUY the %s site outright for %s, or GROUND-LEASE it: %s to sign and about %s a year in rent while %s keeps the land." % [
+            String(biome["note"]), String(biome.get("seller", "")), float(biome["power"]), float(biome["uptime"]) * 100.0, float(biome["capex"]), Sites.format_mw(cap), Units.land(20.0, 0),
             money.call(float(_w("rgn_claim_cost", [i]))), money.call(float(lq["fee"])), money.call(float(lq["rent"])), String(biome.get("seller", "the owner"))]
         actions.append({"label": "BUY THE LAND\n%s" % money.call(float(_w("rgn_claim_cost", [i]))), "call": _wa("rgn_claim_site", [i])})
         actions.append({"label": "GROUND-LEASE IT\n%s + %s/yr" % [money.call(float(lq["fee"])), money.call(float(lq["rent"]))], "call": _wa("rgn_lease_site", [i])})
@@ -2310,7 +2311,7 @@ func _hub_board_lines(feed: String) -> Array:
                 line2 = "%s  YOURS  •  FREEHOLD" % String(def["name"])
                 col = green
             return [
-                {"text": "LAND  %s / ACRE" % _w("_rgn_money", [float(world.get("land_price_per_acre"))]), "color": amber, "size": 15},
+                {"text": "LAND  %s / %s" % [_w("_rgn_money", [Units.per_land(float(world.get("land_price_per_acre")))]), Units.land_unit().to_upper()], "color": amber, "size": 15},
                 {"text": line2, "color": col, "size": 12},
                 {"text": "Owner of record: %s" % ("you" if bool(site.get("claimed", false)) and String(site.get("land", "own")) != "lease" else String(def.get("seller", ""))), "color": dim, "size": 12},
             ]

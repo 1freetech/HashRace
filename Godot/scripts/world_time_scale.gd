@@ -210,7 +210,7 @@ func _advance_market_scaled(days:float,halving_happened:bool)->String:
     energy_market_index=clampf(energy_market_index*_market_step(0.005,0.065,days,scale),0.72,1.45)
     network_hashrate_th*=maxf(0.90,_market_step(0.01,0.045,days,scale))
     average_fees_btc=clampf(average_fees_btc*maxf(0.50,_market_step(0.05,0.33,days,scale)),0.04,0.85)
-    return "Fed %.2f%% • BTC $%d • land $%d/acre."%[federal_rate*100,int(btc_price),int(land_price_per_acre)]
+    return "Fed %.2f%% • BTC $%d • land $%d/%s."%[federal_rate*100,int(btc_price),int(UNITS.per_land(land_price_per_acre)),UNITS.land_unit()]
 
 ## One market move: trend per quarter, scaled linearly by days, plus a
 ## zero-mean swing scaled by the square root of the turn length.

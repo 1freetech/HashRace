@@ -196,7 +196,7 @@ func rgn_buy_land(i: int) -> String:
         return "You already own the land at %s." % _rgn_site_name(i)
     var cost := rgn_land_value(i) * (1.0 - _rgn_land_discount())
     if float(player["cash"]) < cost:
-        return "Need %s to buy the %d acres under %s." % [_rgn_money(cost), int(rgn_site_acres(i)), _rgn_site_name(i)]
+        return "Need %s to buy the %s under %s." % [_rgn_money(cost), UNITS.land(rgn_site_acres(i), 0), _rgn_site_name(i)]
     var landlord := String(site.get("landlord", "the landlord"))
     player["cash"] = float(player["cash"]) - cost
     site["land"] = "own"
@@ -205,7 +205,7 @@ func rgn_buy_land(i: int) -> String:
     rgn_sites[i] = site
     _rgn_news("Bought the land under %s from %s" % [_rgn_site_name(i), landlord])
     _refresh_ui()
-    return "LAND BOUGHT: %d acres at %s from %s for %s. No more ground rent." % [int(rgn_site_acres(i)), _rgn_site_name(i), landlord, _rgn_money(cost)]
+    return "LAND BOUGHT: %s at %s from %s for %s. No more ground rent." % [UNITS.land(rgn_site_acres(i), 0), _rgn_site_name(i), landlord, _rgn_money(cost)]
 
 ## What a buyer pays for site i today, and the MW of your own that leaves.
 func rgn_sale_quote(i: int) -> Dictionary:
@@ -599,7 +599,7 @@ func rgn_region_status(region_id: String) -> String:
             for i in ids:
                 if bool((rgn_sites[i] as Dictionary)["claimed"]):
                     owned += 1
-            return "%d/%d parcels yours • land %s/acre" % [owned, ids.size(), _rgn_money(land_price_per_acre)]
+            return "%d/%d parcels yours • land %s/%s" % [owned, ids.size(), _rgn_money(UNITS.per_land(land_price_per_acre)), UNITS.land_unit()]
         "northwest", "northeast":
             var total := 0
             for p in RGN_CORNER.TECH_PARTNERS:
@@ -646,7 +646,7 @@ func _rgn_land_line(i: int) -> String:
     if _rgn_land_kind(i) == "lease":
         return "%s • ground-leased to you for %s a year" % [String(site.get("landlord", seller)), _rgn_money(rgn_land_rent(i))]
     var from := String(site.get("bought_from", seller))
-    return "YOU • freehold, %d acres%s" % [int(rgn_site_acres(i)), (" (bought from %s)" % from) if from != "" else ""]
+    return "YOU • freehold, %s%s" % [UNITS.land(rgn_site_acres(i), 0), (" (bought from %s)" % from) if from != "" else ""]
 
 ## About how many of your own miners sit in mw of your own capacity.
 func _rgn_miners_in(mw: float) -> int:
@@ -681,7 +681,7 @@ func _rgn_codex_site(i: int) -> Dictionary:
     if not bool(site.get("claimed", false)):
         var card := _rgn_card(String(d["name"]), "%s  •  LAND FOR SALE" % region_name, Color("ffcf72"))
         _rgn_row(card, "OWNER", String(d.get("seller", "")))
-        _rgn_row(card, "BUY", "%s for %d acres, freehold" % [_rgn_money(rgn_claim_cost(i)), int(RGN_SITE_CLAIM_ACRES)], Color("64ff8c"))
+        _rgn_row(card, "BUY", "%s for %s, freehold" % [_rgn_money(rgn_claim_cost(i)), UNITS.land(RGN_SITE_CLAIM_ACRES, 0)], Color("64ff8c"))
         var lq := rgn_lease_quote(i)
         _rgn_row(card, "LEASE", "%s to sign + about %s a year; the owner keeps the land" % [_rgn_money(float(lq["fee"])), _rgn_money(float(lq["rent"]))], Color("8fd3ff"))
         _rgn_row(card, "POWER", "%s • uptime %+.1f%% • build x%.2f" % [_rgn_price_line(i), float(d["uptime"]) * 100.0, float(d["capex"])])

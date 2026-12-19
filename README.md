@@ -38,6 +38,8 @@ v0.213 adds more front-office tools and finishes the vehicle work.
 
 See docs/FRANCHISE.md and docs/VEHICLES.md.
 
+v0.214 adds a units setting. MENU > UNITS switches between metric (km, km/h, °C, hectares) and imperial (miles, mph, °F, acres). It changes the vehicle dealer (top speed, fuel cost per distance, distance ridden), the temperature on the HUD and facility panels, and land on the region map, lots and franchise screens. The choice is saved in your settings, not the save game, so it carries over to every career. See docs/VEHICLES.md.
+
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.

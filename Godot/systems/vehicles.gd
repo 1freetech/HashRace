@@ -9,21 +9,22 @@ extends RefCounted
 const ORDER := ["motorcycle", "hatch", "car", "pickup", "suv", "ev", "sports"]
 
 ## speed = top speed as a multiple of walking (PlayerWalker.SPEED);
+## top_kmh = top speed in km/h for the dealer card (v0.214);
 ## body = "bike" or "car" (drawn by car_models.gd, or the sedan).
 const KINDS := {
-    "motorcycle": {"upkeep": 900.0, "fuel": 0.8, "name": "Motorcycle", "price": 14000.0, "speed": 2.6, "color": Color("d8483a"), "body": "bike",
+    "motorcycle": {"top_kmh": 160.0, "upkeep": 900.0, "fuel": 0.8, "name": "Motorcycle", "price": 14000.0, "speed": 2.6, "color": Color("d8483a"), "body": "bike",
         "blurb": "Fast and nimble: twice and a half walking pace."},
-    "hatch": {"upkeep": 1400.0, "fuel": 1.0, "name": "City Hatchback", "price": 24000.0, "speed": 2.9, "color": Color("e0b12a"), "body": "car",
+    "hatch": {"top_kmh": 175.0, "upkeep": 1400.0, "fuel": 1.0, "name": "City Hatchback", "price": 24000.0, "speed": 2.9, "color": Color("e0b12a"), "body": "car",
         "blurb": "Small, cheap to run and easy to park. A roof over your head."},
-    "car": {"upkeep": 2100.0, "fuel": 1.4, "name": "Company Sedan", "price": 42000.0, "speed": 3.3, "color": Color("2a5d8f"), "body": "car",
+    "car": {"top_kmh": 200.0, "upkeep": 2100.0, "fuel": 1.4, "name": "Company Sedan", "price": 42000.0, "speed": 3.3, "color": Color("2a5d8f"), "body": "car",
         "blurb": "The quickest way round a map, and it keeps the rain off."},
-    "pickup": {"upkeep": 2600.0, "fuel": 2.0, "name": "Pickup Truck", "price": 55000.0, "speed": 3.4, "color": Color("c8402e"), "body": "car",
+    "pickup": {"top_kmh": 205.0, "upkeep": 2600.0, "fuel": 2.0, "name": "Pickup Truck", "price": 55000.0, "speed": 3.4, "color": Color("c8402e"), "body": "car",
         "blurb": "A tool box in the bed and a tow hitch for the site."},
-    "suv": {"upkeep": 3200.0, "fuel": 2.2, "name": "Executive SUV", "price": 68000.0, "speed": 3.5, "color": Color("2d3a33"), "body": "car",
+    "suv": {"top_kmh": 210.0, "upkeep": 3200.0, "fuel": 2.2, "name": "Executive SUV", "price": 68000.0, "speed": 3.5, "color": Color("2d3a33"), "body": "car",
         "blurb": "Tall, roomy and black-clad: arrive at the county hall in style."},
-    "ev": {"upkeep": 2800.0, "fuel": 0.4, "name": "Electric Sedan", "price": 85000.0, "speed": 3.8, "color": Color("e9ecef"), "body": "car",
+    "ev": {"top_kmh": 225.0, "upkeep": 2800.0, "fuel": 0.4, "name": "Electric Sedan", "price": 85000.0, "speed": 3.8, "color": Color("e9ecef"), "body": "car",
         "blurb": "Silent and quick off the line. Charges on your own power."},
-    "sports": {"upkeep": 6500.0, "fuel": 3.0, "name": "Sports Coupe", "price": 140000.0, "speed": 4.4, "color": Color("ff7a1a"), "body": "car",
+    "sports": {"top_kmh": 290.0, "upkeep": 6500.0, "fuel": 3.0, "name": "Sports Coupe", "price": 140000.0, "speed": 4.4, "color": Color("ff7a1a"), "body": "car",
         "blurb": "Low, loud and the fastest thing on the map."},
 }
 
@@ -75,3 +76,6 @@ static func best(owned: Array) -> String:
         if owned.has(k):
             best_kind = String(k)
     return best_kind
+
+static func top_kmh(kind: String) -> float:
+    return float(info(kind).get("top_kmh", 0.0))

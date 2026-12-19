@@ -473,7 +473,7 @@ func rgn_claim_site(i: int) -> String:
         return "%s is already your site." % _rgn_site_name(i)
     var cost := rgn_claim_cost(i)
     if float(player["cash"]) < cost:
-        return "Need %s to claim a %d-acre site at %s." % [_rgn_money(cost), int(RGN_SITE_CLAIM_ACRES), _rgn_site_name(i)]
+        return "Need %s to claim a %s site at %s." % [_rgn_money(cost), UNITS.land(RGN_SITE_CLAIM_ACRES, 0), _rgn_site_name(i)]
     player["cash"] = float(player["cash"]) - cost
     player["acres"] = float(player.get("acres", 0.0)) + RGN_SITE_CLAIM_ACRES
     site["claimed"] = true
@@ -483,7 +483,7 @@ func rgn_claim_site(i: int) -> String:
     rgn_sites[i] = site
     _rgn_news("Claimed %s for %s" % [_rgn_site_name(i), _rgn_money(cost)])
     _refresh_ui()
-    return "SITE CLAIMED: %s, %d acres for %s. First %s of grid service is included." % [_rgn_site_name(i), int(RGN_SITE_CLAIM_ACRES), _rgn_money(cost), RGN_SITES.format_mw(RGN_SITES.STARTING_GRID_LIMIT_MW)]
+    return "SITE CLAIMED: %s, %s for %s. First %s of grid service is included." % [_rgn_site_name(i), UNITS.land(RGN_SITE_CLAIM_ACRES, 0), _rgn_money(cost), RGN_SITES.format_mw(RGN_SITES.STARTING_GRID_LIMIT_MW)]
 
 func rgn_module_quote(i: int, tier: int, style: String) -> Dictionary:
     var o: Dictionary = RGN_SITES.option(tier, style)

@@ -1032,8 +1032,8 @@ func _training() -> void:
         var top := LotCatalog.training_max_level(ld)
         var building := float(st["days_left"]) > 0.0
         var state_text := "open" if not building else "under construction, %d days left (staff train at Lv%d meanwhile)" % [int(ceil(float(st["days_left"]))), int(st["level"]) - 1]
-        _wrap(body, "%s Lv%d on %s (%s, %.1f acres): %s. This lot has room up to Lv%d.\nUpkeep %s a month plus power." % [String(spec2["name"]), int(st["level"]), String(ld["name"]),
-            String(ld["region"]), LotCatalog.acres(ld), state_text, top, _money(float(spec2["upkeep"]))], Vector2(0, y2 + 24), Vector2(770, 48), 13)
+        _wrap(body, "%s Lv%d on %s (%s, %s): %s. This lot has room up to Lv%d.\nUpkeep %s a month plus power." % [String(spec2["name"]), int(st["level"]), String(ld["name"]),
+            String(ld["region"]), preload("res://systems/units.gd").land(LotCatalog.acres(ld)), state_text, top, _money(float(spec2["upkeep"]))], Vector2(0, y2 + 24), Vector2(770, 48), 13)
         var nxt := int(st["level"]) + 1
         if not building and nxt <= 5:
             if nxt <= top:

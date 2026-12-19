@@ -103,7 +103,7 @@ static func fmt(id: String, v: float) -> String:
         "btc":
             return "%.4f BTC" % v
         "acres":
-            return "%.0f acres" % v
+            return preload("res://systems/units.gd").land(v, 0)
         "ovr":
             return "%.1f OVR" % v
         "pts":

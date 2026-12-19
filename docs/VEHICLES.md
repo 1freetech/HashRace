@@ -122,3 +122,25 @@ The last bus stop signs are gone from the region maps.
 - **The garage.** The dealer shows each vehicle's running costs and paint.
   It also shows the garage's yearly upkeep, total spent so far and km
   ridden. SELL returns 55% of the price.
+
+## Display units (v0.214)
+
+MENU > UNITS switches the game between metric and imperial. The game keeps
+its own numbers in km, C and acres; the setting changes only how they read.
+
+| | Metric | Imperial |
+| --- | --- | --- |
+| Distance ridden | km | miles |
+| Top speed | km/h | mph |
+| Fuel | $ per km | $ per mile |
+| Temperature | C | F |
+| Land | hectares | acres |
+
+Each vehicle now lists a top speed on the dealer card: 160 km/h for the
+motorcycle up to 290 km/h for the sports coupe. The setting is saved in
+`user://hashrace_settings.cfg`, so it carries over to every career.
+`systems/units.gd` holds the conversions.
+
+A few older screens from before the region maps still show acres in both
+modes. These are the company stats card, rival scanner readouts and the
+early land-parcel prompts.

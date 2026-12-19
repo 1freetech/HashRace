@@ -566,9 +566,9 @@ func _open_dry_cooler(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(DryCoolerArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(DryCoolerArt.ITEM_ID)
     dialog_title.text = "C-01 // INDUSTRIAL DRY COOLER"
-    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), DryCoolerArt.FACINGS[cooler_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), DryCoolerArt.FACINGS[cooler_facing]
     ]
     dialog_text.text += "The cooler reduces excess heat while deployed. It does not generate electricity.\n" + note
     var actions: Array = []
@@ -603,9 +603,9 @@ func _open_hydro_loop(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(HydroLoopArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(HydroLoopArt.ITEM_ID)
     dialog_title.text = "HYDRO COOLING LOOP // HEAT REJECTION"
-    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), HydroLoopArt.FACINGS[hydro_loop_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), HydroLoopArt.FACINGS[hydro_loop_facing]
     ]
     dialog_text.text += "The loop reduces excess heat while deployed. It does not generate electricity or replace the miner cooling upgrade.\n" + note
     var actions: Array = []
@@ -678,9 +678,9 @@ func _open_ai_rack(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(AiRackArt.ITEM_ID)
     dialog_title.text = "AI OPERATIONS RACK // AUTOMATION AND TELEMETRY"
-    dialog_text.text = "$%d per unit  |  %.0f kW load / %.0f kW heat\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW load / %.0f kW heat\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.power_draw_mw * 1000.0, item.heat_generated_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), AiRackArt.FACINGS[ai_rack_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), AiRackArt.FACINGS[ai_rack_facing]
     ]
     dialog_text.text += "Adds a small uptime bonus when deployed. The rack draws power and adds heat; it does not add miners or generate electricity.\n" + note
     var actions: Array = []
@@ -5156,8 +5156,8 @@ func _clock_refresh_hud() -> void:
     var price_now := Intraday.price(hour) * cm
     var tag := "GRID CALL" if cm > 1.0 else ("PEAK" if Intraday.is_peak(hour) else "")
     var temp := Intraday.temperature(t, GameClock.hour_of(t), _econ_effect("heat", 0.0))
-    var power_line := "POWER $%.3f/kWh %s  •  %d C  •  SUN %d%%  WIND %d%%" % [
-        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, int(round(temp)),
+    var power_line := "POWER $%.3f/kWh %s  •  %s  •  SUN %d%%  WIND %d%%" % [
+        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, UNITS.temperature(temp),
         int(round(Intraday.solar(GameClock.hour_of(t)) * 100.0)), int(round(Intraday.wind(GameClock.hour_of(t)) / 1.25 * 100.0))]
     var today := clock_day_rate * maxf(0.0, t - elapsed_campaign_days)
     var names: Array = []
@@ -7619,8 +7619,8 @@ func franchise_build_facility(lot_id: String) -> String:
         return "Your Advanced Technology Institute is the best there is."
     if not RGN_LOT_CATALOG.training_fits(lot_def, level):
         var spec0 := RGN_LOT_CATALOG.training_spec(level)
-        return "%s (%.1f acres) has no room for a %s: it needs %.1f+ acres and a wider plot. Lots that fit: %s." % [String(lot_def["name"]), rgn_lot_acres(lot_id),
-            String(spec0["name"]), float(spec0["min_acres"]), ", ".join(franchise_lots_for_level(level))]
+        return "%s (%s) has no room for a %s: it needs %s+ and a wider plot. Lots that fit: %s." % [String(lot_def["name"]), UNITS.land(rgn_lot_acres(lot_id)),
+            String(spec0["name"]), UNITS.land(float(spec0["min_acres"])), ", ".join(franchise_lots_for_level(level))]
     var q := franchise_facility_quote(level)
     if float(player.get("cash", 0.0)) < float(q["cost"]):
         return "The %s costs %s." % [String(q["name"]), _rgn_money(float(q["cost"]))]
@@ -7740,6 +7740,38 @@ func rgn_lot_sign(id: String) -> Dictionary:
 # ==========================================================================
 
 const VEHICLES = preload("res://systems/vehicles.gd")
+## v0.214 Display units (metric or imperial), a saved preference; UNITS
+## is declared in world_overworld.gd.
+var units_installed := false
+
+func units_imperial() -> bool:
+    return UNITS.imperial()
+
+## save=false is for tests: it changes the display for this run only.
+func units_set_imperial(on: bool, save: bool = true) -> void:
+    UNITS.set_imperial(on, save)
+    _units_refresh()
+
+func units_toggle() -> void:
+    units_set_imperial(not UNITS.imperial())
+
+func _units_refresh() -> void:
+    if is_instance_valid(drawer_panel):
+        for child in drawer_panel.get_children():
+            if child is Button and String((child as Button).text).begins_with("UNITS"):
+                (child as Button).text = "UNITS: %s" % UNITS.system_name()
+
+## Adds a UNITS slot to the MENU drawer, under WARDROBE.
+func _try_install_wardrobe() -> void:
+    super._try_install_wardrobe()
+    if units_installed or not wardrobe_installed or not is_instance_valid(drawer_panel):
+        return
+    units_installed = true
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("UNITS: %s" % UNITS.system_name(), 494.0, Callable(self, "units_toggle"))
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer

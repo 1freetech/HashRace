@@ -6,6 +6,7 @@ extends CanvasLayer
 # node that keeps the garage (player["vehicles"], player["riding"]).
 
 const Vehicles = preload("res://systems/vehicles.gd")
+const Units = preload("res://systems/units.gd")
 
 ## v0.209 A small picture of each vehicle in its row, side on.
 class Preview extends Control:
@@ -17,6 +18,7 @@ class Preview extends Control:
         Art.draw_ride(self, Vector2(size.x * 0.5, size.y - 6.0), kind, "right", col, 0.0, false, null)
 
 var world: Node
+var help: Label
 var panel: Panel
 var body: VBoxContainer
 var status: Label
@@ -40,8 +42,7 @@ func _init(world_node: Node) -> void:
     title.add_theme_color_override("font_color", Color("ff9f43"))
     title.set_meta("neon_skip", true)
     panel.add_child(title)
-    var help := Label.new()
-    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more, to buy and to run: every vehicle you own pays upkeep (insurance and servicing) daily, plus fuel for each km you ride."
+    help = Label.new()
     # Wrap first: a label sized before it wraps keeps its one-line width.
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.position = Vector2(24.0, 52.0)
@@ -70,10 +71,11 @@ func _init(world_node: Node) -> void:
     visible = false
 
 func open() -> void:
+    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more, to buy and to run: every vehicle you own pays upkeep (insurance and servicing) daily, plus fuel for each %s you ride. Units: MENU > UNITS." % ("mile" if Units.imperial() else "km")
     var yr: float = world.call("vehicle_upkeep_per_year")
-    status.text = ("Garage: %s a year in upkeep, %s spent on running costs so far, %.0f km ridden." % [String(world.call("_rgn_money", yr)),
+    status.text = ("Garage: %s a year in upkeep, %s spent on running costs so far, %s ridden." % [String(world.call("_rgn_money", yr)),
         String(world.call("_rgn_money", float((world.get("player") as Dictionary).get("vehicle_costs_total", 0.0)))),
-        float((world.get("player") as Dictionary).get("vehicle_km", 0.0))]) if yr > 0.0 else ""
+        Units.distance(float((world.get("player") as Dictionary).get("vehicle_km", 0.0)))]) if yr > 0.0 else ""
     _rebuild()
     visible = true
 
@@ -101,9 +103,9 @@ func _rebuild() -> void:
         text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         text.add_theme_font_size_override("font_size", 14)
-        text.text = "%s  •  %.1fx walking speed  •  %s\n%s\nRunning: %s/yr upkeep + %s/km%s" % [String(v["name"]).to_upper(), float(v["speed"]),
+        text.text = "%s  •  top speed %s  •  %s\n%s\nRunning: %s/yr upkeep + %s%s" % [String(v["name"]).to_upper(), Units.speed(Vehicles.top_kmh(String(kind))),
             "YOURS" if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"]),
-            String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), "$%.2f" % Vehicles.fuel_per_km(String(kind)),
+            String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), Units.per_distance(Vehicles.fuel_per_km(String(kind))),
             ("  •  paint: %s" % String(world.call("vehicle_paint_name", String(kind)))) if owned.has(kind) else ""]
         row.add_child(text)
         var b := Button.new()
