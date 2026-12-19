@@ -204,6 +204,66 @@ card: scouting report, contract, and a **LURE THEM AWAY** box.
     your roster is full, the move falls through.
 - **Walking out.** If they walk out of talks, they won't talk to you for 45 days.
 
+### Morale (v0.212)
+
+Every employee has a morale score from 0 to 100 (`FStaff.morale`). New
+people start at 70 (neutral), founders at 80. The roster shows each person's
+mood and marks unhappy people with ☹. The employee card shows the score, the
+mood word and where it is heading, with the main reason.
+
+| Mood | Morale |
+|---|---|
+| Fired up | 85+ |
+| Happy | 68-84 |
+| Content | 52-67 |
+| Unhappy | 35-51 |
+| Miserable | under 35 |
+
+**What morale changes**
+- **Working rating:** (morale - 70) x 0.1 is added to their rating in team
+  effects, from -5 to +2 points.
+- **XP gain:** a multiplier of 0.75 + morale / 280, between 0.75 and 1.1.
+- **Loyalty when a rival calls:** a rival's poach decision adds
+  (morale - 70) / 250 to how much they value staying. Rivals also go after
+  unhappy people first.
+- **Their ask:** someone under 60 morale asks up to 30% more for a new deal.
+- **Reopening a deal:** anyone under 52 will talk about a new deal at any
+  time, not only in the last two years.
+
+**What moves morale**
+- **Monthly drift:** once a month, each person's morale moves a quarter of
+  the way toward a target (`franchise_morale_target`):
+  - Pay against market: (salary / market - 1) x 60, from -25 to +10.
+    Founders get +8 instead.
+  - Your prestige: x 1.5, up to +10.
+  - Facility level: +1 per level.
+  - Over the soft cap: -4.
+- **One-off events:**
+
+| Event | Change |
+|---|---|
+| A new deal or extension | +12 |
+| Formal training | +3 |
+| A teammate is cut | -3 for everyone |
+| A teammate is poached by a rival | -8 for everyone |
+| A rival bid you didn't counter (they stayed anyway) | -10 for them |
+| Just signed | starts at 78 |
+| Poached from a rival | starts at 80 |
+
+### Payroll and the soft cap (v0.212)
+
+The **PAYROLL** tab shows the team's finances.
+- **Cap bar:** payroll against the soft cap. The cap is $300K + $1,000 per
+  machine (`franchise_salary_cap`).
+- **Luxury tax:** payroll above the cap pays a tax of 50 cents per dollar over
+  (`LUXURY_TAX_RATE`). It is charged daily with payroll and booked as
+  `lux_tax` in settlement.
+- **Totals:** what is still owed, dead money and team morale.
+- **Committed salary:** for the next six seasons (`franchise_commitments`).
+- **Who earns what:** a table sorted by salary, with OVR, mood, salary, years
+  left, amount owed, buyout and pay against market value. Underpaid people
+  are marked in orange, and they are the ones drifting unhappy.
+
 ## Free agency
 
 The market is open all year and always holds at least seven people:

@@ -166,6 +166,19 @@ func _run() -> void:
 	await _shot("front-office-rivals.png")
 	world.call("close_top_screen")
 
+	# v0.212 Payroll: the cap bar, commitments and who earns what; one unhappy.
+	if signed.has("contract") and not bool(signed.get("founder", false)):
+		signed["contract"]["salary"] = FContracts.market_salary(signed, 3) * 0.7
+		signed["morale"] = 41
+		signed["morale_why"] = "underpaid"
+	world.call("open_franchise", "payroll")
+	await _shot("front-office-payroll.png")
+	world.call("open_franchise", "roster")
+	panel.set("selected_emp", int(signed["id"]))
+	panel.call("refresh")
+	await _shot("front-office-morale.png")
+	world.call("close_top_screen")
+
 	# The draft: scouting season, then draft day on the clock.
 	var dates: Dictionary = world.call("franchise_draft_dates", -1)
 	world.set("elapsed_campaign_days", float(dates["announce"]) + 0.5)

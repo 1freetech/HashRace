@@ -298,7 +298,7 @@ static func specialty_rating(staff: Array, spec: String, alumni_bonus: float = 0
     for raw in staff:
         var emp: Dictionary = raw
         if String(emp["specialty"]) == spec:
-            ratings.append(float(overall(emp)))
+            ratings.append(float(overall(emp)) + morale_rating_shift(emp))
     ratings.sort()
     ratings.reverse()
     var r := CONTRACTOR_RATING
@@ -352,7 +352,7 @@ static func team_effects(staff: Array, patents: int = 0, alumni: Dictionary = {}
 ## A daily XP share for each employee from ordinary operations.
 static func daily_xp(staff: Array, days: float, facility_mult: float, xp_mult: float) -> void:
     for raw in staff:
-        add_xp(raw, 1.2 * days * facility_mult * xp_mult)
+        add_xp(raw, 1.2 * days * facility_mult * xp_mult * morale_xp_mult(raw))
 
 ## Hand event XP (a repair, a build, an outage) to the best-suited employees.
 static func event_xp(staff: Array, attrs: Array, amount: float, stat_key: String, facility_mult: float) -> String:
@@ -372,6 +372,49 @@ static func event_xp(staff: Array, attrs: Array, amount: float, stat_key: String
     var st: Dictionary = best["stats"]
     st[stat_key] = st.get(stat_key, 0) + 1
     return String(best["name"])
+
+# -- morale (v0.212) ---------------------------------------------------------------------
+## 0-100; 70 is neutral. Happy people work and learn a little better, unhappy
+## ones slip and listen when rivals call.
+const MORALE_NEUTRAL := 70
+
+static func morale(emp: Dictionary) -> int:
+    return int(emp.get("morale", 80 if bool(emp.get("founder", false)) else MORALE_NEUTRAL))
+
+static func set_morale(emp: Dictionary, value: float, why: String = "") -> void:
+    emp["morale"] = clampi(int(round(value)), 0, 100)
+    if why != "":
+        emp["morale_why"] = why
+
+static func shift_morale(emp: Dictionary, delta: float, why: String = "") -> void:
+    set_morale(emp, float(morale(emp)) + delta, why)
+
+## Points added to (or taken from) their working rating: -5 when miserable,
+## +2 when fired up.
+static func morale_rating_shift(emp: Dictionary) -> float:
+    return clampf(float(morale(emp) - MORALE_NEUTRAL) * 0.1, -5.0, 2.0)
+
+static func morale_xp_mult(emp: Dictionary) -> float:
+    return clampf(0.75 + float(morale(emp)) / 280.0, 0.75, 1.1)
+
+static func mood(m: int) -> String:
+    if m >= 85:
+        return "Fired up"
+    if m >= 68:
+        return "Happy"
+    if m >= 52:
+        return "Content"
+    if m >= 35:
+        return "Unhappy"
+    return "Miserable"
+
+static func average_morale(staff: Array) -> float:
+    if staff.is_empty():
+        return float(MORALE_NEUTRAL)
+    var t := 0.0
+    for raw in staff:
+        t += float(morale(raw))
+    return t / float(staff.size())
 
 static func payroll_per_day(staff: Array) -> float:
     var total := 0.0

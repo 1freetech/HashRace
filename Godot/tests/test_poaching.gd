@@ -238,6 +238,61 @@ func _run() -> void:
 			_fail("after a match they shouldn't take your calls for a while")
 			return
 
+	# v0.212 Morale: moods move ratings, XP and loyalty.
+	var mo: Dictionary = (fr["companies"]["player"]["staff"] as Array)[-1]
+	FStaff.set_morale(mo, 20.0)
+	var low := FStaff.morale_rating_shift(mo)
+	FStaff.set_morale(mo, 90.0)
+	if low >= 0.0 or FStaff.morale_rating_shift(mo) <= 0.0 or FStaff.morale_xp_mult(mo) <= 1.0:
+		_fail("morale should move the working rating and XP")
+		return
+	# Badly underpaid people drift down month by month.
+	mo["contract"]["salary"] = FContracts.market_salary(mo, 3) * 0.5
+	var tgt: Dictionary = world.call("franchise_morale_target", mo)
+	var m0 := FStaff.morale(mo)
+	world.call("_fr_morale_tick")
+	if float(tgt["target"]) >= 70.0 or FStaff.morale(mo) >= m0 or String(tgt["why"]) != "underpaid":
+		_fail("an underpaid employee should drift unhappy (%s, %d -> %d)" % [str(tgt), m0, FStaff.morale(mo)])
+		return
+	# Unhappy people ask more to extend.
+	FStaff.set_morale(mo, 70.0)
+	var happy_ask := float(world.call("franchise_ask", int(mo["id"]), 3)["salary"])
+	FStaff.set_morale(mo, 20.0)
+	if float(world.call("franchise_ask", int(mo["id"]), 3)["salary"]) <= happy_ask:
+		_fail("a miserable employee should ask more to stay")
+		return
+	if FStaff.morale(loyal) >= 70:
+		_fail("someone who stayed without a counter should feel it (%d)" % FStaff.morale(loyal))
+		return
+	# Losing a teammate to a rival hurts everyone left.
+	var mates: Array = fr["companies"]["player"]["staff"]
+	var leaver: Dictionary = _hire(world, 66, year)
+	for e in mates:
+		FStaff.set_morale(e, 70.0)
+	var lo := FContracts.poach_offer(leaver, world.call("_fr_ctx", leaver, "r4"), "r4", rng, now)
+	world.call("_fr_poach_leave", leaver, {"emp_id": int(leaver["id"]), "offer": lo, "day": now, "decide": now})
+	if FStaff.morale(mates[0]) != 62:
+		_fail("teammates should take a morale hit when someone is poached (%d)" % FStaff.morale(mates[0]))
+		return
+
+	# v0.212 The soft cap and luxury tax.
+	var cap: float = world.call("franchise_salary_cap")
+	if (world.call("franchise_luxury_tax") as float) > 0.0 and FStaff.payroll_per_day(mates) * 365.0 <= cap:
+		_fail("no tax under the cap")
+		return
+	var big := _hire(world, 70, year)
+	big["contract"]["salary"] = cap + 200000.0
+	var over := FStaff.payroll_per_day(mates) * 365.0 - cap
+	if absf(float(world.call("franchise_luxury_tax")) - over * world.LUXURY_TAX_RATE) > 1.0:
+		_fail("luxury tax should be half the payroll over the cap")
+		return
+	var commits: Array = world.call("franchise_commitments", 6)
+	if commits.size() != 6 or float(commits[0]["salary"]) < cap + 200000.0 or int(commits[0]["year"]) != year:
+		_fail("commitments should list six seasons from this one (%s)" % str(commits[0] if not commits.is_empty() else {}))
+		return
+	world.call("open_franchise", "payroll")
+	await process_frame
+
 	world.call("open_franchise", "rivals")
 	await process_frame
 	world.call("open_franchise", "roster")

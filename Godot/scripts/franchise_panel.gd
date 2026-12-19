@@ -15,7 +15,7 @@ const ORANGE := Color("ff7a1a")
 const DIM := Color("7fae8a")
 const PANEL_POS := Vector2(30, 30)
 const PANEL_SIZE := Vector2(1380, 840)
-const TABS := [["leaders", "LEAGUE LEADERS"], ["awards", "AWARDS"], ["roster", "ROSTER"],
+const TABS := [["leaders", "LEAGUE LEADERS"], ["awards", "AWARDS"], ["roster", "ROSTER"], ["payroll", "PAYROLL"],
     ["free_agency", "FREE AGENCY"], ["rivals", "RIVALS"], ["draft", "DRAFT"], ["training", "TRAINING"], ["records", "RECORDS + HOF"]]
 
 var world: Node
@@ -82,7 +82,7 @@ func setup(owner_world: Node) -> void:
     title.name = "FranchiseTitle"
     for i in range(TABS.size()):
         var t: Array = TABS[i]
-        var b := _btn(panel, String(t[1]), Vector2(22 + i * 167, 52), Vector2(161, 34), _set_tab.bind(String(t[0])))
+        var b := _btn(panel, String(t[1]), Vector2(22 + i * 148, 52), Vector2(143, 34), _set_tab.bind(String(t[0])))
         b.name = "Tab_" + String(t[0])
     _btn(panel, "X", Vector2(PANEL_SIZE.x - 50, 10), Vector2(36, 32), close)
     status = _lbl(panel, "", Vector2(22, PANEL_SIZE.y - 34), Vector2(PANEL_SIZE.x - 44, 24), 13, ORANGE)
@@ -138,6 +138,8 @@ func refresh() -> void:
             _awards()
         "roster":
             _roster()
+        "payroll":
+            _payroll()
         "free_agency", "prospects":
             _free_agency()
         "rivals":
@@ -368,7 +370,9 @@ func _roster() -> void:
         var tag := "★ " if _high_potential(int(e["pot"]), FStaff.overall(e)) else ""
         if not (world.call("franchise_poach_for", int(e["id"])) as Dictionary).is_empty():
             tag = "⚠ WANTED  " + tag
-        var text := "%s%s  •  %s  •  %d  •  %d/%d  •  %s" % [tag, String(e["name"]), _spec_short(e), int(e["age"]), FStaff.overall(e), int(e["pot"]), _contract_short(e)]
+        if FStaff.morale(e) < 52:
+            tag = "☹ " + tag
+        var text := "%s%s  •  %s  •  %d  •  %d/%d  •  mood %d  •  %s" % [tag, String(e["name"]), _spec_short(e), int(e["age"]), FStaff.overall(e), int(e["pot"]), FStaff.morale(e), _contract_short(e)]
         var b := _btn(body, ("▶ " if int(e["id"]) == selected_emp else "") + text, Vector2(0, 30 + i * 34), Vector2(560, 30), _select.bind(int(e["id"])), 11)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
     var fx: Dictionary = world.call("franchise_effects", "player")
@@ -401,7 +405,12 @@ func _employee_card(emp: Dictionary) -> void:
     _lbl(body, str(ovr), Vector2(x + 560, 14), Vector2(80, 44), 34, GREEN)
     _lbl(body, "POT", Vector2(x + 650, 0), Vector2(60, 20), 12, DIM)
     _lbl(body, str(int(emp["pot"])), Vector2(x + 650, 14), Vector2(80, 44), 34, ORANGE)
-    _lbl(body, "XP %d available  •  %d earned in career" % [int(emp["xp"]), int(emp.get("xp_total", 0))], Vector2(x, 78), Vector2(560, 22), 14, ORANGE)
+    _lbl(body, "XP %d available  •  %d earned in career" % [int(emp["xp"]), int(emp.get("xp_total", 0))], Vector2(x, 78), Vector2(300, 22), 14, ORANGE)
+    var m := FStaff.morale(emp)
+    var heading: Dictionary = world.call("franchise_morale_target", emp)
+    var arrow := "↑" if float(heading["target"]) > float(m) + 2.0 else ("↓" if float(heading["target"]) < float(m) - 2.0 else "→")
+    _lbl(body, "MORALE %d %s %s  •  %s" % [m, FStaff.mood(m).to_upper(), arrow, String(emp.get("morale_why", heading["why"]))], Vector2(x + 300, 80), Vector2(260, 20), 11,
+        GREEN if m >= 68 else (ORANGE if m >= 35 else Color("ff6b5a")))
     _lbl(body, "Effect: %s" % String(spec["effect"]), Vector2(x, 100), Vector2(760, 20), 11, DIM)
     var y := 126
     var weights := {String(spec["primary"]): "×3", String((spec["secondary"] as Array)[0]): "×1.5", String((spec["secondary"] as Array)[1]): "×1.5"}
@@ -523,9 +532,12 @@ func _extension_box(emp: Dictionary, pos: Vector2) -> void:
     _lbl(body, "CONTRACT", pos, Vector2(200, 22), 14, ORANGE)
     var p := FContracts.persona(emp)
     _wrap(body, "%s: wants %s." % [String(p["name"]), String(p["want"])], pos + Vector2(0, 22), Vector2(540, 34), 11, DIM)
-    if left > 2:
-        _lbl(body, "Extensions open in the last two years of a deal (%d left)." % left, pos + Vector2(0, 58), Vector2(540, 22), 12, DIM)
+    var unhappy := FStaff.morale(emp) < 52
+    if left > 2 and not unhappy:
+        _lbl(body, "Extensions open in the last two years of a deal (%d left), or any time they're unhappy." % left, pos + Vector2(0, 58), Vector2(560, 22), 12, DIM)
         return
+    if left > 2:
+        _lbl(body, "Unhappy: they'll talk about a new deal now.", pos + Vector2(250, 120), Vector2(320, 32), 11, ORANGE)
     var years := _term_picker(emp, pos + Vector2(0, 58), left)
     var ask: Dictionary = world.call("franchise_ask", int(emp["id"]), years)
     if ask.is_empty():
@@ -557,6 +569,76 @@ func _match(id: int) -> void:
 
 func _negotiate(id: int) -> void:
     _say(String(world.call("franchise_negotiate", id, term_years)))
+
+# -- payroll (v0.212) -------------------------------------------------------------------------
+
+func _payroll() -> void:
+    var staff: Array = _me().get("staff", [])
+    var payroll := FStaff.payroll_per_day(staff) * 365.0
+    var cap: float = world.call("franchise_salary_cap")
+    var tax: float = world.call("franchise_luxury_tax")
+    var dead := float(_me().get("dead_money", 0.0))
+    var owed := 0.0
+    for raw in staff:
+        owed += FContracts.remaining_value(raw, _year())
+    _lbl(body, "PAYROLL  •  %s a year  •  soft cap %s  •  %s" % [_money(payroll), _money(cap),
+        ("OVER by %s: luxury tax %s a year" % [_money(payroll - cap), _money(tax)]) if tax > 0.0 else ("cap space %s" % _money(cap - payroll))],
+        Vector2(0, 0), Vector2(1300, 24), 16, ORANGE if tax > 0.0 else GREEN)
+    # The cap bar: payroll against the soft cap (the cap mark at 80%).
+    var bar_w := 1300.0
+    var px_per := bar_w * 0.8 / maxf(1.0, cap)
+    var bg := ColorRect.new()
+    bg.position = Vector2(0, 32)
+    bg.size = Vector2(bar_w, 22)
+    bg.color = Color(0.05, 0.12, 0.06)
+    body.add_child(bg)
+    var fill := ColorRect.new()
+    fill.position = Vector2(0, 32)
+    fill.size = Vector2(minf(bar_w, payroll * px_per), 22)
+    fill.color = Color("ff6b5a") if tax > 0.0 else GREEN
+    body.add_child(fill)
+    var mark := ColorRect.new()
+    mark.position = Vector2(cap * px_per - 1.0, 28)
+    mark.size = Vector2(3, 30)
+    mark.color = ORANGE
+    body.add_child(mark)
+    _lbl(body, "CAP", Vector2(cap * px_per + 6.0, 34), Vector2(60, 18), 11, ORANGE)
+    _wrap(body, "The soft cap grows with your fleet ($300K + $1,000 a machine). Every dollar of payroll over it costs %d cents of luxury tax, charged with payroll. Still owed on all deals: %s. Dead money from buyouts: %s. Team morale: %.0f (%s)." % [
+        int(float(world.LUXURY_TAX_RATE) * 100.0), _money(owed), _money(dead), FStaff.average_morale(staff), FStaff.mood(int(FStaff.average_morale(staff)))],
+        Vector2(0, 62), Vector2(1300, 36), 12, DIM)
+    # Committed salary, season by season.
+    _lbl(body, "COMMITTED SALARY BY SEASON", Vector2(0, 104), Vector2(400, 22), 14, ORANGE)
+    var commits: Array = world.call("franchise_commitments", 6)
+    for i in range(commits.size()):
+        var row: Dictionary = commits[i]
+        var y := 130 + i * 28
+        _lbl(body, str(int(row["year"])), Vector2(0, y), Vector2(50, 22), 13)
+        _bar(body, Vector2(56, y + 8), 300, clampf(float(row["salary"]) / maxf(1.0, cap), 0.0, 1.0), ORANGE if float(row["salary"]) > cap else GREEN)
+        _lbl(body, "%s  •  %d %s" % [_money(float(row["salary"])), int(row["people"]), "deal" if int(row["people"]) == 1 else "deals"], Vector2(366, y), Vector2(200, 22), 12)
+    # Everyone, by salary.
+    var x := 590
+    _lbl(body, "WHO EARNS WHAT", Vector2(x, 104), Vector2(400, 22), 14, ORANGE)
+    for h in [["NAME", 0], ["OVR", 230], ["MOOD", 268], ["SALARY", 330], ["LEFT", 430], ["OWED", 482], ["BUYOUT", 572], ["VS MARKET", 660]]:
+        _lbl(body, String(h[0]), Vector2(x + int(h[1]), 128), Vector2(90, 20), 11, DIM)
+    var sorted := staff.duplicate()
+    sorted.sort_custom(func(a, b) -> bool: return FStaff.salary(a) > FStaff.salary(b))
+    for i in range(mini(sorted.size(), 16)):
+        var e: Dictionary = sorted[i]
+        var y2 := 150 + i * 30
+        var founder := bool(e.get("founder", false))
+        var ratio := FStaff.salary(e) / maxf(1.0, FContracts.market_salary(e, 3))
+        var cols := [[String(e["name"]), 0, 210], [str(FStaff.overall(e)), 230, 40], [str(FStaff.morale(e)), 268, 50],
+            ["equity" if founder else _money(FStaff.salary(e)), 330, 90], ["-" if founder else "%dy" % FContracts.years_left(e, _year()), 430, 50],
+            ["-" if founder else _money(FContracts.remaining_value(e, _year())), 482, 90], ["-" if founder else _money(FContracts.buyout(e, _year())), 572, 80],
+            ["-" if founder else "%+d%%" % int(round((ratio - 1.0) * 100.0)), 660, 80]]
+        for col in cols:
+            var c := GREEN
+            if int(col[1]) == 268:
+                c = GREEN if FStaff.morale(e) >= 68 else (ORANGE if FStaff.morale(e) >= 35 else Color("ff6b5a"))
+            elif int(col[1]) == 660 and not founder:
+                c = ORANGE if ratio < 0.9 else GREEN
+            _lbl(body, String(col[0]), Vector2(x + int(col[1]), y2), Vector2(int(col[2]), 22), 12, c)
+    _wrap(body, "VS MARKET is salary against what their rating earns today. People well under it drift unhappy (and listen to rivals); a new deal lifts their mood.", Vector2(x, 150 + mini(sorted.size(), 16) * 30 + 8), Vector2(740, 36), 10, DIM)
 
 # -- free agency --------------------------------------------------------------------------
 
