@@ -173,6 +173,37 @@ and the budget.
   on the contract (`POACH_FEE_SHARE`). If they stay, you get a STAYS log line.
 - At most two poach attempts run at once.
 
+### Poaching rival staff (v0.211)
+
+The **RIVALS** tab lists every active rival company. Pick one to see its
+roster, sorted by OVR, with each person's deal. Pick a person to open their
+card: scouting report, contract, and a **LURE THEM AWAY** box.
+
+- **Who you can approach.** Anyone except founders. They must have signed
+  before this season, and you need roster room (bids out count against the cap).
+  You can have at most two bids out at once (`BID_MAX_ACTIVE`).
+- **Their ask.** They weigh staying put: their current salary for the years
+  left, plus a small loyalty edge (`_fr_stay_option`). Leaving costs at least a
+  10% raise (`POACH_MIN_RAISE`).
+- **The fee.** The card shows the ask for the term you pick and the transfer
+  fee: 25% of what is left on their deal (`franchise_transfer_fee`). It also
+  shows how likely their company is to match (`franchise_match_chance`).
+  Matching is less likely when:
+  - the bid is well over their market value;
+  - the rival's payroll budget or cash can't carry the raise;
+  - the person is below the rival's roster average.
+- **Making the bid.** Use **BID (face to face)** for the negotiation screen
+  ("POACH: LURE THEM FROM <RIVAL>"), or **BID AT ASK** to pay exactly what they
+  ask. Either way, agreeing puts a bid on the table, and you need the
+  signing bonus plus the fee on hand.
+- **The rival's answer.** The rival has 7 days (`BID_MATCH_DAYS`) to match.
+  - If it matches, the person stays on your money, on a `retention` deal, and
+    won't take your calls for 60 days.
+  - If it doesn't, they join you on a `poached` deal: you pay the bonus and
+    the rival gets the fee. If you can't cover the bonus and fee by then, or
+    your roster is full, the move falls through.
+- **Walking out.** If they walk out of talks, they won't talk to you for 45 days.
+
 ## Free agency
 
 The market is open all year and always holds at least seven people:

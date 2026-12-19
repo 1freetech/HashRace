@@ -28,6 +28,8 @@ v0.209 adds a car range at the dealer: City Hatchback, Company Sedan, Pickup Tru
 
 v0.210 makes the front office feel like a real league. Salaries follow real engineering pay: about $56K a year at 55 OVR and $165K at 80. Releasing someone mid-contract pays a buyout of half what is still owed, and that shows as dead money. Rivals spend only what their mining margins allow. You can change the contract term at the negotiation table. Rivals also try to poach your best people: you get 10 days to counter face to face or match their ask, or they leave and you collect a transfer fee. See docs/FRANCHISE.md.
 
+v0.211 lets you poach staff from rivals. The new RIVALS tab in the franchise hub shows each rival's roster. You can bid for someone face to face or at their ask, and the card shows the transfer fee and how likely their company is to match. If the rival doesn't match within 7 days, the person joins you and you pay the rival the fee. See docs/FRANCHISE.md.
+
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.

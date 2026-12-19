@@ -158,8 +158,90 @@ func _run() -> void:
 		_fail("a weak bid should be turned down")
 		return
 
+	# v0.211 You can lure rival staff too: find a non-founder signed before this season.
+	var target: Dictionary = {}
+	var tkey := ""
+	for i in range((world.get("rivals") as Array).size()):
+		var k := "r%d" % i
+		for e in fr["companies"].get(k, {}).get("staff", []):
+			if not bool(e.get("founder", false)) and (target.is_empty() or FStaff.overall(e) > FStaff.overall(target)):
+				target = e
+				tkey = k
+	if target.is_empty():
+		_fail("no rival staff to bid for")
+		return
+	target["contract"] = FContracts.make_contract(FStaff.salary_for_rating(FStaff.overall(target)), 4, year - 1, "signed")
+	var tid := int(target["id"])
+	var who: Dictionary = world.call("franchise_person", tid)
+	if String(who.get("where", "")) != "rival" or String(who.get("key", "")) != tkey:
+		_fail("rival staff should be found as where=rival (%s)" % str(who.get("where", "")))
+		return
+	var bask: Dictionary = world.call("franchise_ask", tid, 3)
+	if float(bask["salary"]) < FStaff.salary(target) * world.POACH_MIN_RAISE - 100.0:
+		_fail("leaving a rival should cost at least a %.0f%% raise (%.0f vs %.0f)" % [(world.POACH_MIN_RAISE - 1.0) * 100.0, float(bask["salary"]), FStaff.salary(target)])
+		return
+	# Face to face first: the table opens in poach mode, and a deal lodges a bid.
+	var bmsg: String = world.call("franchise_negotiate", tid, 3)
+	await process_frame
+	var bctx: Dictionary = nm.call("debug_snapshot")["context"]
+	if String(bctx.get("fr_mode", "")) != "poach" or not String(bctx.get("deal_label", "")).begins_with("POACH"):
+		_fail("bidding face to face should open poach talks: " + bmsg)
+		return
+	world.call("_on_negotiation_resolved", {"success": true, "outcome": "counter_accepted", "final_cost_usd": float(bask["salary"]), "deal_type": "franchise_contract", "contract_years": 3})
+	nm.call("close_active")
+	for i in range(4):
+		await process_frame
+	world.call("close_top_screen")
+	var bid: Dictionary = world.call("franchise_bid_for", tid)
+	if bid.is_empty() or int(bid["years"]) != 3:
+		_fail("an agreed poach should put a bid on the table (%s)" % str(bid))
+		return
+	if String(world.call("franchise_bid", tid, 3)).find("already") < 0:
+		_fail("a second bid for the same person should be refused")
+		return
+	# The rival lets them go: they join you and you pay the transfer fee.
+	var tfee: float = world.call("franchise_transfer_fee", target)
+	var bonus_b := FContracts.signing_bonus(float(bid["salary"]), 3)
+	var cash2 := float(player["cash"])
+	var rcash0 := float(world.get("rivals")[int(tkey.substr(1))]["cash"])
+	fr["bids"] = []
+	world.call("_fr_bid_decide", target, bid, 0)
+	if (world.call("_fr_find", tid) as Dictionary).is_empty() or String(target["contract"]["kind"]) != "poached" or String(target.get("from_key", "")) != tkey:
+		_fail("an unmatched bid should bring them to your roster on a poached deal")
+		return
+	if absf(cash2 - float(player["cash"]) - tfee - bonus_b) > 1.0 or float(world.get("rivals")[int(tkey.substr(1))]["cash"]) - rcash0 < tfee - 1.0:
+		_fail("you pay the bonus and the transfer fee, the rival receives the fee")
+		return
+	# Another bid that the rival matches: they stay, on your terms.
+	var t2: Dictionary = {}
+	var t2key := ""
+	for i in range((world.get("rivals") as Array).size()):
+		var k := "r%d" % i
+		for e in fr["companies"].get(k, {}).get("staff", []):
+			if not bool(e.get("founder", false)) and t2.is_empty():
+				t2 = e
+				t2key = k
+	if not t2.is_empty():
+		t2["contract"] = FContracts.make_contract(FStaff.salary_for_rating(FStaff.overall(t2)), 4, year - 1, "signed")
+		var pmsg: String = world.call("franchise_bid", int(t2["id"]), 2)
+		var bid2: Dictionary = world.call("franchise_bid_for", int(t2["id"]))
+		if bid2.is_empty():
+			_fail("BID AT ASK should lodge a bid: " + pmsg)
+			return
+		fr["bids"] = []
+		world.call("_fr_bid_decide", t2, bid2, 1)
+		var still: Dictionary = world.call("franchise_person", int(t2["id"]))
+		if String(still.get("where", "")) != "rival" or String(t2["contract"]["kind"]) != "retention" or absf(float(t2["contract"]["salary"]) - float(bid2["salary"])) > 1.0:
+			_fail("a matched bid keeps them at the rival on the bid's money")
+			return
+		if String(world.call("franchise_bid", int(t2["id"]), 2)).find("calls") < 0:
+			_fail("after a match they shouldn't take your calls for a while")
+			return
+
+	world.call("open_franchise", "rivals")
+	await process_frame
 	world.call("open_franchise", "roster")
 	await process_frame
 	world.call("close_top_screen")
-	print("POACHING PASS: pay 55/80/99 = %.0f/%.0f/%.0f, buyout %.0f, poach fee %.0f" % [s55, s80, s99, paid, fee])
+	print("POACHING PASS: pay 55/80/99 = %.0f/%.0f/%.0f, buyout %.0f, poach fee %.0f, your transfer fee %.0f" % [s55, s80, s99, paid, fee, tfee])
 	quit(0)

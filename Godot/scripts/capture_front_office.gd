@@ -144,6 +144,28 @@ func _run() -> void:
 	world.call("close_top_screen")
 	fr["poach"] = []
 
+	# v0.211 The RIVALS tab: lure someone away from a rival.
+	world.call("open_franchise", "rivals")
+	var rk := ""
+	var rid := -1
+	var rbest := -1
+	for i in range((world.get("rivals") as Array).size()):
+		var k := "r%d" % i
+		for e in fr["companies"].get(k, {}).get("staff", []):
+			var c: Dictionary = e.get("contract", {})
+			if not bool(e.get("founder", false)) and int(c.get("start", 9999)) < int(world.call("franchise_year")) and int(e["ovr"] if e.has("ovr") else 0) >= 0:
+				var o: int = load("res://systems/franchise_staff.gd").overall(e)
+				if o > rbest:
+					rbest = o
+					rk = k
+					rid = int(e["id"])
+	if rid >= 0:
+		panel.set("rival_key", rk)
+		panel.set("selected_rival_emp", rid)
+		panel.call("refresh")
+	await _shot("front-office-rivals.png")
+	world.call("close_top_screen")
+
 	# The draft: scouting season, then draft day on the clock.
 	var dates: Dictionary = world.call("franchise_draft_dates", -1)
 	world.set("elapsed_campaign_days", float(dates["announce"]) + 0.5)

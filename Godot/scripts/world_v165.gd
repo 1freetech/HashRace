@@ -5724,6 +5724,7 @@ func _franchise_after_settle(days: float) -> void:
         _fr_market_tick(days)
         _fr_draft_tick()
         _fr_poach_tick(days)
+        _fr_bid_tick()
         var month := int(Time.get_datetime_dict_from_unix_time(rgn_start_unix + int(elapsed_campaign_days * 86400.0))["month"])
         # Once a year, at mid-season, over-budget rivals cut one deal.
         if month != int(franchise.get("trim_month", -1)):
@@ -6334,6 +6335,9 @@ func franchise_person(emp_id: int) -> Dictionary:
     var me := _fr_find(emp_id)
     if not me.is_empty():
         return {"emp": me, "where": "roster", "idx": -1}
+    var theirs := _fr_find_rival(emp_id)
+    if not theirs.is_empty():
+        return {"emp": theirs["emp"], "where": "rival", "key": String(theirs["key"]), "idx": -1}
     return {}
 
 func franchise_default_years(emp: Dictionary) -> int:
@@ -6376,7 +6380,13 @@ func franchise_ask(emp_id: int, years: int) -> Dictionary:
     years = clampi(years, 1, FContracts.MAX_YEARS)
     var best := _fr_best_alternative(emp, extension)
     var desperation := float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0))
+    if String(who["where"]) == "rival":
+        # v0.211 Someone under contract elsewhere weighs staying put.
+        best = _fr_stay_option(emp, String(who["key"]))
+        desperation = 0.0
     var salary := FContracts.asking_salary(emp, years, _fr_ctx(emp, "player"), float(best.get("utility", 0.0)), desperation)
+    if String(who["where"]) == "rival":
+        salary = maxf(salary, roundf(FStaff.salary(emp) * POACH_MIN_RAISE / 100.0) * 100.0)
     var bonus := FContracts.signing_bonus(salary, years)
     return {"salary": salary, "bonus": bonus, "total": FContracts.contract_total(salary, years, bonus), "years": years, "best": best,
         "fit": FContracts.term_fit(emp, years), "range": FContracts.term_range(emp), "market": FContracts.market_salary(emp, years),
@@ -6427,7 +6437,12 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         return "You can only negotiate with free agents and your own staff."
     var emp: Dictionary = who["emp"]
     var extension := String(who["where"]) == "roster"
-    if extension:
+    var raid := String(who["where"]) == "rival"
+    if raid:
+        var block := _fr_bid_blocker(emp, String(who["key"]))
+        if block != "":
+            return block
+    elif extension:
         if bool(emp.get("founder", false)):
             return "Founders work for equity."
         var poached := not franchise_poach_for(emp_id).is_empty()
@@ -6436,7 +6451,7 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         if elapsed_campaign_days < float(emp.get("ext_cool_until", 0.0)) and not poached:
             return "%s wants some space before talking again (from %s)." % [String(emp["name"]), rgn_date_text(float(emp["ext_cool_until"]))]
         years = maxi(years, FContracts.years_left(emp, franchise_year()))
-    else:
+    elif not raid:
         var why := _fr_sign_blocker(emp)
         if why != "":
             return why
@@ -6450,14 +6465,20 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
     var best: Dictionary = ask["best"]
     var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
     var notes: Array = []
-    if not best.is_empty():
+    if raid:
+        notes.append("I've got %d year%s left at %s, %s a year. Make it worth the move." % [FContracts.years_left(emp, franchise_year()),
+            "" if FContracts.years_left(emp, franchise_year()) == 1 else "s", String(best["company"]), _rgn_money(FStaff.salary(emp))])
+    elif not best.is_empty():
         notes.append("For the record, %s offered %d years, %s in all." % [String(best["company"]), int(best["years"]), _rgn_money(FContracts.contract_total(float(best["salary"]), int(best["years"]), FContracts.signing_bonus(float(best["salary"]), int(best["years"]))))])
     var r: Vector2i = ask["range"]
     if float(ask["fit"]) < 1.0:
         notes.append("And %d years isn't what I had in mind. I'm looking at %d to %d. That costs you." % [years, r.x, r.y])
     var band := "STABLE"
     var reason := "open market"
-    if offers.size() >= 2 or (extension and not best.is_empty()):
+    if raid:
+        band = "STRONG"
+        reason = "under contract at %s" % String(best.get("company", "a rival"))
+    elif offers.size() >= 2 or (extension and not best.is_empty()):
         band = "STRONG"
         reason = "%d competing offers" % maxi(1, offers.size())
     elif float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0)) >= 0.15:
@@ -6476,10 +6497,10 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         "source_kind": "free_agent",
         "fr_emp_id": emp_id,
         "fr_years": years,
-        "fr_mode": ("retain" if not franchise_poach_for(emp_id).is_empty() else "extend") if extension else "sign",
+        "fr_mode": "poach" if raid else (("retain" if not franchise_poach_for(emp_id).is_empty() else "extend") if extension else "sign"),
         "opponent_name": String(emp["name"]),
-        "opponent_company": ("Your %s" % String(emp["title"])) if extension else ("Free agent • %s" % String(p["name"])),
-        "counterparty_role": "%s  %d OVR" % ["YOUR EMPLOYEE" if extension else "FREE AGENT", ovr],
+        "opponent_company": ("%s at %s" % [String(emp["title"]), String(best.get("company", "a rival"))]) if raid else (("Your %s" % String(emp["title"])) if extension else ("Free agent • %s" % String(p["name"]))),
+        "counterparty_role": "%s  %d OVR" % ["RIVAL EMPLOYEE" if raid else ("YOUR EMPLOYEE" if extension else "FREE AGENT"), ovr],
         "player_company": String(player.get("name", "You")),
         "opponent_power": clampi(30 + offers.size() * 8 + int(float(ovr - 50) * 0.8), 5, 90),
         "opponent_greed": clampi(int(p["greed"]) + offers.size() * 3, 5, 90),
@@ -6489,7 +6510,7 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         "deal_value_usd": float(ask["salary"]),
         "reward_mw": 0.0,
         "reward_machines": 0,
-        "deal_label": ("KEEP THEM: %s IS BIDDING" % String((franchise_poach_for(emp_id).get("offer", {}) as Dictionary).get("company", "A RIVAL")).to_upper()) if (extension and not franchise_poach_for(emp_id).is_empty()) else ("CONTRACT EXTENSION" if extension else "FREE AGENT CONTRACT"),
+        "deal_label": ("POACH: LURE THEM FROM %s" % String(best.get("company", "A RIVAL")).to_upper()) if raid else ("KEEP THEM: %s IS BIDDING" % String((franchise_poach_for(emp_id).get("offer", {}) as Dictionary).get("company", "A RIVAL")).to_upper()) if (extension and not franchise_poach_for(emp_id).is_empty()) else ("CONTRACT EXTENSION" if extension else "FREE AGENT CONTRACT"),
         "target_asset_label": "%d-YEAR DEAL, SALARY PER YEAR" % years,
         "contract_years": years,
         "contract_bonus_rate": FContracts.signing_bonus(10000.0, years) / 10000.0,
@@ -6502,7 +6523,7 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         "lines": lines,
         "opening_notes": notes,
     }
-    franchise["talks"] = {"id": emp_id, "tab": "roster" if extension else "free_agency"}
+    franchise["talks"] = {"id": emp_id, "tab": "rivals" if raid else ("roster" if extension else "free_agency")}
     if is_instance_valid(franchise_panel):
         franchise_panel.call("close")
     negotiation_manager.call("launch", self, context)
@@ -6518,6 +6539,15 @@ func _fr_resolve_contract(result: Dictionary) -> void:
     var extension := String(who["where"]) == "roster"
     var poach := franchise_poach_for(int(emp["id"])) if extension else {}
     var message := ""
+    if String(who["where"]) == "rival":
+        if bool(result.get("success", false)):
+            message = _fr_place_bid(emp, String(who["key"]), float(result.get("final_cost_usd", 0.0)), years)
+        else:
+            var walked_out := String(result.get("outcome", "")) == "they_walked"
+            emp["raid_cool_until"] = elapsed_campaign_days + (45.0 if walked_out else 10.0)
+            message = ("%s walked out. They won't hear from you until %s." % [String(emp["name"]), rgn_date_text(float(emp["raid_cool_until"]))]) if walked_out else "You left the table."
+        franchise["talks"]["message"] = message
+        return
     if bool(result.get("success", false)):
         var salary := float(result.get("final_cost_usd", 0.0))
         var before: Variant = emp.get("contract", {})
@@ -6749,6 +6779,170 @@ func franchise_match(emp_id: int, years: int) -> String:
         _fr_log("KEPT: %s matched %s's bid and stays: %s." % [String(emp["name"]), String((pc["offer"] as Dictionary)["company"]), FContracts.deal_text(float(ask["salary"]), int(ask["years"]), float(ask["bonus"]), _rgn_money)])
         return "%s stays. %s" % [String(emp["name"]), msg]
     return msg
+
+# -- your bids for rival staff (v0.211) -----------------------------------------------------
+
+## You can lure people away from rivals too. Agree terms (face to face, or
+## BID AT ASK); the rival then has BID_MATCH_DAYS to match. If they don't,
+## the employee joins you and you pay the rival a transfer fee of a quarter of
+## what was left on their deal, plus the signing bonus.
+const BID_MATCH_DAYS := 7.0
+const BID_MAX_ACTIVE := 2
+const POACH_MIN_RAISE := 1.1
+
+func franchise_bids() -> Array:
+    return franchise.get("bids", [])
+
+func franchise_bid_for(emp_id: int) -> Dictionary:
+    for raw in franchise.get("bids", []):
+        if int((raw as Dictionary)["emp_id"]) == emp_id:
+            return raw
+    return {}
+
+func _fr_find_rival(emp_id: int) -> Dictionary:
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        for raw in c.get("staff", []):
+            if int((raw as Dictionary)["id"]) == emp_id:
+                return {"emp": raw, "key": key}
+    return {}
+
+## Staying where they are, as an offer to beat: today's salary for the
+## years left, with a small edge for the devil they know.
+func _fr_stay_option(emp: Dictionary, key: String) -> Dictionary:
+    var left := maxi(1, FContracts.years_left(emp, franchise_year()))
+    var salary := FStaff.salary(emp)
+    return {"key": key, "company": String(_fr_company(key).get("name", key)), "salary": salary, "years": left, "stay": true,
+        "utility": FContracts.utility(emp, salary, left, _fr_ctx(emp, key)) + 0.08}
+
+## The transfer fee for taking someone mid-contract.
+func franchise_transfer_fee(emp: Dictionary) -> float:
+    return roundf(FContracts.remaining_value(emp, franchise_year()) * POACH_FEE_SHARE / 500.0) * 500.0
+
+## How likely their company is to match a bid of `salary`.
+func franchise_match_chance(emp: Dictionary, key: String, salary: float) -> float:
+    var c := _fr_company(key)
+    if c.is_empty() or not _fr_can_afford(key, salary - FStaff.salary(emp)) or _fr_cash(key) < salary * 2.0:
+        return 0.0
+    var avg := FStaff.average_ovr(c.get("staff", []))
+    var chance := 0.2 + clampf((float(FStaff.overall(emp)) - avg) / 20.0, -0.15, 0.35)
+    # Every bit over their market value makes matching harder to justify.
+    var over := salary / maxf(1.0, FContracts.market_salary(emp, 3)) - 1.0
+    return clampf(chance - maxf(0.0, over) * 0.6, 0.0, 0.7)
+
+func _fr_bid_blocker(emp: Dictionary, key: String) -> String:
+    if bool(emp.get("founder", false)):
+        return "%s is a founder at %s. Founders don't leave." % [String(emp["name"]), String(_fr_company(key).get("name", key))]
+    if elapsed_campaign_days < float(emp.get("raid_cool_until", 0.0)):
+        return "%s isn't taking your calls until %s." % [String(emp["name"]), rgn_date_text(float(emp["raid_cool_until"]))]
+    var c: Dictionary = emp.get("contract", {})
+    if int(c.get("start", 0)) >= franchise_year():
+        return "%s only just signed with %s. Try again next season." % [String(emp["name"]), String(_fr_company(key).get("name", key))]
+    if not franchise_bid_for(int(emp["id"])).is_empty():
+        return "Your bid for %s is already on the table." % String(emp["name"])
+    if (franchise.get("bids", []) as Array).size() >= BID_MAX_ACTIVE:
+        return "You already have %d bids out. Wait for an answer." % BID_MAX_ACTIVE
+    var staff: Array = _fr_company("player")["staff"]
+    if staff.size() + (franchise.get("bids", []) as Array).size() >= franchise_roster_cap():
+        return "No room: roster %d / %d (bids out count too). Grow the fleet or release someone." % [staff.size(), franchise_roster_cap()]
+    return ""
+
+## Put a bid in at their ask (BID AT ASK).
+func franchise_bid(emp_id: int, years: int) -> String:
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) != "rival":
+        return "They don't work for a rival."
+    var emp: Dictionary = who["emp"]
+    var block := _fr_bid_blocker(emp, String(who["key"]))
+    if block != "":
+        return block
+    var ask := franchise_ask(emp_id, years)
+    return _fr_place_bid(emp, String(who["key"]), float(ask["salary"]), int(ask["years"]))
+
+func _fr_place_bid(emp: Dictionary, key: String, salary: float, years: int) -> String:
+    years = clampi(years, 1, FContracts.MAX_YEARS)
+    var bonus := FContracts.signing_bonus(salary, years)
+    var fee := franchise_transfer_fee(emp)
+    if float(player.get("cash", 0.0)) < bonus + fee:
+        return "You need %s on hand (bonus %s + transfer fee %s)." % [_rgn_money(bonus + fee), _rgn_money(bonus), _rgn_money(fee)]
+    var decide := elapsed_campaign_days + BID_MATCH_DAYS
+    var list: Array = franchise.get("bids", [])
+    var company := String(_fr_company(key).get("name", key))
+    list.append({"emp_id": int(emp["id"]), "key": key, "company": company, "salary": salary, "years": years, "day": elapsed_campaign_days,
+        "decide": decide})
+    franchise["bids"] = list
+    var deal := FContracts.deal_text(salary, years, bonus, _rgn_money)
+    _fr_log("BID: %s agrees to join you, %s. %s has until %s to match." % [String(emp["name"]), deal, company, rgn_date_text(decide)])
+    _v193_post("%s makes a play for %s's %s" % [String(player.get("name", "You")), company, String(emp["name"])])
+    _refresh_ui()
+    return "%s is in: %s. %s can match until %s." % [String(emp["name"]), deal, company, rgn_date_text(decide)]
+
+func _fr_bid_tick() -> void:
+    var list: Array = franchise.get("bids", [])
+    if list.is_empty():
+        return
+    for raw in list.duplicate():
+        var bid: Dictionary = raw
+        if elapsed_campaign_days < float(bid["decide"]) or _negotiation_is_active():
+            continue
+        list.erase(bid)
+        franchise["bids"] = list
+        var found := _fr_find_rival(int(bid["emp_id"]))
+        if found.is_empty() or String(found["key"]) != String(bid["key"]):
+            continue
+        _fr_bid_decide(found["emp"], bid)
+    franchise["bids"] = list
+
+## The rival matches or lets them go.
+func _fr_bid_decide(emp: Dictionary, bid: Dictionary, force_match: int = -1) -> String:
+    var key := String(bid["key"])
+    var salary := float(bid["salary"])
+    var years := int(bid["years"])
+    var year := franchise_year()
+    var company := String(bid["company"])
+    var matched := franchise_rng.randf() < franchise_match_chance(emp, key, salary)
+    if force_match >= 0:
+        matched = force_match == 1
+    if matched:
+        var rbonus := FContracts.signing_bonus(salary, years)
+        emp["contract"] = FContracts.make_contract(salary, years, year, "retention", rbonus)
+        var idx := _fr_rival_idx(key)
+        if idx >= 0 and idx < rivals.size():
+            rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - rbonus
+        emp["raid_cool_until"] = elapsed_campaign_days + 60.0
+        var mline := "%s matched your bid for %s and keeps them: %s." % [company, String(emp["name"]), FContracts.deal_text(salary, years, rbonus, _rgn_money)]
+        _fr_log("MATCHED: " + mline)
+        _v193_post("%s matches %s's bid and keeps %s" % [company, String(player.get("name", "You")), String(emp["name"])])
+        _show_toast("%s matched. %s stays there." % [company, String(emp["name"])])
+        return mline
+    var bonus := FContracts.signing_bonus(salary, years)
+    var fee := franchise_transfer_fee(emp)
+    var staff: Array = _fr_company("player")["staff"]
+    if float(player.get("cash", 0.0)) < bonus + fee or staff.size() >= franchise_roster_cap():
+        var why := "you couldn't cover %s" % _rgn_money(bonus + fee) if staff.size() < franchise_roster_cap() else "your roster was full"
+        var fline := "The move for %s fell through: %s. They stay at %s." % [String(emp["name"]), why, company]
+        _fr_log("BID FAILED: " + fline)
+        return fline
+    var c := _fr_company(key)
+    (c["staff"] as Array).erase(emp)
+    player["cash"] = float(player["cash"]) - bonus - fee
+    var idx2 := _fr_rival_idx(key)
+    if idx2 >= 0 and idx2 < rivals.size():
+        rivals[idx2]["cash"] = float(rivals[idx2].get("cash", 0.0)) + fee
+    emp["from_key"] = key
+    emp["hired_year"] = year
+    emp["contract"] = FContracts.make_contract(salary, years, year, "poached", bonus)
+    staff.append(emp)
+    _fr_refresh_fx()
+    _refresh_ui()
+    var line := "%s joins you from %s: %s. Transfer fee paid: %s." % [String(emp["name"]), company, FContracts.deal_text(salary, years, bonus, _rgn_money), _rgn_money(fee)]
+    _fr_log("POACHED: " + line)
+    _v193_post("%s poaches %s from %s: %s" % [String(player.get("name", "You")), String(emp["name"]), company, FContracts.deal_text(salary, years, bonus, _v193_short)])
+    _show_toast("%s didn't match. %s is yours!" % [company, String(emp["name"])])
+    return line
 
 ## Contracts that ran out at the end of the season.
 func _fr_expire_contracts(key: String, next_year: int) -> void:
