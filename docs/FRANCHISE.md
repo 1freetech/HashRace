@@ -96,6 +96,25 @@ negotiate an extension; when a deal runs out at the end of the season, the
 person goes to the market and remembers you (loyalty counts for your
 offers). Rivals re-sign most of their good people and let the rest go.
 
+### Contract value (v0.209)
+
+Every contract has a dollar value, the way sports deals are reported:
+salary times years, plus the signing bonus. A 5-year deal at $15,700 a year
+with a $4,000 bonus reads **5 yrs, $82.5K ($15.7K a year + $4.0K bonus)**.
+- Contracts store it as `contract["total"]` (`FContracts.contract_total`;
+  `total_of` works it out for older saves).
+- Each roster row shows its deal's value, length and years left. The header
+  adds up what is still owed across the roster.
+- The employee card shows the whole deal and the amount still owed.
+- Competing offers, your ask, extensions, signing news and the draft log all
+  give the value with the term.
+- On the negotiation screen you still type salary per year. Under the ask it
+  shows what that number comes to over the whole term.
+
+You can put any term from 1 to 20 years on the table, for anyone. Terms
+outside what the person wants, or past what the market would give them,
+lower the term fit, so their asking salary goes up.
+
 ## Free agency
 
 The market is open all year and always holds at least seven people:

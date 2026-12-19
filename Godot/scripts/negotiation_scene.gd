@@ -168,6 +168,11 @@ const RULE := Color("2a3440")
 @onready var negotiation_panel: PanelContainer = $NegotiationPanel
 @onready var command_panel: PanelContainer = $NegotiationPanel/Margin/Layout/CommandPanel
 @onready var deal_label_node: Label = $NegotiationPanel/Margin/Layout/VBox/StatusRow/DealLabel
+## v0.209 A player contract: the salary typed is per year, so the screen
+## also shows what the whole deal is worth (years x salary + the bonus).
+var contract_years := 0
+var contract_bonus_rate := 0.0
+
 @onready var offer_state_label: Label = $NegotiationPanel/Margin/Layout/VBox/StatusRow/OfferState
 @onready var pressure_label: Label = $NegotiationPanel/Margin/Layout/VBox/PressureLabel
 @onready var dialogue: RichTextLabel = $NegotiationPanel/Margin/Layout/VBox/DialogueBox
@@ -193,6 +198,8 @@ func configure(context_data: Dictionary) -> void:
     reward_mw = maxf(0.0, float(context_data.get("reward_mw", reward_mw)))
     deal_label = String(context_data.get("deal_label", deal_label))
     target_asset_label = String(context_data.get("target_asset_label", target_asset_label))
+    contract_years = int(context_data.get("contract_years", 0))
+    contract_bonus_rate = float(context_data.get("contract_bonus_rate", 0.0))
     rival_idx = int(context_data.get("rival_idx", rival_idx))
     position_score = clampf(float(context_data.get("position_score", 0.0)), -1.0, 1.0)
     position_band = String(context_data.get("position_band", "STABLE"))
@@ -780,12 +787,16 @@ func _set_buttons_disabled(disabled_state: bool) -> void:
 func _refresh_offer_state() -> void:
     var parts: Array[String] = []
     if player_offer > 0.0:
-        parts.append("YOUR LAST %s" % _money(player_offer))
+        parts.append("YOUR LAST %s%s" % [_money(player_offer), "/YR" if contract_years > 0 else ""])
     if opponent_offer > 0.0:
-        parts.append("THEIR ASK %s" % _money(opponent_offer))
+        parts.append("THEIR ASK %s%s" % [_money(opponent_offer), "/YR" if contract_years > 0 else ""])
     offer_state_label.text = "   //   ".join(parts) if not parts.is_empty() else "FAIR VALUE ~%s" % _money(deal_value_usd)
     # DEAL CHANCE reads the number currently in the box.
     var probe_offer: float = _typed_amount() if is_instance_valid(amount_input) else 0.0
+    if contract_years > 0:
+        var shown := probe_offer if probe_offer > 0.0 else (opponent_offer if opponent_offer > 0.0 else deal_value_usd)
+        offer_state_label.text += "\n%s = %d YRS, %s TOTAL" % ["YOUR NUMBER" if probe_offer > 0.0 else ("THEIR ASK" if opponent_offer > 0.0 else "FAIR VALUE"),
+            contract_years, _money(contract_total(shown))]
     if probe_offer <= 0.0:
         probe_offer = player_offer if player_offer > 0.0 else deal_value_usd * 0.72
     var estimate: float = _calculate_success(probe_offer, false)
@@ -807,6 +818,11 @@ func _refresh_offer_state() -> void:
 
 func _round_money(value: float) -> float:
     return roundf(value / 100.0) * 100.0
+
+## The whole deal at `per_year`: every year's salary and the signing bonus.
+func contract_total(per_year: float) -> float:
+    var bonus := roundf(per_year * contract_bonus_rate / 500.0) * 500.0
+    return per_year * float(contract_years) + bonus
 
 func _money(value: float) -> String:
     var whole := int(roundf(value))

@@ -96,6 +96,24 @@ func _run() -> void:
 		_fail("rode a car that is not owned")
 		return
 
+	# v0.209 The car range: every car has its own art, and buying one rides it.
+	var CarModels = load("res://scripts/car_models.gd")
+	for kind in Vehicles.ORDER:
+		if Vehicles.is_car(kind) and kind != "car" and not bool(CarModels.has_model(kind)):
+			_fail("%s has no car art" % kind)
+			return
+	if Vehicles.ORDER.filter(func(k) -> bool: return Vehicles.is_car(k)).size() < 5:
+		_fail("the dealer should offer a range of cars")
+		return
+	var cash_before := float(player["cash"])
+	player["cash"] = cash_before + 140000.0
+	world.call("vehicle_buy", "sports")
+	if String(world.call("vehicle_riding")) != "sports" or absf(float(world.call("vehicle_speed_scale")) - 4.4) > 0.001 or absf(float(player["cash"]) - cash_before) > 0.01:
+		_fail("buying the sports coupe should pay 140,000 and ride it at 4.4x")
+		return
+	player["vehicles"] = ["motorcycle"]
+	world.call("vehicle_ride", "motorcycle")
+
 	# HQ City walking: the walker covers more ground on the motorcycle.
 	var walker = world.get("walker")
 	var start: Vector2 = world.get("rep_pos")

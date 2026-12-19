@@ -9,6 +9,7 @@ const FrontierScenery = preload("res://scripts/frontier_scenery.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
 const HubScenery = preload("res://scripts/hub_scenery.gd")
 const VehicleArt = preload("res://scripts/vehicle_art.gd")
+const Vehicles = preload("res://systems/vehicles.gd")
 
 var page := "vehicles"
 var t := 0.0
@@ -71,3 +72,15 @@ func _draw() -> void:
 			FrontierScenery.draw_powerhouse(self, Vector2(1180, 710), 320.0, Vector2(1180, 420), "VANTABLOCK HYDRO", t, font)
 			FrontierScenery.draw_cabin(self, Vector2(940, 1050), 190.0, true, false, t, 5)
 			RidgeScenery.draw_fab_hall(self, Vector2(330, 1050), 540.0, 110.0, 100.0, "VANTABLOCK FAB", t, font)
+		"cars":
+			# v0.209 The car range, every model in all four facings.
+			draw_rect(Rect2(Vector2(0, 0), Vector2(1440, 900)), Color("8d918a"), true)
+			var models := ["hatch", "car", "pickup", "suv", "ev", "sports"]
+			for i in range(models.size()):
+				var col := Color(Vehicles.info(models[i])["color"])
+				var y := 220.0 + float(i % 3) * 280.0
+				var ox := 0.0 if i < 3 else 720.0
+				var fx := [ox + 110.0, ox + 320.0, ox + 490.0, ox + 630.0]
+				var facings := ["right", "left", "down", "up"]
+				for j in range(4):
+					VehicleArt.draw_ride(self, Vector2(fx[j], y), models[i], facings[j], col, t, false, null)

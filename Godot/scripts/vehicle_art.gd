@@ -13,13 +13,15 @@ extends RefCounted
 # and the near arm reaches forward to the grip; front and back the knees
 # spread round the bike. The pose's hip is pinned to the seat, and the bars
 # and pegs are laid to the pose's grip and sole (Palettes.RIDE_POINTS).
-# In the car the driver is inside. The motorcycle is a naked sport bike.
+# In a car the driver is inside. The motorcycle is a naked sport bike.
+# v0.209 Cars come in a range of models (car_models.gd).
 
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const Variants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
+const CarModels = preload("res://scripts/car_models.gd")
 
 const TYRE := Color("1d2024")
 const HUB := Color("8a9096")
@@ -55,14 +57,22 @@ static func draw_ride(canvas: CanvasItem, foot: Vector2, kind: String, facing: S
         canvas.draw_set_transform(p, 0.0, Vector2(k, k))
         draw.call()
         canvas.draw_set_transform(Vector2.ZERO)
-    vehicle.call(func() -> void: _shadow(canvas, Vector2.ZERO, 30.0 if kind == "car" else 24.0))
+    var is_model := CarModels.has_model(kind)
+    vehicle.call(func() -> void: _shadow(canvas, Vector2.ZERO, 30.0 if (kind == "car" or is_model) else 24.0))
     if kind == "car":
-        # Scales itself, exactly like the cars in traffic; the driver sits
-        # inside.
+        # The company sedan: scales itself, exactly like the cars in
+        # traffic; the driver sits inside.
         if side:
             GridScenery.draw_road_vehicle(canvas, p, right, "car", col, t, moving)
         else:
             vehicle.call(func() -> void: _car_end(canvas, Vector2.ZERO, col, facing == "down"))
+        return
+    if is_model:
+        # v0.209 The rest of the car range (car_models.gd).
+        if side:
+            vehicle.call(func() -> void: CarModels.side(canvas, Vector2.ZERO, right, kind, col, t, moving))
+        else:
+            vehicle.call(func() -> void: CarModels.end(canvas, Vector2.ZERO, kind, col, facing == "down"))
         return
     # The motorcycle (the only bike).
     if side:

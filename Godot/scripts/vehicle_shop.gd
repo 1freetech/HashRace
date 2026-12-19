@@ -7,6 +7,15 @@ extends CanvasLayer
 
 const Vehicles = preload("res://systems/vehicles.gd")
 
+## v0.209 A small picture of each vehicle in its row, side on.
+class Preview extends Control:
+    const Art = preload("res://scripts/vehicle_art.gd")
+    var kind := ""
+    var col := Color.WHITE
+    func _draw() -> void:
+        # Drawn at full size; the control's own scale (0.5) shrinks it.
+        Art.draw_ride(self, Vector2(size.x * 0.5, size.y - 6.0), kind, "right", col, 0.0, false, null)
+
 var world: Node
 var panel: Panel
 var body: VBoxContainer
@@ -16,8 +25,8 @@ func _init(world_node: Node) -> void:
     world = world_node
     layer = 40
     panel = Panel.new()
-    panel.position = Vector2(360.0, 170.0)
-    panel.size = Vector2(720.0, 470.0)
+    panel.position = Vector2(270.0, 40.0)
+    panel.size = Vector2(900.0, 820.0)
     var box := StyleBoxFlat.new()
     box.bg_color = Color(0.0, 0.0, 0.0, 0.94)
     box.border_color = Color("64ff8c")
@@ -36,25 +45,25 @@ func _init(world_node: Node) -> void:
     # Wrap first: a label sized before it wraps keeps its one-line width.
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.position = Vector2(24.0, 52.0)
-    help.size = Vector2(672.0, 44.0)
+    help.size = Vector2(852.0, 44.0)
     help.add_theme_font_size_override("font_size", 14)
     panel.add_child(help)
     body = VBoxContainer.new()
-    body.position = Vector2(24.0, 104.0)
-    body.size = Vector2(672.0, 290.0)
-    body.add_theme_constant_override("separation", 10)
+    body.position = Vector2(24.0, 96.0)
+    body.size = Vector2(852.0, 630.0)
+    body.add_theme_constant_override("separation", 8)
     panel.add_child(body)
     status = Label.new()
     status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status.position = Vector2(24.0, 404.0)
-    status.size = Vector2(520.0, 50.0)
+    status.position = Vector2(24.0, 752.0)
+    status.size = Vector2(680.0, 50.0)
     status.add_theme_font_size_override("font_size", 14)
     status.add_theme_color_override("font_color", Color("ffcf72"))
     status.set_meta("neon_skip", true)
     panel.add_child(status)
     var close := Button.new()
     close.text = "CLOSE  [Esc]"
-    close.position = Vector2(560.0, 412.0)
+    close.position = Vector2(740.0, 760.0)
     close.size = Vector2(136.0, 40.0)
     close.pressed.connect(func() -> void: visible = false)
     panel.add_child(close)
@@ -75,15 +84,26 @@ func _rebuild() -> void:
         var v := Vehicles.info(String(kind))
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation", 12)
+        var frame := Control.new()
+        frame.custom_minimum_size = Vector2(124.0, 80.0)
+        var pic := Preview.new()
+        pic.kind = String(kind)
+        pic.col = Color(v["color"])
+        pic.size = Vector2(248.0, 160.0)
+        pic.scale = Vector2(0.5, 0.5)
+        frame.add_child(pic)
+        row.add_child(frame)
         var text := Label.new()
-        text.custom_minimum_size = Vector2(440.0, 56.0)
+        text.custom_minimum_size = Vector2(490.0, 80.0)
+        text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         text.add_theme_font_size_override("font_size", 14)
         text.text = "%s  •  %.1fx walking speed  •  %s\n%s" % [String(v["name"]).to_upper(), float(v["speed"]),
             "YOURS" if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"])]
         row.add_child(text)
         var b := Button.new()
-        b.custom_minimum_size = Vector2(210.0, 48.0)
+        b.custom_minimum_size = Vector2(200.0, 48.0)
+        b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         if not owned.has(kind):
             b.text = "BUY  %s" % String(world.call("_rgn_money", float(v["price"])))
             b.disabled = cash < float(v["price"])

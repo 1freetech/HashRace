@@ -36,7 +36,7 @@ func _run() -> void:
 	await _settle(12)
 	var world := current_scene
 	var player: Dictionary = world.get("player")
-	player["cash"] = 200000.0
+	player["cash"] = 400000.0
 
 	# The dealer, nothing owned yet.
 	world.call("open_vehicle_shop")
@@ -44,6 +44,8 @@ func _run() -> void:
 	_shot("dealer")
 	world.call("vehicle_buy", "motorcycle")
 	world.call("vehicle_buy", "car")
+	world.call("vehicle_buy", "suv")
+	world.call("vehicle_buy", "sports")
 	(world.get("vehicle_shop") as CanvasLayer).call("_rebuild")
 	await _settle(3)
 	_shot("dealer-owned")
@@ -78,6 +80,14 @@ func _run() -> void:
 			region.set("facing", f)
 			await _settle(3)
 			_shot("region-%s-%s" % [kind, f])
+	# v0.209 Two of the other car models.
+	for kind2 in ["suv", "sports"]:
+		world.call("vehicle_ride", kind2)
+		for f2 in ["right", "down"]:
+			region.set("rep_pos", spot + Vector2(0.0, 40.0))
+			region.set("facing", f2)
+			await _settle(3)
+			_shot("region-%s-%s" % [kind2, f2])
 	world.call("vehicle_dismount")
 	# The same spot zoomed out: riders, people and traffic together.
 	world.call("vehicle_ride", "motorcycle")

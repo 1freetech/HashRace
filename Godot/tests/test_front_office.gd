@@ -237,5 +237,21 @@ func _run() -> void:
 		world.call("open_franchise", t)
 		await process_frame
 	world.call("close_top_screen")
+
+	# v0.209 Contracts carry a dollar value, and every term 1-20 can be asked.
+	var deal := FContracts.make_contract(15700.0, 5, 2027, "signed", 4000.0)
+	if absf(float(deal["total"]) - (15700.0 * 5.0 + 4000.0)) > 0.5 or absf(FContracts.total_of({"salary": 1000.0, "years": 3, "bonus": 500.0}) - 3500.0) > 0.5:
+		_fail("contract total should be salary x years + bonus (%s)" % str(deal))
+		return
+	if not FContracts.deal_text(15700.0, 5, 4000.0, func(v: float) -> String: return "$%d" % int(v)).begins_with("5 yrs, $82500"):
+		_fail("deal text should lead with the term and total: " + FContracts.deal_text(15700.0, 5, 4000.0, func(v: float) -> String: return "$%d" % int(v)))
+		return
+	if not (fr["prospects"] as Array).is_empty():
+		var fa_id := int((fr["prospects"] as Array)[0]["id"])
+		for yrs in [1, FContracts.MAX_YEARS]:
+			var a: Dictionary = world.call("franchise_ask", fa_id, yrs)
+			if int(a["years"]) != yrs or absf(float(a["total"]) - FContracts.contract_total(float(a["salary"]), yrs, float(a["bonus"]))) > 0.5:
+				_fail("a %d-year ask should stay %d years with its total (%s)" % [yrs, yrs, str(a)])
+				return
 	print("FRONT OFFICE PASS: %d free agents, %d draft picks, %d undrafted, contracts 1-%d years" % [(fr["prospects"] as Array).size(), (d["picks"] as Array).size(), undrafted, FContracts.MAX_YEARS])
 	quit(0)

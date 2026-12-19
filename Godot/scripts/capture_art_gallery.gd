@@ -35,7 +35,7 @@ func _run() -> void:
 	cam.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
 	board.add_child(cam)
 	cam.make_current()
-	for page in ["vehicles", "riders", "buildings", "buildings2"]:
+	for page in ["vehicles", "riders", "cars", "buildings", "buildings2"]:
 		board.set("page", page)
 		cam.zoom = Vector2.ONE * (2.0 if page == "riders" else (0.8 if page == "buildings2" else 1.0))
 		board.set("t", 0.4)

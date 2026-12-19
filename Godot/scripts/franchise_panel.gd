@@ -349,7 +349,10 @@ func _awards() -> void:
 func _roster() -> void:
     var staff: Array = _me().get("staff", [])
     var cap: int = world.call("franchise_roster_cap")
-    _lbl(body, "ROSTER  %d / %d  •  payroll %s a year" % [staff.size(), cap, _money(FStaff.payroll_per_day(staff) * 365.0)], Vector2(0, 0), Vector2(560, 24), 16, ORANGE)
+    var owed := 0.0
+    for raw in staff:
+        owed += FContracts.remaining_value(raw, _year())
+    _lbl(body, "ROSTER  %d / %d  •  payroll %s a year  •  %s owed on contracts" % [staff.size(), cap, _money(FStaff.payroll_per_day(staff) * 365.0), _money(owed)], Vector2(0, 0), Vector2(580, 24), 15, ORANGE)
     if selected_emp < 0 and not staff.is_empty():
         selected_emp = int(staff[0]["id"])
     var sorted := staff.duplicate()
@@ -357,7 +360,7 @@ func _roster() -> void:
     for i in range(mini(sorted.size(), 14)):
         var e: Dictionary = sorted[i]
         var tag := "★ " if _high_potential(int(e["pot"]), FStaff.overall(e)) else ""
-        var text := "%s%s  •  %s  •  %d  •  %d/%d OVR/POT  •  %d XP" % [tag, String(e["name"]), String(FStaff.SPECIALTIES[String(e["specialty"])]["name"]), int(e["age"]), FStaff.overall(e), int(e["pot"]), int(e["xp"])]
+        var text := "%s%s  •  %s  •  %d  •  %d/%d  •  %s" % [tag, String(e["name"]), _spec_short(e), int(e["age"]), FStaff.overall(e), int(e["pot"]), _contract_short(e)]
         var b := _btn(body, ("▶ " if int(e["id"]) == selected_emp else "") + text, Vector2(0, 30 + i * 34), Vector2(560, 30), _select.bind(int(e["id"])), 11)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
     var fx: Dictionary = world.call("franchise_effects", "player")
@@ -464,13 +467,24 @@ func _contract_text(emp: Dictionary) -> String:
     if c.is_empty():
         return "Asking about %s/yr" % _money(FStaff.salary(emp))
     var left := FContracts.years_left(emp, _year())
-    return "%s/yr through %d (%d yr%s left, %s)%s" % [_money(float(c["salary"])), int(c["end"]), left, "" if left == 1 else "s", String(c.get("kind", "signed")),
-        "  •  EXPIRING" if left <= 1 else ""]
+    return "%s deal: %s, through %d  •  %s still owed (%d yr%s)%s" % [String(c.get("kind", "signed")).capitalize(),
+        FContracts.deal_text(float(c["salary"]), int(c["years"]), float(c.get("bonus", 0.0)), _money), int(c["end"]),
+        _money(FContracts.remaining_value(emp, _year())), left, "" if left == 1 else "s", "  •  EXPIRING" if left <= 1 else ""]
+
+## The roster row's contract: "$82K / 5y (3 left)".
+func _contract_short(emp: Dictionary) -> String:
+    if bool(emp.get("founder", false)):
+        return "founder"
+    var c: Dictionary = emp.get("contract", {})
+    if c.is_empty():
+        return "no deal"
+    return "%s / %dy (%d left)" % [_money(FContracts.total_of(c)), int(c["years"]), FContracts.years_left(emp, _year())]
 
 ## Term picker shared by free agency and extensions.
 func _term_picker(emp: Dictionary, pos: Vector2, min_years: int = 1) -> int:
     var id := int(emp["id"])
-    var top := FContracts.market_max_years(emp)
+    var top := FContracts.MAX_YEARS
+    var fair_top := FContracts.market_max_years(emp)
     if term_for != id:
         term_for = id
         term_years = int(world.call("franchise_default_years", emp))
@@ -480,7 +494,7 @@ func _term_picker(emp: Dictionary, pos: Vector2, min_years: int = 1) -> int:
     _lbl(body, "%d YEAR%s" % [term_years, "" if term_years == 1 else "S"], pos + Vector2(42, 2), Vector2(110, 26), 17, ORANGE)
     _btn(body, "+", pos + Vector2(150, 0), Vector2(34, 30), _term.bind(1, top), 16)
     var fit := FContracts.term_fit(emp, term_years)
-    _lbl(body, "Wants %s  •  longest offered: %d  •  fit %d%%" % [("%d-%d yrs" % [r.x, r.y]) if r.x != r.y else ("%d yr%s" % [r.x, "" if r.x == 1 else "s"]), top, int(fit * 100.0)],
+    _lbl(body, "1-%d yrs  •  wants %s  •  market goes to %d  •  fit %d%%" % [top, ("%d-%d" % [r.x, r.y]) if r.x != r.y else str(r.x), fair_top, int(fit * 100.0)],
         pos + Vector2(196, 6), Vector2(420, 22), 12, GREEN if fit >= 1.0 else ORANGE)
     return term_years
 
@@ -502,7 +516,7 @@ func _extension_box(emp: Dictionary, pos: Vector2) -> void:
     var ask: Dictionary = world.call("franchise_ask", int(emp["id"]), years)
     if ask.is_empty():
         return
-    _lbl(body, "Ask about %s/yr + %s bonus%s" % [_money(float(ask["salary"])), _money(float(ask["bonus"])),
+    _lbl(body, "Ask: %s%s" % [FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money),
         ("  •  market interest: %s" % String(ask["best"]["company"])) if not (ask["best"] as Dictionary).is_empty() else ""], pos + Vector2(0, 94), Vector2(560, 22), 12)
     _btn(body, "NEGOTIATE EXTENSION", pos + Vector2(0, 120), Vector2(240, 32), _negotiate.bind(int(emp["id"])), 12)
 
@@ -581,7 +595,7 @@ func _agent_card(p: Dictionary, draft: bool) -> void:
     var offers: Array = (p.get("fa", {}) as Dictionary).get("offers", [])
     var otext := ""
     for o in offers.slice(0, 4):
-        otext += "%s: %s/yr for %d year%s\n" % [String(o["company"]), _money(float(o["salary"])), int(o["years"]), "" if int(o["years"]) == 1 else "s"]
+        otext += "%s: %s\n" % [String(o["company"]), FContracts.deal_text(float(o["salary"]), int(o["years"]), FContracts.signing_bonus(float(o["salary"]), int(o["years"])), _money)]
     _wrap(body, otext if otext != "" else "No offers yet. Rivals bid on agents who fill a need at a price they can afford.", Vector2(x, y + 24), Vector2(740, 90), 12, GREEN if otext != "" else DIM)
     y += 120
     _lbl(body, "YOUR OFFER", Vector2(x, y), Vector2(300, 22), 14, ORANGE)
@@ -590,7 +604,7 @@ func _agent_card(p: Dictionary, draft: bool) -> void:
     if ask.is_empty():
         return
     var best: Dictionary = ask["best"]
-    _wrap(body, "Their number: %s a year + %s signing bonus (fair value for %d years: %s). Face to face they open higher and you talk them down; SIGN AT ASK pays exactly this.%s" % [_money(float(ask["salary"])), _money(float(ask["bonus"])), years, _money(float(ask["market"])),
+    _wrap(body, "Their number: %s. Fair value for %d years: %s a year. Face to face they open higher and you talk them down; SIGN AT ASK pays exactly this.%s" % [FContracts.deal_text(float(ask["salary"]), years, float(ask["bonus"]), _money), years, _money(float(ask["market"])),
         ("  Best rival offer by their measure: %s." % String(best["company"])) if not best.is_empty() else ""], Vector2(x, y + 62), Vector2(740, 40), 12)
     _btn(body, "NEGOTIATE  (face to face)", Vector2(x, y + 108), Vector2(280, 36), _negotiate.bind(int(p["id"])), 13)
     _btn(body, "SIGN AT ASK", Vector2(x + 292, y + 108), Vector2(180, 36), _sign_at_ask.bind(int(p["id"])), 13)

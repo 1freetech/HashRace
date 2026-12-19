@@ -3,7 +3,21 @@
 | Vehicle | Price | Speed (x walking) |
 | --- | --- | --- |
 | Motorcycle | $14,000 | 2.6x |
-| Company car | $42,000 | 3.3x |
+| City Hatchback | $24,000 | 2.9x |
+| Company Sedan | $42,000 | 3.3x |
+| Pickup Truck | $55,000 | 3.4x |
+| Executive SUV | $68,000 | 3.5x |
+| Electric Sedan | $85,000 | 3.8x |
+| Sports Coupe | $140,000 | 4.4x |
+
+v0.209 added the car range. Each model has its own side, front and back art in `Godot/scripts/car_models.gd`:
+- hatchback: an upright hatch with a roof spoiler;
+- pickup: a single cab with a bed, toolbox, tailgate and tow hitch;
+- SUV: tall, with three side windows, roof rails, black cladding and a spare wheel on the back;
+- electric sedan: a fastback with light bars front and back, no grille, aero wheels and flush handles;
+- sports coupe: low, with a rear wing, a side intake, ten-spoke wheels with red calipers, quad exhausts and a splitter.
+
+The company sedan keeps its key (`"car"`), so saves that own it keep it. The dealer shows a picture of each vehicle in its row.
 
 - Buy at the vehicle dealer. Press SHIFT+V anywhere, or V when you own nothing. You keep a vehicle once you have bought it, and it is saved with the campaign (`player["vehicles"]`).
 - V gets on and off. Getting back on picks the last vehicle you rode, else your fastest.
@@ -67,7 +81,7 @@ v0.208 gives the rest of the buildings the same pass:
 
 The last bus stop signs are gone from the region maps.
 
-`Godot/scripts/capture_art_gallery.gd` renders four boards: every vehicle (`art-vehicles.png`), the motorcycle and car in all four facings, with and without the rider (`art-riders.png`), the six lot buildings (`art-buildings.png`), and the county hall, grid, farm, fab and port buildings (`art-buildings2.png`).
+`Godot/scripts/capture_art_gallery.gd` renders five boards: every vehicle (`art-vehicles.png`), the motorcycle and car in all four facings, with and without the rider (`art-riders.png`), every car model in all four facings (`art-cars.png`), the six lot buildings (`art-buildings.png`), and the county hall, grid, farm, fab and port buildings (`art-buildings2.png`).
 
 ## Checks
 

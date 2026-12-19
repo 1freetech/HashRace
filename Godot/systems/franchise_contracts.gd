@@ -161,7 +161,32 @@ static func signing_bonus(salary: float, years: int, rookie: bool = false) -> fl
     return round(salary * share / 500.0) * 500.0
 
 static func make_contract(salary: float, years: int, year: int, kind: String, bonus: float = 0.0) -> Dictionary:
-    return {"salary": round(salary / 100.0) * 100.0, "years": years, "start": year, "end": year + years - 1, "kind": kind, "bonus": bonus}
+    var s := roundf(salary / 100.0) * 100.0
+    return {"salary": s, "years": years, "start": year, "end": year + years - 1, "kind": kind, "bonus": bonus,
+        "total": contract_total(s, years, bonus)}
+
+## v0.209 What a deal is worth in dollars: every year's salary plus the
+## signing bonus.
+static func contract_total(salary: float, years: int, bonus: float = 0.0) -> float:
+    return salary * float(maxi(0, years)) + bonus
+
+## A contract's dollar value (older saves carry no "total").
+static func total_of(c: Dictionary) -> float:
+    if c.has("total"):
+        return float(c["total"])
+    return contract_total(float(c.get("salary", 0.0)), int(c.get("years", 0)), float(c.get("bonus", 0.0)))
+
+## Still to be paid on a contract: the salary for the years left.
+static func remaining_value(emp: Dictionary, year: int) -> float:
+    var c: Dictionary = emp.get("contract", {})
+    return float(c.get("salary", 0.0)) * float(years_left(emp, year))
+
+## "5 yrs, $82.5K" with an optional breakdown, the way sports deals are told.
+static func deal_text(salary: float, years: int, bonus: float, money: Callable, breakdown: bool = true) -> String:
+    var head := "%d yr%s, %s" % [years, "" if years == 1 else "s", String(money.call(contract_total(salary, years, bonus)))]
+    if not breakdown:
+        return head
+    return head + " (%s a year%s)" % [String(money.call(salary)), (" + %s bonus" % String(money.call(bonus))) if bonus > 0.0 else ""]
 
 ## Years left including the current season (0 = expired).
 static func years_left(emp: Dictionary, year: int) -> int:

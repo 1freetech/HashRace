@@ -6268,11 +6268,14 @@ func franchise_ask(emp_id: int, years: int) -> Dictionary:
         return {}
     var emp: Dictionary = who["emp"]
     var extension := String(who["where"]) == "roster"
-    years = clampi(years, 1, FContracts.market_max_years(emp))
+    # v0.209 Any term from 1 to 20 years can be put on the table; terms
+    # outside what they want cost more (term_fit).
+    years = clampi(years, 1, FContracts.MAX_YEARS)
     var best := _fr_best_alternative(emp, extension)
     var desperation := float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0))
     var salary := FContracts.asking_salary(emp, years, _fr_ctx(emp, "player"), float(best.get("utility", 0.0)), desperation)
-    return {"salary": salary, "bonus": FContracts.signing_bonus(salary, years), "years": years, "best": best,
+    var bonus := FContracts.signing_bonus(salary, years)
+    return {"salary": salary, "bonus": bonus, "total": FContracts.contract_total(salary, years, bonus), "years": years, "best": best,
         "fit": FContracts.term_fit(emp, years), "range": FContracts.term_range(emp), "market": FContracts.market_salary(emp, years),
         "max_years": FContracts.market_max_years(emp)}
 
@@ -6288,6 +6291,7 @@ func _fr_sign_blocker(emp: Dictionary) -> String:
 ## Sign a free agent (or extend your own) at `salary` for `years`.
 func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -> String:
     var year := franchise_year()
+    years = clampi(years, 1, FContracts.MAX_YEARS)
     var bonus := FContracts.signing_bonus(salary, years)
     if float(player.get("cash", 0.0)) < bonus:
         return "Need %s for the signing bonus." % _rgn_money(bonus)
@@ -6295,8 +6299,8 @@ func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -
     var staff: Array = _fr_company("player")["staff"]
     if kind == "extension":
         emp["contract"] = FContracts.make_contract(salary, years, year, "extension", bonus)
-        _fr_log("EXTENDED: %s, %d years at %s a year." % [String(emp["name"]), years, _rgn_money(salary)])
-        _v193_post("%s extends %s: %d years, %s a year" % [String(player.get("name", "You")), String(emp["name"]), years, _v193_short(salary)])
+        _fr_log("EXTENDED: %s, %s." % [String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money)])
+        _v193_post("%s extends %s: %s" % [String(player.get("name", "You")), String(emp["name"]), FContracts.deal_text(salary, years, bonus, _v193_short)])
     else:
         (franchise["prospects"] as Array).erase(emp)
         emp.erase("fa")
@@ -6305,12 +6309,12 @@ func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -
         emp["hired_year"] = year
         emp["contract"] = FContracts.make_contract(salary, years, year, kind, bonus)
         staff.append(emp)
-        _fr_log("SIGNED: %s, %s (%d OVR) for %d years at %s a year (+%s bonus)." % [String(emp["name"]),
-            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), years, _rgn_money(salary), _rgn_money(bonus)])
-        _v193_post("%s signs %s (%d OVR): %d years, %s a year" % [String(player.get("name", "You")), String(emp["name"]), FStaff.overall(emp), years, _v193_short(salary)])
+        _fr_log("SIGNED: %s, %s (%d OVR): %s." % [String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), FContracts.deal_text(salary, years, bonus, _rgn_money)])
+        _v193_post("%s signs %s (%d OVR): %s" % [String(player.get("name", "You")), String(emp["name"]), FStaff.overall(emp), FContracts.deal_text(salary, years, bonus, _v193_short)])
     _fr_refresh_fx()
     _refresh_ui()
-    return "%s signed: %d years at %s a year, %s bonus." % [String(emp["name"]), years, _rgn_money(salary), _rgn_money(bonus)]
+    return "%s signed: %s." % [String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money)]
 
 ## Sit down face to face on the negotiation screen.
 func franchise_negotiate(emp_id: int, years: int) -> String:
@@ -6343,7 +6347,7 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
     var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
     var notes: Array = []
     if not best.is_empty():
-        notes.append("For the record, %s offered %s a year for %d years." % [String(best["company"]), _rgn_money(float(best["salary"])), int(best["years"])])
+        notes.append("For the record, %s offered %d years, %s in all." % [String(best["company"]), int(best["years"]), _rgn_money(FContracts.contract_total(float(best["salary"]), int(best["years"]), FContracts.signing_bonus(float(best["salary"]), int(best["years"]))))])
     var r: Vector2i = ask["range"]
     if float(ask["fit"]) < 1.0:
         notes.append("And %d years isn't what I had in mind. I'm looking at %d to %d. That costs you." % [years, r.x, r.y])
@@ -6383,6 +6387,8 @@ func franchise_negotiate(emp_id: int, years: int) -> String:
         "reward_machines": 0,
         "deal_label": "CONTRACT EXTENSION" if extension else "FREE AGENT CONTRACT",
         "target_asset_label": "%d-YEAR DEAL, SALARY PER YEAR" % years,
+        "contract_years": years,
+        "contract_bonus_rate": FContracts.signing_bonus(10000.0, years) / 10000.0,
         "position_score": 0.35 if band == "STRONG" else (-0.25 if band == "STRETCHED" else 0.0),
         "position_band": band,
         "position_reason": reason,
@@ -6474,8 +6480,8 @@ func _fr_sign_rival(emp: Dictionary, offer: Dictionary, year: int) -> void:
     var idx := _fr_rival_idx(key)
     if idx >= 0 and idx < rivals.size():
         rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - bonus
-    var line := "%s signs %d OVR %s (%s): %d years, %s a year" % [String(c["name"]), FStaff.overall(emp), String(emp["name"]),
-        String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), years, _v193_short(salary)]
+    var line := "%s signs %d OVR %s (%s): %s" % [String(c["name"]), FStaff.overall(emp), String(emp["name"]),
+        String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FContracts.deal_text(salary, years, bonus, _v193_short)]
     _v193_post(line)
     if talked or FStaff.overall(emp) >= 66 or String(emp.get("from_key", "")) == "player":
         _fr_log("SIGNING: " + line + ".")
@@ -6643,9 +6649,9 @@ func _fr_draft_take(key: String, emp: Dictionary, auto: bool) -> void:
     (c["staff"] as Array).append(rookie)
     if key == "player":
         player["cash"] = float(player.get("cash", 0.0)) - float(contract["bonus"])
-        _fr_log("DRAFTED #%d: %s, %s from %s (%d OVR). Rookie deal: %d years at %s a year.%s" % [pick, String(emp["name"]),
-            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"]), FStaff.overall(emp), int(contract["years"]),
-            _rgn_money(float(contract["salary"])), "  (your scouts made the pick)" if auto else ""])
+        _fr_log("DRAFTED #%d: %s, %s from %s (%d OVR). Rookie deal: %s.%s" % [pick, String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"]), FStaff.overall(emp),
+            FContracts.deal_text(float(contract["salary"]), int(contract["years"]), float(contract["bonus"]), _rgn_money), "  (your scouts made the pick)" if auto else ""])
     _v193_post("DRAFT #%d: %s selects %s (%s, %s)" % [pick, String(c["name"]), String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"])])
     _fr_refresh_fx()
 
