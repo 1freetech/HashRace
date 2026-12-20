@@ -117,6 +117,8 @@ static func draw_item(c: CanvasItem, rect: Rect2, entry: Dictionary, t: float = 
         "wind_farm": _wind_farm(c, t)
         "pdu": _pdu(c, t)
         _: _crate_fallback(c)
+    if entry.has("condition") and art.begins_with("asic_"):
+        _wear(c, float(entry["condition"]))
     c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 static func _draw_texture(c: CanvasItem, rect: Rect2, tex: Texture2D, src: Rect2) -> void:
@@ -853,3 +855,20 @@ static func _crate_fallback(c: CanvasItem) -> void:
     _shadow(c, 120.0, 150.0, 80.0)
     _block(c, 60.0, 70.0, 110.0, 76.0, Vector2(22.0, -14.0), Color("c99a62"))
     c.draw_rect(Rect2(108.0, 70.0, 12.0, 76.0), Color("d9b37f"))
+
+## Scuffs, dust and a refurb tag on a second-hand miner: more of both the
+## worse its condition.
+static func _wear(c: CanvasItem, cond: float) -> void:
+    var rng := RandomNumberGenerator.new()
+    rng.seed = int(cond * 1000.0)
+    var marks := int((1.0 - cond) * 60.0)
+    for i in range(marks):
+        var p := Vector2(rng.randf_range(40.0, 200.0), rng.randf_range(50.0, 146.0))
+        if i % 3 == 0:
+            c.draw_line(p, p + Vector2(rng.randf_range(4.0, 12.0), rng.randf_range(-2.0, 2.0)), Color(0.85, 0.85, 0.8, 0.35), 0.8)
+        else:
+            c.draw_circle(p, rng.randf_range(0.8, 2.2), Color(0.45, 0.35, 0.22, 0.3))
+    var tag := Rect2(128.0, 14.0, 96.0, 26.0)
+    c.draw_rect(tag, Color("d7a86e"))
+    c.draw_rect(tag, Color("6b4a22"), false, 1.0)
+    _text(c, tag.position + Vector2(6.0, 19.0), "REFURB %d%%" % roundi(cond * 100.0), 14, Color("2a1d0c"))

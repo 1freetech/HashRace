@@ -44,6 +44,18 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.219 turns the catalog into a market:
+- **Compare.** Pin up to three items (P) and see them side by side, with the better value in each row in green.
+- **Per-site quotes.** QUOTE AT prices miner profit and payback at any of your power pools, and miners you buy there run there.
+- **Delivery and stock.** Big plant is built to order (5 to 30 days). Stock sells out, and rivals buy it too. EXPEDITE halves the wait for 35% more.
+- **Used & refurb.** Cheaper second-hand miner lots each month, priced by condition. Worn machines cost a little uptime, and a repair lab halves that. SELL BACK clears out your least efficient machines.
+- **Finance.** Items over $200k can be bought for 20% down and 36 monthly payments at your lender's rate.
+- **Next steps.** A header line names your tightest limit (slots, power, cooling) and badges the items that fix it. Each item lists what it needs and what it leads to. The cooling retrofits are sold in the catalog.
+- **Price trends.** Weekly sparklines on every miner.
+- **Site plan.** A live view of your campus with the new plant drawn where it will stand.
+
+See docs/SHOP_CATALOG.md.
+
 v0.218 adds a picture shop catalog. Press B, or open MENU > SHOP CATALOG, in HQ City or on any region map. Every item you can buy (all 19 ASIC models, the infrastructure, and the 7 vehicles) is sorted into ten categories. Each card shows a picture, its key stat and its price, and you can sort by price or name. Picking a card opens a large animated picture with full specs, a short buyer's guide, what you already own and the buy buttons. Items that have campus art use it; every miner and every item without art has its own detailed drawing. See docs/SHOP_CATALOG.md.
 
 v0.217 adds difficulty, a hashprice market and service runs.

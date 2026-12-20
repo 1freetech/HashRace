@@ -132,9 +132,9 @@ func _run() -> void:
 		_fail("the model bought should become the Supply Port pick")
 		return
 	# The panel's own buy button refreshes the cards.
-	shop.call("select", "item:fire_system")
-	shop.call("act", "item:fire_system", "item_deploy_buy", 1)
-	if String(shop.get("selected_key")) != "item:fire_system" or inv.deployed_quantity("fire_system") < 1:
+	shop.call("select", "item:security")
+	shop.call("act", "item:security", "item_deploy_buy", 1)
+	if String(shop.get("selected_key")) != "item:security" or inv.deployed_quantity("security") < 1:
 		_fail("panel buy")
 		return
 	# B toggles it shut; walking is blocked while it is open.

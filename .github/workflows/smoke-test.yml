@@ -233,6 +233,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v218_shop.gd 2>&1 | tee /tmp/hashrace-v218.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V218 FAIL" /tmp/hashrace-v218.log; then exit 1; fi
           grep -q "V218 PASS" /tmp/hashrace-v218.log
+      - name: Validate shop delivery, finance, used market and compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v219_shop_market.gd 2>&1 | tee /tmp/hashrace-v219.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V219 FAIL" /tmp/hashrace-v219.log; then exit 1; fi
+          grep -q "V219 PASS" /tmp/hashrace-v219.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

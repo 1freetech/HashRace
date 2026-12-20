@@ -14,6 +14,7 @@ const CATEGORIES: Array = [
     ["MAINTENANCE", "MAINTENANCE", Color("9ccc65")],
     ["RESILIENCE", "RESILIENCE", Color("ef5350")],
     ["STRATEGIC", "STRATEGIC", Color("ce93d8")],
+    ["USED", "USED & REFURB", Color("d7a86e")],
     ["VEHICLES", "VEHICLES", Color("ff7a1a")],
 ]
 
@@ -140,3 +141,114 @@ static func _group(n: int) -> String:
         out = "," + s.right(3) + out
         s = s.left(s.length() - 3)
     return ("-" if n < 0 else "") + s + out
+
+# ---------------------------------------------------------------- v0.219
+
+## Delivery and stock by price tier: cheap parts sit on the shelf, large
+## plant is built to order. [max price, lead days, shelf stock].
+const LEAD_TIERS: Array = [[60000.0, 0, 8], [400000.0, 5, 4], [2000000.0, 14, 2], [1.0e12, 30, 1]]
+## Paying to expedite halves the lead time.
+const EXPEDITE_COST := 0.35
+## A sold-out item comes back after its lead time plus this many days.
+const RESTOCK_EXTRA_DAYS := 10.0
+## Chance per day that a rival buys one of a built-to-order item.
+const RIVAL_BUY_PER_DAY := 0.02
+
+## Equipment finance: down payment, term and the premium over your lender.
+const FINANCE_MIN_PRICE := 200000.0
+const FINANCE_DOWN := 0.2
+const FINANCE_MONTHS := 36
+const FINANCE_PREMIUM := 0.01
+## Rate with no lender yet: the federal rate plus this.
+const FINANCE_NO_LENDER_SPREAD := 0.06
+
+## Used market: offers a month, condition range, the price at a given
+## condition (share of new), and how much wear costs in uptime.
+const USED_OFFERS := 4
+const USED_COND_MIN := 0.62
+const USED_COND_MAX := 0.95
+const USED_PRICE_BASE := 0.25
+const USED_PRICE_PER_COND := 0.4
+const USED_UPTIME_PER_WEAR := 0.25
+const USED_UPTIME_CAP := 0.08
+
+## Cooling retrofits the catalog sells ([name, price, art]), by current level.
+const COOLING_RETROFITS: Array = [["Immersion Cooling Retrofit", 160000.0, "immersion_tank"], ["Hydro Cooling Retrofit", 650000.0, "hydro_loop"]]
+
+## Price history: a point every few days, kept for about a year.
+const HISTORY_EVERY_DAYS := 7.0
+const HISTORY_POINTS := 52
+
+## Compare: at most this many pinned items. Row labels where the lowest or
+## the highest value wins.
+const COMPARE_MAX := 3
+const BETTER_LOW := ["Price", "Efficiency", "Payback", "Upkeep", "Power", "Delivery", "Fuel", "Draws", "Power price"]
+const BETTER_HIGH := ["Hashrate", "Profit now", "After the next halving", "Output", "Capacity factor", "Miner slots",
+    "Site capacity", "Uptime", "Heat removed", "Top speed", "Cargo", "Speed on the map", "Storage", "Condition"]
+
+## What each item needs first, and what it leads to.
+const NEEDS := {
+    "immersion_tank": "Immersion or hydro miners to sink in it.",
+    "hydro_loop": "Hydro-cooled miners to plumb in.",
+    "fuel_tank": "A diesel or backup generator to feed.",
+    "pump_skid": "A cooling loop to circulate.",
+    "repair_lab": "Pays off with a large or refurbished fleet.",
+    "spares": "Pays off with a large or refurbished fleet.",
+}
+const NEXT_STEP := {
+    "container": "More power to run the miners it holds (POWER or ENERGY).",
+    "modular_dc": "Several MW of new power: a 5 MW transformer or a generator.",
+    "warehouse": "Tens of MW of power and a lot of miners.",
+    "transformer_1mw": "Miners to use the new megawatt (MINERS).",
+    "transformer_5mw": "Miner slots and miners to fill 5 MW (FACILITY).",
+    "diesel_generator": "A fuel reserve tank so it can run through outages.",
+    "backup_gen": "A fuel reserve tank so it can run through outages.",
+    "solar_array": "A grid battery to carry the night.",
+    "wind_farm": "A grid battery for calm days.",
+    "dry_cooler": "Denser racks, then hydro or immersion cooling.",
+}
+
+static func lead_tier(price: float) -> Array:
+    for row in LEAD_TIERS:
+        if price < float(row[0]):
+            return row
+    return LEAD_TIERS[-1]
+
+static func lead_days(price: float) -> int:
+    return int(lead_tier(price)[1])
+
+static func shelf_stock(price: float) -> int:
+    return int(lead_tier(price)[2])
+
+## Level monthly payment on `principal` at annual `rate` over `months`.
+static func monthly_payment(principal: float, rate: float, months: int) -> float:
+    var r := rate / 12.0
+    if r <= 0.0:
+        return principal / float(months)
+    return principal * r / (1.0 - pow(1.0 + r, -months))
+
+static func used_price_share(cond: float) -> float:
+    return USED_PRICE_BASE + USED_PRICE_PER_COND * cond
+
+## First number in a spec value ("$1,250 / day" -> 1250), or NAN.
+static func spec_number(text: String) -> float:
+    var digits := ""
+    var started := false
+    var neg := false
+    for ch in text:
+        if ch in "0123456789" or (started and ch == "."):
+            digits += ch
+            started = true
+        elif ch == "," and started:
+            continue
+        elif started:
+            break
+        elif ch == "-" or ch == "−":
+            neg = true
+    if digits == "":
+        return NAN
+    var v := float(digits)
+    var low := text.to_lower()
+    if started and (low.contains("m ") or low.ends_with("m")) and text.contains("$"):
+        v *= 1000000.0
+    return -v if neg else v
