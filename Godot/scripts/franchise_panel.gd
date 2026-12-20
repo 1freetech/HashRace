@@ -612,22 +612,47 @@ func _negotiate(id: int) -> void:
 
 # -- inbox (v0.213) ----------------------------------------------------------------------------
 
+var inbox_cat := "ALL"
+
 func _inbox() -> void:
-    var items: Array = world.call("franchise_inbox")
-    _lbl(body, "INBOX  •  %d waiting on you" % items.size(), Vector2(0, 0), Vector2(700, 24), 16, ORANGE)
+    var all: Array = world.call("franchise_inbox")
+    var items: Array = []
+    var counts := {"ALL": all.size()}
+    for raw in all:
+        var c := String((raw as Dictionary).get("cat", "STAFF"))
+        counts[c] = int(counts.get(c, 0)) + 1
+        if inbox_cat == "ALL" or c == inbox_cat:
+            items.append(raw)
+    _lbl(body, "INBOX  •  %d waiting on you" % all.size(), Vector2(0, 0), Vector2(700, 24), 16, ORANGE)
+    # v0.223 Sort by category.
+    var x := 0
+    for c in ["ALL"] + Array(world.INBOX_CATEGORIES):
+        var n := int(counts.get(c, 0))
+        var chip := _btn(body, ("▶ " if c == inbox_cat else "") + ("%s (%d)" % [c, n] if n > 0 else c), Vector2(x, 30), Vector2(170, 28), _inbox_filter.bind(String(c)), 11)
+        chip.disabled = n == 0 and c != "ALL" and c != inbox_cat
+        x += 178
     if items.is_empty():
-        _lbl(body, "Nothing needs you right now.", Vector2(0, 34), Vector2(700, 22), 13, DIM)
-    for i in range(mini(items.size(), 16)):
+        _lbl(body, "Nothing needs you right now." if inbox_cat == "ALL" else "Nothing in %s." % inbox_cat, Vector2(0, 70), Vector2(700, 22), 13, DIM)
+    for i in range(mini(items.size(), 15)):
         var it: Dictionary = items[i]
         var urgent := bool(it["urgent"])
-        _lbl(body, String(it["kind"]), Vector2(0, 34 + i * 36 + 6), Vector2(80, 22), 11, Color("ff6b5a") if urgent else ORANGE)
-        var b := _btn(body, ("⚠ " if urgent else "") + String(it["text"]), Vector2(84, 34 + i * 36), Vector2(650, 30), _jump.bind(it), 11)
+        _lbl(body, String(it["kind"]), Vector2(0, 70 + i * 36 + 6), Vector2(84, 22), 11, Color("ff6b5a") if urgent else ORANGE)
+        var b := _btn(body, ("⚠ " if urgent else "") + String(it["text"]), Vector2(88, 70 + i * 36), Vector2(646, 30), _jump.bind(it), 11)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+        b.clip_text = true
     _lbl(body, "RECENT", Vector2(760, 0), Vector2(400, 24), 16, ORANGE)
     var log: Array = world.call("franchise_recent_log", 16)
     _wrap(body, "\n".join(log) if not log.is_empty() else "No front-office news yet.", Vector2(760, 34), Vector2(570, 640), 11, GREEN if not log.is_empty() else DIM).clip_text = true
 
+func _inbox_filter(c: String) -> void:
+    inbox_cat = c
+    refresh()
+
 func _jump(it: Dictionary) -> void:
+    if it.has("open"):
+        close()
+        world.call(String(it["open"]), String(it.get("arg", "")))
+        return
     var t := String(it["tab"])
     if t == "roster" and int(it.get("emp", -1)) >= 0:
         selected_emp = int(it["emp"])

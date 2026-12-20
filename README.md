@@ -44,6 +44,14 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.223 lets you rename your company at any time and sorts the news:
+- **Rename.** Use MENU > RENAME CO., or the YOUR NAME tab of the HASHWIRE desk (I). It costs $40K plus $12K a claimed site, and the new name shows up everywhere straight away. As you type, a live read shows how it will land. Investors like a name that sounds like a miner. Hype words ("AI", "Quantum", "Moon") pop the share price, then it sags. A long name, ALL CAPS or renaming again within a year all count against you. Staff morale moves with the name. HASHWIRE runs the story with an analyst's take, and a rival founder comments on it.
+- **Trademark claims.** A name too close to a rival's gets you sued. Settle, or rename within 30 days. Otherwise a court fines you twice the settlement and puts your old name back.
+- **Rivals rebrand too.** A buyer may take a merged name after a takeover. Distressed rivals rebrand to leave their troubles behind, and dominant ones go "Global". A rival's share count stays the same through a rename.
+- **Categories.** Every HASHWIRE headline is filed under DEALS, STOCK, REBRANDS, STAFF or MARKETS. The ticker tags each one, and the desk filters by category. NAME CHANGES lists every company with its former names. The franchise inbox sorts into STAFF, CONTRACTS and CORPORATE; CORPORATE holds trademark claims, hostile bids, your rename's market reaction and rival rebrands.
+
+See docs/COMPANY_NAMES_AND_NEWS.md.
+
 v0.222 adds a stock market and subsidiaries. Press O, or STOCK DESK in the shop's COMPANIES page or on the leaderboard:
 - **Go public.** Once your market cap passes $20M and your standing is STABLE or better, IPO 10 to 40% of the company. Banks price it 10% under fair value and take 7%. A listed company can ISSUE 5 or 10% more stock (once every 90 days) or BUY BACK 2 or 5%, and pays $180K a year in listing costs.
 - **Rival raids.** STRONG and DOMINANT rivals buy up your public float. At 20% they launch a hostile bid with a 30-day deadline. Hold 50% or more and it fails; otherwise they take board seats and skim 8% of every profitable month. Buy their stake back at a 25% premium (greenmail) or bring in a WHITE KNIGHT: a friendly fund buys new shares at a discount, diluting the raider below 20%.

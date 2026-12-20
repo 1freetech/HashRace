@@ -3201,8 +3201,11 @@ func _v193_post_player_deal(result: Dictionary) -> void:
     elif outcome == "walked_away":
         _v193_post("%s walks away from %s talks" % [you, them])
 
-func _v193_post(text: String) -> void:
-    v193_news.push_front({"text": text, "turn": turn})
+func _v193_post(text: String, cat: String = "") -> void:
+    var c := cat if cat != "" else BRAND.categorize(text)
+    var entry := {"text": text, "turn": turn, "day": elapsed_campaign_days, "cat": c}
+    v193_news.push_front(entry)
+    _wire_add(entry)
     while v193_news.size() > V193_NEWS_LIMIT:
         v193_news.pop_back()
     v193_ticker_dirty = true
@@ -3252,12 +3255,13 @@ func _v193_build_ticker() -> void:
     v193_ticker_clip.add_child(v193_ticker_label)
     v193_ticker_x = 1148.0
     if v193_news.is_empty():
-        _v193_post("Markets open: every company on the map is now dealing live")
+        _v193_post("Markets open: every company on the map is now dealing live", "MARKETS")
 
 func _v193_ticker_text() -> String:
     var parts: Array[String] = []
     for i in range(mini(8, v193_news.size())):
-        parts.append(String(Dictionary(v193_news[i])["text"]))
+        var e: Dictionary = v193_news[i]
+        parts.append(("[%s] " % String(e["cat"]) if e.has("cat") else "") + String(e["text"]))
     return "     ◆     ".join(parts)
 
 func _v193_update_ticker(delta: float) -> void:
@@ -4480,6 +4484,8 @@ func _founder_comeback(entry: Dictionary) -> void:
     var old := String(rival["name"])
     var cash := float(entry["cash"])
     rival["name"] = String(founder["comeback"])
+    rival.erase("orig_name")
+    _name_log_add(old, String(rival["name"]), "r%d" % idx, "founder comeback")
     rival["merged"] = false
     rival["receivership"] = false
     rival["debt"] = 0.0
@@ -5103,6 +5109,7 @@ func rgn_rival_takeover(buyer_idx: int, target_idx: int) -> void:
     if was_ally:
         _rgn_news("You lost an ally: %s is gone." % _founder_tag(target))
     _clock_alert(text + ("; you lost an ally." if was_ally else "."), "pause")
+    _brand_after_takeover(buyer_idx, target_idx)
 
 # -- the clock on screen ------------------------------------------------------------
 
@@ -5425,7 +5432,8 @@ func tutorial_finished(pages_seen: int) -> void:
 
 func _walk_input() -> Vector2:
     if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
-            or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible):
+            or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible) \
+            or (is_instance_valid(news_desk) and news_desk.visible):
         return Vector2.ZERO
     return super._walk_input()
 
@@ -7217,6 +7225,11 @@ func franchise_inbox() -> Array:
         out.append({"text": "The draft class is announced %s." % rgn_date_text(float(dates["announce"])), "tab": "draft", "emp": -1, "urgent": false, "kind": "DRAFT"})
     if now >= franchise_team_event_ready() and FStaff.average_morale(_fr_company("player").get("staff", [])) < 60.0:
         out.append({"text": "Team morale is low. A team offsite would help.", "tab": "payroll", "emp": -1, "urgent": false, "kind": "MORALE"})
+    out.append_array(corp_inbox())
+    for raw in out:
+        var it: Dictionary = raw
+        if not it.has("cat"):
+            it["cat"] = INBOX_CATS.get(String(it["kind"]), "STAFF")
     out.sort_custom(func(a, b) -> bool: return bool(a["urgent"]) and not bool(b["urgent"]))
     return out
 
@@ -7820,6 +7833,18 @@ func _try_install_wardrobe() -> void:
         if child is Button and String((child as Button).text) == "CLEAR PANELS":
             (child as Button).position.y += 44.0
     _add_menu_button("BUILD MODE  [U]", 670.0, Callable(self, "_build_from_menu"))
+    # v0.223 Your company name and the HASHWIRE archive share rows with the
+    # shop and build mode (half width), so the drawer stays on screen.
+    for child in drawer_panel.get_children():
+        if child is Button and (String((child as Button).text).begins_with("SHOP CATALOG") or String((child as Button).text).begins_with("BUILD MODE")):
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var rn := _add_menu_button("RENAME CO.", 626.0, Callable(self, "open_news_desk").bind("name", ""))
+    var hw := _add_menu_button("HASHWIRE  [I]", 670.0, Callable(self, "open_news_desk").bind("news", ""))
+    for b in [rn, hw]:
+        (b as Button).position.x = 137.0
+        (b as Button).size.x = 119.0
+        (b as Button).add_theme_font_size_override("font_size", 11)
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -7988,6 +8013,13 @@ func _unhandled_input(event: InputEvent) -> void:
             return
         if k.pressed and not k.echo and (k.keycode == KEY_J or k.keycode == KEY_K) and get_viewport().gui_get_focus_owner() == null:
             open_ops_desk("service" if k.keycode == KEY_J else "market")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_I and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(news_desk) and news_desk.visible:
+                news_desk.call("close")
+            else:
+                open_news_desk("news")
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and k.keycode == KEY_O and run_ready and get_viewport().gui_get_focus_owner() == null:
@@ -9948,8 +9980,13 @@ func val_company(idx: int) -> Dictionary:
             "th": th, "mw": float(r.get("mw", 0.0)), "acres": float(r.get("acres", 0.0)), "machines": int(r.get("machines", 0)),
             "sites": sites.size(), "lots": 0, "merged": bool(r.get("merged", false)), "acquired_by": int(r.get("acquired_by", -1)),
             "fleet_jth": CompanyStanding.fleet_jth(r.get("asic_lots", [])), "founder": String(_founder(r)["name"])}
-    var shares := stock_shares() if idx < 0 else VALUATION.shares(String(out["name"]), false)
+    var shares := stock_shares() if idx < 0 else val_rival_shares(idx)
     out.merge(VALUATION.value(float(out["assets"]), float(out["debt"]), float(out["cash"]), float(out["daily"]), String(out["band"]), shares))
+    if idx < 0:
+        # v0.223 The market's reaction to your latest name change.
+        var mood := brand_sentiment()
+        out["price"] = float(out["price"]) * mood
+        out["mcap"] = float(out["mcap"]) * mood
     out["shares"] = shares
     out["monthly"] = float(out["daily"]) * 30.0
     var hist: Array = val_history(idx)
@@ -10443,7 +10480,7 @@ func stock_stake_shares(idx: int) -> float:
 func stock_stake_share(idx: int) -> float:
     if idx < 0 or idx >= rivals.size():
         return 0.0
-    return stock_stake_shares(idx) / VALUATION.shares(String(rivals[idx]["name"]), false)
+    return stock_stake_shares(idx) / val_rival_shares(idx)
 
 ## Market value of every stake you hold, at its last price.
 func stock_stakes_value() -> float:
@@ -10468,7 +10505,7 @@ func stock_stake_quote(idx: int, i: int) -> Dictionary:
     var size := float(VALUATION.STAKE_SIZES[clampi(i, 0, VALUATION.STAKE_SIZES.size() - 1)])
     if idx < 0 or idx >= rivals.size() or bool(rivals[idx].get("merged", false)):
         return {"ok": false, "why": "Not listed.", "shares": 0.0, "price": 0.0, "cost": 0.0, "after": 0.0}
-    var total := VALUATION.shares(String(rivals[idx]["name"]), false)
+    var total := val_rival_shares(idx)
     var have := stock_stake_shares(idx)
     var n := minf(total * size, total * 0.999 - have)
     var after := (have + n) / total
@@ -10504,7 +10541,7 @@ func stock_sell_stake(idx: int, share: float = 1.0) -> String:
     var have := stock_stake_shares(idx)
     if have <= 0.0:
         return "You hold no %s stock." % String(rivals[idx]["name"])
-    var total := VALUATION.shares(String(rivals[idx]["name"]), false)
+    var total := val_rival_shares(idx)
     var n := minf(have, total * share) if share < 1.0 else have
     var price := float(val_company(idx)["price"]) * (1.0 - VALUATION.STAKE_SELL_HAIRCUT)
     var st := stock_state()
@@ -10531,7 +10568,7 @@ func _stock_cash_out(idx: int, price_total: float, buyer: String) -> void:
     var have := stock_stake_shares(idx)
     if have <= 0.0:
         return
-    var share := have / VALUATION.shares(String(rivals[idx]["name"]), false)
+    var share := have / val_rival_shares(idx)
     var paid := price_total * share
     var st := stock_state()
     var key := _val_key(idx)
@@ -10661,6 +10698,7 @@ func stock_white_knight() -> String:
 func _stock_after_settle(days: float) -> void:
     if player.is_empty() or days <= 0.0:
         return
+    _brand_check_dispute()
     var st := stock_state()
     st["days"] = float(st.get("days", 0.0)) + days
     while float(st["days"]) >= 30.0:
@@ -10681,6 +10719,7 @@ func _stock_month() -> void:
     _stock_raid_month()
     stock_mark_all()
     _sub_month()
+    _brand_month()
 
 # --- subsidiaries -----------------------------------------------------------------------
 
@@ -10893,3 +10932,355 @@ func sub_sell(id: int) -> String:
     _v193_post("%s sells %s to %s for %s" % [String(player.get("name", "You")), String(s["name"]), who, _v193_short(float(q["price"]))])
     _refresh_ui()
     return "SOLD: %s to %s for %s. %s miners, %.1f MW and %d site%s went with it." % [String(s["name"]), who, _rgn_money(float(q["price"])), _rgn_group(n), float(s["mw"]), freed.size(), "" if freed.size() == 1 else "s"]
+
+# --- v0.223 Company names, rebrands and the categorized HASHWIRE -------------------------
+# Rename your company at any time (MENU > COMPANY NAME, or the NAME tab of the
+# HASHWIRE desk, I). The market, your staff and your rivals react to the name.
+# Rivals rebrand too: after mergers, when they're in trouble, when they go big.
+# Every headline is filed under a category, and the inbox sorts by category.
+
+const BRAND = preload("res://systems/brand_names.gd")
+const NEWS_DESK = preload("res://scripts/news_desk.gd")
+const WIRE_LIMIT := 150
+const INBOX_CATS := {"POACH": "STAFF", "BID": "STAFF", "MORALE": "STAFF", "DRAFT": "STAFF", "CONTRACT": "CONTRACTS", "CAP": "CONTRACTS"}
+const INBOX_CATEGORIES := ["STAFF", "CONTRACTS", "CORPORATE"]
+var news_desk: CanvasLayer
+## Tests set this to a value in [0, 1) to make rival rebrands predictable.
+var brand_roll_override := -1.0
+
+func val_rival_shares(idx: int) -> float:
+    var r: Dictionary = rivals[idx]
+    return VALUATION.shares(String(r.get("orig_name", r["name"])), false)
+
+func open_news_desk(tab: String = "", cat: String = "") -> void:
+    if not is_instance_valid(news_desk):
+        news_desk = NEWS_DESK.new()
+        add_child(news_desk)
+        news_desk.call("setup", self)
+    for layer in [shop_catalog, leaderboard, stock_desk]:
+        if is_instance_valid(layer) and (layer as CanvasLayer).visible:
+            (layer as CanvasLayer).call("close_catalog" if layer == shop_catalog else "close")
+    news_desk.call("open", tab, cat)
+
+# -- the wire ------------------------------------------------------------------------------
+
+func _wire_add(entry: Dictionary) -> void:
+    if player.is_empty():
+        return
+    var w: Array = player.get("wire", [])
+    w.push_front(entry.duplicate())
+    while w.size() > WIRE_LIMIT:
+        w.pop_back()
+    player["wire"] = w
+
+## Headlines, newest first; cat "" or "ALL" for every category.
+func wire(cat: String = "") -> Array:
+    var src: Array = player.get("wire", []) if not player.is_empty() and player.has("wire") else v193_news
+    if cat == "" or cat == "ALL":
+        return src
+    var out: Array = []
+    for raw in src:
+        if String((raw as Dictionary).get("cat", BRAND.categorize(String(raw["text"])))) == cat:
+            out.append(raw)
+    return out
+
+func wire_counts() -> Dictionary:
+    var out := {"ALL": 0}
+    for c in BRAND.CATEGORIES:
+        out[c] = 0
+    for raw in wire():
+        var c := String((raw as Dictionary).get("cat", "MARKETS"))
+        out[c] = int(out.get(c, 0)) + 1
+        out["ALL"] = int(out["ALL"]) + 1
+    return out
+
+# -- name history --------------------------------------------------------------------------
+
+## Every name change on the map, newest first: {day, old, new, who ("p" or "r3"), why}.
+func name_log() -> Array:
+    return player.get("name_log", []) if not player.is_empty() else []
+
+func _name_log_add(old: String, new_name: String, who: String, why: String) -> void:
+    if player.is_empty():
+        return
+    var log: Array = player.get("name_log", [])
+    log.push_front({"day": elapsed_campaign_days, "old": old, "new": new_name, "who": who, "why": why})
+    while log.size() > 80:
+        log.pop_back()
+    player["name_log"] = log
+
+## Earlier names of one company ("p" or "r3"), oldest first.
+func former_names(who: String) -> Array:
+    var out: Array = []
+    for raw in name_log():
+        var e: Dictionary = raw
+        if String(e["who"]) == who and not out.has(String(e["old"])):
+            out.push_front(String(e["old"]))
+    return out
+
+## Every name in use, so nobody picks a taken one.
+func _names_taken() -> Array:
+    var out: Array = [String(player.get("name", ""))]
+    for r in rivals:
+        out.append(String((r as Dictionary)["name"]))
+    for s in subs():
+        out.append(String((s as Dictionary)["name"]))
+    return out
+
+## Active rivals by name: {name: idx}.
+func brand_others() -> Dictionary:
+    var out := {}
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if not _fr_rival_gone(r):
+            out[String(r["name"])] = i
+    return out
+
+## A name change reaches every place that stores the name as text: map
+## entities and towns, the front office, open poaching and bidding offers.
+func _name_propagate(old: String, new_name: String, fr_key: String) -> void:
+    for arr_name in ["entities", "town_zones"]:
+        var arr: Variant = get(arr_name)
+        if arr is Array:
+            for raw in (arr as Array):
+                if raw is Dictionary:
+                    var d: Dictionary = raw
+                    for k in ["name", "company"]:
+                        if d.has(k) and String(d[k]) == old:
+                            d[k] = new_name
+    if not franchise.is_empty():
+        var c := _fr_company(fr_key)
+        if not c.is_empty():
+            c["name"] = new_name
+        for raw in franchise.get("poach", []):
+            var offer: Dictionary = (raw as Dictionary).get("offer", {})
+            if String(offer.get("company", "")) == old:
+                offer["company"] = new_name
+        for raw in franchise.get("bids", []):
+            if String((raw as Dictionary).get("company", "")) == old:
+                (raw as Dictionary)["company"] = new_name
+    for raw in player.get("fire_sales", []):
+        if String((raw as Dictionary).get("name", "")) == old:
+            (raw as Dictionary)["name"] = new_name
+
+# -- your name -----------------------------------------------------------------------------
+
+## {day (of the last rename, -1 none), score, hype, dispute: {}}
+func brand_state() -> Dictionary:
+    if not player.has("brand"):
+        player["brand"] = {"day": -1.0, "score": 0, "hype": false, "dispute": {}}
+    return player["brand"]
+
+func brand_recent() -> int:
+    var n := 0
+    for raw in name_log():
+        var e: Dictionary = raw
+        if String(e["who"]) == "p" and String(e["why"]) != "court order" and elapsed_campaign_days - float(e["day"]) < BRAND.FATIGUE_DAYS:
+            n += 1
+    return n
+
+func brand_cost() -> float:
+    var sites := 0
+    for s in rgn_sites:
+        if bool((s as Dictionary).get("claimed", false)):
+            sites += 1
+    return BRAND.RENAME_BASE + BRAND.RENAME_PER_SITE * float(sites)
+
+## Share-price multiplier from your latest rename (1.0 when it has faded).
+func brand_sentiment() -> float:
+    if player.is_empty():
+        return 1.0
+    var st := brand_state()
+    if float(st["day"]) < 0.0:
+        return 1.0
+    return BRAND.sentiment(int(st["score"]), bool(st["hype"]), elapsed_campaign_days - float(st["day"]))
+
+func _brand_morale_delta(score: int) -> float:
+    return 2.0 if score >= 3 else (-3.0 if score < 0 else -1.0)
+
+func _brand_dispute_cost(idx: int) -> float:
+    var v := val_company(idx)
+    return maxf(BRAND.DISPUTE_MIN, float(v.get("mcap", 0.0)) * BRAND.DISPUTE_MCAP_SHARE)
+
+## What a rename to `raw` would do, before you commit.
+func brand_preview(raw: String) -> Dictionary:
+    var q := BRAND.assess(raw, String(player.get("name", "")), brand_others(), former_names("p"), brand_recent())
+    q["cost"] = brand_cost()
+    q["afford"] = float(player.get("cash", 0.0)) >= float(q["cost"])
+    q["price_move"] = float(q["score"]) * BRAND.SENTIMENT_PER_POINT
+    q["morale"] = _brand_morale_delta(int(q["score"]))
+    q["dispute_cost"] = _brand_dispute_cost(int(q["similar_idx"])) if int(q["similar_idx"]) >= 0 else 0.0
+    if bool(q["ok"]) and not bool(q["afford"]):
+        q["ok"] = false
+        q["why"] = "Need %s for the filings and new signs." % _rgn_money(float(q["cost"]))
+    return q
+
+## Rename your company. The market, staff and rivals react.
+func brand_rename(raw: String) -> String:
+    var q := brand_preview(raw)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    var old := String(player.get("name", ""))
+    var new_name := String(q["name"])
+    _brand_apply(old, new_name, "rebrand")
+    var st := brand_state()
+    st["day"] = elapsed_campaign_days
+    st["score"] = int(q["score"])
+    st["hype"] = bool(q["hype"])
+    # Staff.
+    var delta := float(q["morale"])
+    var staff_n := 0
+    if not franchise.is_empty():
+        for raw_e in _fr_company("player").get("staff", []):
+            var e: Dictionary = raw_e
+            if not bool(e.get("founder", false)):
+                FStaff.shift_morale(e, delta, "the new company name")
+                staff_n += 1
+    # A trademark claim.
+    var dispute_text := ""
+    if int(q["similar_idx"]) >= 0:
+        var idx := int(q["similar_idx"])
+        st["dispute"] = {"idx": idx, "name": String(rivals[idx]["name"]), "deadline": elapsed_campaign_days + BRAND.DISPUTE_DAYS,
+            "settle": float(q["dispute_cost"]), "revert": old}
+        _v193_post("TRADEMARK: %s sues %s over its new name" % [String(rivals[idx]["name"]), new_name], "REBRANDS")
+        _clock_alert("%s says %s copies their name. Settle or rename within %d days." % [String(rivals[idx]["name"]), new_name, int(BRAND.DISPUTE_DAYS)], "pause")
+        dispute_text = " %s is suing: settle for %s or rename by %s." % [String(rivals[idx]["name"]), _rgn_money(float(q["dispute_cost"])), rgn_date_text(elapsed_campaign_days + BRAND.DISPUTE_DAYS)]
+    else:
+        st["dispute"] = {}
+    # The wire.
+    _v193_post("REBRAND: %s is now %s. %s" % [old, new_name, BRAND.analyst_line(int(q["score"]), bool(q["hype"]), String(q["similar_name"]))], "REBRANDS")
+    var others := brand_others()
+    if not others.is_empty():
+        var names: Array = others.keys()
+        names.sort()
+        var ridx := int(others[names[int(elapsed_campaign_days) % names.size()]])
+        _v193_post("%s's %s on %s: \"%s\"" % [String(rivals[ridx]["name"]), String(_founder(rivals[ridx])["name"]), new_name,
+            BRAND.rival_quip(int(q["score"]), bool(q["hype"]), int(elapsed_campaign_days) + ridx)], "REBRANDS")
+    _refresh_ui()
+    var mood := "liked it" if delta > 0.0 else "miss the old name"
+    return "RENAMED: %s is now %s (%s). Share price %+.1f%% on the news. %d staff %s (%+.0f morale).%s" % [old, new_name, _rgn_money(float(q["cost"])),
+        float(q["price_move"]) * 100.0, staff_n, mood, delta, dispute_text]
+
+func _brand_apply(old: String, new_name: String, why: String) -> void:
+    player["name"] = new_name
+    _name_propagate(old, new_name, "player")
+    _name_log_add(old, new_name, "p", why)
+
+## Pay the rival to drop the trademark claim.
+func brand_settle() -> String:
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if d.is_empty():
+        return "No trademark claim against you."
+    var cost := float(d["settle"])
+    if float(player["cash"]) < cost:
+        return "Need %s to settle." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var idx := int(d["idx"])
+    if idx >= 0 and idx < rivals.size():
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + cost
+    st["dispute"] = {}
+    _v193_post("%s settles trademark claim with %s for %s" % [String(player["name"]), String(d["name"]), _v193_short(cost)], "REBRANDS")
+    _refresh_ui()
+    return "SETTLED: you paid %s %s and keep the name %s." % [String(d["name"]), _rgn_money(cost), String(player["name"])]
+
+## A rename that clears the look-alike ends the claim for free.
+func _brand_check_dispute() -> void:
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if d.is_empty():
+        return
+    var idx := int(d["idx"])
+    if idx < 0 or idx >= rivals.size() or _fr_rival_gone(rivals[idx]) or not BRAND.similar(String(player["name"]), String(rivals[idx]["name"])):
+        st["dispute"] = {}
+        _v193_post("%s drops its trademark claim against %s" % [String(d["name"]), String(player["name"])], "REBRANDS")
+        return
+    if elapsed_campaign_days >= float(d["deadline"]):
+        var fine := float(d["settle"]) * BRAND.DISPUTE_FINE_MULT
+        player["cash"] = float(player["cash"]) - fine
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + fine
+        var forced := String(d["revert"])
+        if BRAND._taken(forced, _names_taken()):
+            forced = forced + " Co."
+        var old := String(player["name"])
+        _brand_apply(old, forced, "court order")
+        st["dispute"] = {}
+        st["day"] = elapsed_campaign_days
+        st["score"] = -3
+        st["hype"] = false
+        _v193_post("COURT: %s must drop the name %s, pay %s %s and trade as %s again" % [old, old, String(d["name"]), _v193_short(fine), forced], "REBRANDS")
+        _clock_alert("The court sided with %s: you pay %s and go back to %s." % [String(d["name"]), _rgn_money(fine), forced], "pause")
+        _refresh_ui()
+
+# -- rival rebrands ------------------------------------------------------------------------
+
+func _brand_roll() -> float:
+    return brand_roll_override if brand_roll_override >= 0.0 else randf()
+
+## Rename a rival everywhere and put it on the wire.
+func rival_rename(idx: int, new_name: String, why: String) -> void:
+    var r: Dictionary = rivals[idx]
+    var old := String(r["name"])
+    if new_name == "" or new_name == old:
+        return
+    if not r.has("orig_name"):
+        r["orig_name"] = old
+    r["name"] = new_name
+    r["renamed_day"] = elapsed_campaign_days
+    _name_propagate(old, new_name, "r%d" % idx)
+    _name_log_add(old, new_name, "r%d" % idx, why)
+    _v193_post("REBRAND: %s renames itself %s %s" % [old, new_name, why], "REBRANDS")
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if not d.is_empty() and int(d["idx"]) == idx:
+        d["name"] = new_name
+
+func _brand_after_takeover(buyer_idx: int, target_idx: int) -> void:
+    if _brand_roll() >= BRAND.RIVAL_MERGE_RENAME_CHANCE:
+        return
+    var n := BRAND.merged_name(String(rivals[buyer_idx]["name"]), String(rivals[target_idx]["name"]), int(elapsed_campaign_days) + buyer_idx * 13, _names_taken())
+    rival_rename(buyer_idx, n, "to mark the %s merger" % String(rivals[target_idx]["name"]))
+
+func _brand_month() -> void:
+    _brand_check_dispute()
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if _fr_rival_gone(r) or elapsed_campaign_days - float(r.get("renamed_day", -100000.0)) < BRAND.RIVAL_RENAME_COOLDOWN:
+            continue
+        var band := String(_v193_rival_position(r)["band"])
+        var seed := int(elapsed_campaign_days) * 7 + i * 101
+        if band == "DISTRESSED" and _brand_roll() < BRAND.RIVAL_DISTRESS_CHANCE:
+            rival_rename(i, BRAND.rival_name(seed, _names_taken()), "to leave its troubles behind")
+        elif band == "DOMINANT" and _brand_roll() < BRAND.RIVAL_DOMINANT_CHANCE:
+            rival_rename(i, BRAND.big_name(String(r["name"]), seed, _names_taken()), "as it goes global")
+
+# -- the inbox's corporate desk --------------------------------------------------------------
+
+func corp_inbox() -> Array:
+    var out: Array = []
+    if player.is_empty():
+        return out
+    var d: Dictionary = brand_state().get("dispute", {})
+    if not d.is_empty():
+        out.append({"text": "%s sues over your name: settle for %s or rename by %s." % [
+            String(d["name"]), _rgn_money(float(d["settle"])), rgn_date_text(float(d["deadline"]))],
+            "tab": "", "emp": -1, "urgent": true, "kind": "TRADEMARK", "cat": "CORPORATE", "open": "open_news_desk", "arg": "name"})
+    var bid: Dictionary = stock_state().get("bid", {})
+    if not bid.is_empty():
+        out.append({"text": "Hostile bid: %s holds %.1f%% of your stock. Decide by %s." % [String(rivals[int(bid["idx"])]["name"]),
+            float((stock_state()["holders"] as Dictionary).get(_val_key(int(bid["idx"])), 0.0)) / maxf(1.0, stock_shares()) * 100.0, rgn_date_text(float(bid.get("deadline", elapsed_campaign_days)))],
+            "tab": "", "emp": -1, "urgent": true, "kind": "RAID", "cat": "CORPORATE", "open": "open_stock_desk", "arg": "stock"})
+    var st := brand_state()
+    if float(st["day"]) >= 0.0 and elapsed_campaign_days - float(st["day"]) <= 60.0:
+        out.append({"text": "Your rename: the market has the share price %+.1f%% on it so far." % ((brand_sentiment() - 1.0) * 100.0),
+            "tab": "", "emp": -1, "urgent": false, "kind": "BRAND", "cat": "CORPORATE", "open": "open_news_desk", "arg": "name"})
+    for raw in name_log():
+        var e: Dictionary = raw
+        if elapsed_campaign_days - float(e["day"]) > 45.0:
+            break
+        if String(e["who"]) == "p":
+            continue
+        out.append({"text": "%s is now %s (%s, %s)." % [String(e["old"]), String(e["new"]), String(e["why"]), rgn_date_text(float(e["day"]))],
+            "tab": "", "emp": -1, "urgent": false, "kind": "REBRAND", "cat": "CORPORATE", "open": "open_news_desk", "arg": "names"})
+    return out
