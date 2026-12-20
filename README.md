@@ -44,6 +44,14 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.222 adds a stock market and subsidiaries. Press O, or STOCK DESK in the shop's COMPANIES page or on the leaderboard:
+- **Go public.** Once your market cap passes $20M and your standing is STABLE or better, IPO 10 to 40% of the company. Banks price it 10% under fair value and take 7%. A listed company can ISSUE 5 or 10% more stock (once every 90 days) or BUY BACK 2 or 5%, and pays $180K a year in listing costs.
+- **Rival raids.** STRONG and DOMINANT rivals buy up your public float. At 20% they launch a hostile bid with a 30-day deadline. Hold 50% or more and it fails; otherwise they take board seats and skim 8% of every profitable month. Buy their stake back at a 25% premium (greenmail) or bring in a WHITE KNIGHT: a friendly fund buys new shares at a discount, diluting the raider below 20%.
+- **Stakes in rivals.** The MARKET tab buys 1 or 5% of any rival, with the price moving as your stake grows. A stake cuts the buyout price, at 50% you hold the votes and a merger always passes, and if someone else takes the company over you're paid your share.
+- **Subsidiaries.** Companies you buy now become subsidiaries that keep their brand, staff and sites. They earn brand hosting income but pay their own HQ costs. RENAME them, FOLD IN to bring the staff onto your roster and save 0.5% of your power bill per company (up to 2%), or SELL OFF to spin one back out as an independent rival.
+
+See docs/STOCK_MARKET.md.
+
 v0.221 adds land listings, company valuations and acquisitions:
 - **Land & lots.** A LAND & LOTS page in the shop (B) lists every mining site on the region maps and every open business lot, with a picture, the power price, grid, room to grow, seller and the best business for each lot. BUY, LEASE or (for leased sites) BUY THE LAND from the card.
 - **Financial leaderboard.** Press L, or LEADERBOARD in the shop, to rank every company by market cap. VALUATION shows market cap, share price, 30-day and 1-year change, a trend line, EV, book value, P/E and standing. FINANCIALS shows cash, debt, BTC, hashrate, fleet J/TH, power, land, sites, profit a month and miners. DEALS lists your acquisitions and rival takeovers. A bar shows each company's share of the industry. Click a column to sort.

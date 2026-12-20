@@ -70,3 +70,69 @@ static func change(now: float, before: float) -> float:
     if before <= 0.0:
         return 0.0
     return (now - before) / before * 100.0
+
+# --- v0.222 The stock market -------------------------------------------------------
+
+## Smallest market cap a bank will take public, and the standings it will.
+const IPO_MIN_MCAP := 20000000.0
+const IPO_BANDS := ["STABLE", "STRONG", "DOMINANT"]
+## Floats you can choose at the IPO (share of the company sold).
+const IPO_FLOATS := [0.10, 0.20, 0.30, 0.40]
+## IPOs are priced a little under fair value so the first day pops.
+const IPO_DISCOUNT := 0.10
+const IPO_FEE := 0.07
+## Follow-on offerings: sold at a discount, smaller fee, at most every 90 days.
+const ISSUE_DISCOUNT := 0.05
+const ISSUE_FEE := 0.04
+const ISSUE_COOLDOWN_DAYS := 90.0
+const ISSUE_SIZES := [0.05, 0.10]
+const BUYBACK_PREMIUM := 0.03
+const BUYBACK_SIZES := [0.02, 0.05]
+## A listed company pays for audits, the exchange and investor relations.
+const LISTING_COST_YEAR := 180000.0
+## Buying a rival's stock pushes the price up as your stake grows.
+const STAKE_SLIPPAGE := 0.02
+const STAKE_IMPACT := 0.5
+const STAKE_SELL_HAIRCUT := 0.02
+const STAKE_SIZES := [0.01, 0.05]
+## At this stake you hold the votes: a merger offer passes.
+const CONTROL_STAKE := 0.5
+## Raiders: a strong rival may buy into your float; at this stake it bids.
+const RAID_CHANCE := 0.12
+const RAID_STEP_MIN := 0.02
+const RAID_STEP_MAX := 0.05
+const RAID_BID_STAKE := 0.20
+const RAID_DEADLINE_DAYS := 30.0
+## Buying a raider's stake back costs this premium (greenmail).
+const GREENMAIL_PREMIUM := 0.25
+## A white knight takes new shares at a discount until the raider is below
+## the bid stake.
+const KNIGHT_DISCOUNT := 0.10
+## A raider that wins board seats takes this share of a profitable month.
+const BOARD_SKIM := 0.08
+
+## Shares to sell so the buyers own `float_share` of the company afterwards.
+static func ipo_new_shares(existing: float, float_share: float) -> float:
+    return existing * float_share / maxf(0.01, 1.0 - float_share)
+
+## Price per share for a stake purchase that brings your stake to `after`.
+static func stake_buy_price(price: float, after: float) -> float:
+    return price * (1.0 + STAKE_SLIPPAGE + after * STAKE_IMPACT)
+
+# --- v0.222 Subsidiaries ---------------------------------------------------------------
+
+## A subsidiary keeps its own HQ and managers: base cost plus per miner.
+const SUB_OVERHEAD_BASE := 25000.0
+const SUB_OVERHEAD_PER_MINER := 10.0
+## Its hosting clients stay with the brand: revenue per miner a month.
+const SUB_BRAND_PER_MINER := 30.0
+## Folding it in costs this share of what you paid (systems, signage,
+## severance), at least the floor.
+const FOLD_COST_SHARE := 0.08
+const FOLD_COST_MIN := 100000.0
+## Shared procurement after folding in: power bill saving per folded
+## company, capped.
+const FOLD_POWER_SAVING := 0.005
+const FOLD_POWER_SAVING_CAP := 0.02
+## Bankers take this share when you sell one off.
+const SELL_FEE := 0.05

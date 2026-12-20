@@ -1386,7 +1386,7 @@ func _process(delta: float) -> void:
     if world != null:
         walker.speed_scale = float(world.call("vehicle_speed_scale"))
     if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible) \
-            and not (is_instance_valid(leaderboard) and leaderboard.visible):
+            and not (is_instance_valid(leaderboard) and leaderboard.visible) and not (is_instance_valid(stock_desk) and stock_desk.visible):
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
         if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -1693,6 +1693,13 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_B:
                 if get_viewport().gui_get_focus_owner() == null and not k.echo:
                     open_shop_catalog()
+                get_viewport().set_input_as_handled()
+            KEY_O:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(stock_desk) and stock_desk.visible:
+                        stock_desk.call("close")
+                    else:
+                        open_stock_desk()
                 get_viewport().set_input_as_handled()
             KEY_L:
                 if get_viewport().gui_get_focus_owner() == null and not k.echo:
@@ -2559,3 +2566,16 @@ func open_vehicle_shop() -> void:
 
 func debug_region_ready() -> bool:
     return Catalog.REGIONS.has(region_id) and not buildings.is_empty() and is_instance_valid(panel)
+
+## v0.222 The stock desk, over the map.
+const StockDesk = preload("res://scripts/stock_desk.gd")
+var stock_desk: CanvasLayer
+
+func open_stock_desk(tab: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(stock_desk):
+        stock_desk = StockDesk.new()
+        add_child(stock_desk)
+        stock_desk.call("setup", world)
+    stock_desk.call("open", tab)

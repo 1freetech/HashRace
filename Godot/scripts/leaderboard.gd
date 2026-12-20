@@ -245,6 +245,13 @@ func setup(owner_world: Node) -> void:
     shop.focus_mode = Control.FOCUS_NONE
     shop.pressed.connect(buy.bind(-1))
     panel.add_child(shop)
+    var desk := Button.new()
+    desk.text = "STOCK DESK  [O]"
+    desk.position = Vector2(830.0, 80.0)
+    desk.size = Vector2(170.0, 32.0)
+    desk.focus_mode = Control.FOCUS_NONE
+    desk.pressed.connect(_open_desk)
+    panel.add_child(desk)
     var close_b := Button.new()
     close_b.text = "CLOSE  [L]"
     close_b.position = Vector2(1236.0, 12.0)
@@ -419,3 +426,11 @@ func _unhandled_input(event: InputEvent) -> void:
         _:
             return
     get_viewport().set_input_as_handled()
+
+func _open_desk() -> void:
+    close()
+    var host := get_parent()
+    if host != null and host != world and host.has_method("open_stock_desk"):
+        host.call("open_stock_desk")
+    else:
+        world.call("open_stock_desk")

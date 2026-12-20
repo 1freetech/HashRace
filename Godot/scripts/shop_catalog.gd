@@ -655,6 +655,14 @@ func act(key: String, op: String, arg: int) -> void:
     if op == "open_leaderboard":
         _open_board()
         return
+    if op == "open_stock_desk":
+        close_catalog()
+        var host := get_parent()
+        if host != null and host != world and host.has_method("open_stock_desk"):
+            host.call("open_stock_desk", "market")
+        else:
+            world.call("open_stock_desk", "market")
+        return
     var msg := String(world.call("shop_buy", key, op, arg))
     selected_key = key
     refresh()
