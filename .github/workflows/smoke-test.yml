@@ -219,6 +219,13 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://tests/test_units.gd 2>&1 | tee /tmp/hashrace-units.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|UNITS FAIL" /tmp/hashrace-units.log; then exit 1; fi
           grep -q "UNITS PASS" /tmp/hashrace-units.log
+      - name: Validate difficulty, hashprice hedges and service runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v217_markets_runs.gd 2>&1 | tee /tmp/hashrace-v217.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V217 FAIL" /tmp/hashrace-v217.log; then exit 1; fi
+          grep -q "V217 PASS" /tmp/hashrace-v217.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

@@ -2291,6 +2291,8 @@ func _process(delta: float) -> void:
     if run_ready and not franchise.is_empty():
         _fr_process_front_office()
     _clock_process(delta)
+    if run_ready:
+        _runs_hud_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -2587,6 +2589,8 @@ func _end_quarter() -> void:
         _clock_after_settle()
         _franchise_after_settle(advanced)
         _vehicle_after_settle(advanced)
+        _hp_after_settle(advanced)
+        _runs_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -3042,7 +3046,10 @@ func _run_rival_month(rival: Dictionary) -> void:
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
         _asic_rival_sync(rival)
         var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(rival))
-        rival["cash"] = float(rival["cash"]) + margin * 30.0
+        # v0.217 Rival strength: strong rivals earn more in good months and
+        # lose less in bad ones.
+        var strength := _diff_mult("rivals")
+        rival["cash"] = float(rival["cash"]) + margin * 30.0 * (strength if margin > 0.0 else 1.0 / strength)
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
             # How much a founder borrows into the boom is their temper.
             var loan := float(rival["cash"]) * float(RivalFounders.archetype(_founder_kind(rival))["leverage"])
@@ -3464,6 +3471,9 @@ func _run_setup() -> void:
         run_market = String(tree.get_meta("hashrace_run_market", "bull"))
         run_region = String(tree.get_meta("hashrace_run_region", "center"))
         run_power = String(tree.get_meta("hashrace_run_power", "market"))
+        if tree.has_meta("hashrace_run_difficulty"):
+            _diff_start(tree.get_meta("hashrace_run_difficulty"))
+            tree.remove_meta("hashrace_run_difficulty")
         if tree.has_meta("hashrace_run_goal"):
             if run_market == "bear":
                 btc_price *= 0.75
@@ -3545,9 +3555,15 @@ func rgn_claim_cost(i: int) -> float:
     return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
+    var btc_before := btc_price
     var note: String = super._advance_market_scaled(days, halving_happened)
     if run_ready and run_active:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days, elapsed_campaign_days - days))
+    # v0.217 Market swings: the move this chunk, in log terms, scaled.
+    var vol := _diff_mult("volatility")
+    if absf(vol - 1.0) > 0.001 and btc_before > 0.0 and btc_price > 0.0:
+        btc_price = maxf(6000.0, btc_before * pow(btc_price / btc_before, vol))
+    if run_ready and run_active:
         var ratio := RunEconomy.network_margin_ratio(btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index, elapsed_campaign_days)
         var shrink := RunEconomy.capitulation_factor(ratio, days)
         network_hashrate_th *= RunEconomy.expansion_factor(ratio, days)
@@ -3578,7 +3594,7 @@ func _asic_frontier() -> float:
     return AsicCatalog.best_jth(_asic_models())
 
 func _asic_list_price(model: Dictionary) -> float:
-    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price")
+    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price") * _diff_mult("hardware")
 
 func _asic_on_sale() -> Array:
     return AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0)))
@@ -4860,7 +4876,7 @@ func _econ_after_settle(days: float) -> void:
             _rgn_news("%s is over." % String(WorldEvents.find(String(e["id"]))["name"]))
         else:
             still.append(e)
-    var started := WorldEvents.roll_starts(elapsed_campaign_days, days, still, _econ_roll)
+    var started := WorldEvents.roll_starts(elapsed_campaign_days, days * _diff_mult("events"), still, _econ_roll)
     for raw in started:
         var e: Dictionary = raw
         var def := WorldEvents.find(String(e["id"]))
@@ -5545,9 +5561,11 @@ func franchise_xp_mult(key: String = "player") -> float:
 
 func _uptime() -> float:
     var base: float = super._uptime()
-    if franchise.is_empty():
-        return base
-    return clampf(base + float(franchise_effects("player")["uptime_bonus"]), 0.5, 0.999)
+    if not franchise.is_empty():
+        base = clampf(base + float(franchise_effects("player")["uptime_bonus"]), 0.5, 0.999)
+    # v0.217 Open faults switch off part of their site.
+    var loss := runs_uptime_loss()
+    return base if loss <= 0.0 else clampf(base - loss, 0.2, 0.999)
 
 ## Equipment fault chance multiplier (electrical + mechanical staff).
 func franchise_fault_mult() -> float:
@@ -7772,6 +7790,13 @@ func _try_install_wardrobe() -> void:
         if child is Button and String((child as Button).text) == "CLEAR PANELS":
             (child as Button).position.y += 44.0
     _add_menu_button("UNITS: %s" % UNITS.system_name(), 494.0, Callable(self, "units_toggle"))
+    # v0.217 Difficulty sliders and the market and service desk.
+    drawer_panel.size.y += 88.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 88.0
+    _add_menu_button("DIFFICULTY: %s" % diff_label(), 538.0, Callable(self, "open_difficulty"))
+    _add_menu_button("MARKET & SERVICE DESK  [K / J]", 582.0, Callable(self, "open_ops_desk").bind("market"))
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -7903,7 +7928,10 @@ func vehicle_toggle() -> String:
 func _walk(delta: float) -> void:
     walker.speed_scale = vehicle_speed_scale()
     var before := rep_pos
+    var speed_before: float = walker.velocity.length()
     super._walk(delta)
+    if runs_motion(speed_before, walker.velocity.length()):
+        _show_toast("BUMP! Cargo at %d%%." % int(roundf(float(runs_cargo().get("condition", 1.0)) * 100.0)))
     vehicle_add_distance((rep_pos - before).length())
 
 ## Distance moved (map pixels): fuel is owed for it if you were riding.
@@ -7924,6 +7952,10 @@ func open_vehicle_shop() -> void:
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventKey:
         var k := event as InputEventKey
+        if k.pressed and not k.echo and (k.keycode == KEY_J or k.keycode == KEY_K) and get_viewport().gui_get_focus_owner() == null:
+            open_ops_desk("service" if k.keycode == KEY_J else "market")
+            get_viewport().set_input_as_handled()
+            return
         if k.pressed and not k.echo and k.keycode == KEY_V and get_viewport().gui_get_focus_owner() == null:
             var msg := "" if k.shift_pressed else vehicle_toggle()
             if msg == "":
@@ -7933,3 +7965,702 @@ func _unhandled_input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
             return
     super._unhandled_input(event)
+
+# ==========================================================================
+# v0.217 Difficulty, the hashprice market desk and service runs
+# ==========================================================================
+
+const DIFFICULTY = preload("res://systems/difficulty.gd")
+const DIFFICULTY_PANEL = preload("res://scripts/difficulty_panel.gd")
+const HASH_MARKET = preload("res://systems/hash_market.gd")
+const SERVICE_RUNS = preload("res://systems/service_runs.gd")
+const OPS_DESK = preload("res://scripts/ops_desk.gd")
+var diff_cache: Dictionary = {}
+var diff_cache_src: Variant = null
+var difficulty_panel: CanvasLayer
+var ops_desk: CanvasLayer
+var runs_layer: CanvasLayer
+var runs_label: Label
+## Tests set this to a value in [0, 1) to make the dice predictable.
+var runs_roll_override := -1.0
+var runs_bump_cooldown := 0.0
+
+# -- difficulty -------------------------------------------------------------
+
+func diff_values() -> Dictionary:
+    var src: Variant = player.get("difficulty", null) if not player.is_empty() else null
+    if diff_cache.is_empty() or not is_same(src, diff_cache_src):
+        diff_cache = DIFFICULTY.normalize(src if src is Dictionary else {})
+        diff_cache_src = src
+    return diff_cache
+
+func _diff_mult(key: String) -> float:
+    if player.is_empty():
+        return 1.0
+    return float(diff_values().get(key, 1.0))
+
+func diff_label() -> String:
+    return DIFFICULTY.label(diff_values())
+
+## Mid-campaign change from MENU > DIFFICULTY. Starting cash stays as it was.
+func diff_set(values: Dictionary) -> void:
+    var v := DIFFICULTY.normalize(values)
+    v["cash"] = float(diff_values()["cash"])
+    player["difficulty"] = v
+    diff_cache = {}
+    _diff_refresh_menu()
+    _refresh_ui()
+
+## A new campaign: scale starting cash and the rivals' war chests.
+func _diff_start(values: Variant) -> void:
+    var v := DIFFICULTY.normalize(values if values is Dictionary else {})
+    player["difficulty"] = v
+    diff_cache = {}
+    player["cash"] = float(player.get("cash", 0.0)) * float(v["cash"])
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        rival["cash"] = float(rival.get("cash", 0.0)) * float(v["rivals"])
+        rivals[i] = rival
+
+func open_difficulty() -> void:
+    if not is_instance_valid(difficulty_panel):
+        difficulty_panel = DIFFICULTY_PANEL.new(diff_values(), Callable(self, "diff_set"), ["cash"])
+        add_child(difficulty_panel)
+    difficulty_panel.call("set_values", diff_values())
+    difficulty_panel.call("open")
+
+func _diff_refresh_menu() -> void:
+    if is_instance_valid(drawer_panel):
+        for child in drawer_panel.get_children():
+            if child is Button and String((child as Button).text).begins_with("DIFFICULTY"):
+                (child as Button).text = "DIFFICULTY: %s" % diff_label()
+
+# -- the hashprice desk -------------------------------------------------------
+
+func hp_spot() -> float:
+    return HASH_MARKET.hashprice_ph(block_subsidy_btc + average_fees_btc, btc_price, network_hashrate_th)
+
+func hp_days_to_halving() -> float:
+    var nh := rgn_next_halving_day()
+    return nh - elapsed_campaign_days if nh >= 0.0 else -1.0
+
+func hp_cut() -> float:
+    return HASH_MARKET.halving_cut(block_subsidy_btc, average_fees_btc)
+
+## Your hashrate in PH/s (machines running now).
+func hp_player_ph() -> float:
+    if player.is_empty():
+        return 0.0
+    return maxf(0.0, _hashrate_th()) / 1000.0
+
+func hp_hedges() -> Array:
+    return player.get("hedges", [])
+
+func hp_hedged_ph() -> float:
+    var t := 0.0
+    for raw in hp_hedges():
+        t += float((raw as Dictionary)["ph"])
+    return t
+
+func hp_room_ph() -> float:
+    return maxf(0.0, hp_player_ph() * HASH_MARKET.MAX_HEDGE_SHARE - hp_hedged_ph())
+
+func hp_history() -> Array:
+    return player.get("hp_history", [])
+
+## What the desk offers for a swap on `share` of your hashrate for `days`.
+func hp_quote_swap(share: float, days: float) -> Dictionary:
+    var spot := hp_spot()
+    var ph := minf(hp_player_ph() * share, hp_room_ph())
+    var k := HASH_MARKET.swap_strike(spot, days, hp_days_to_halving(), hp_cut())
+    return {"kind": "swap", "ph": ph, "strike": k, "days": days, "spot": spot,
+        "collateral": k * ph * days * HASH_MARKET.SWAP_COLLATERAL, "expected": HASH_MARKET.curve_average(spot, days, hp_days_to_halving(), hp_cut())}
+
+func hp_quote_floor(level: float, share: float, days: float) -> Dictionary:
+    var spot := hp_spot()
+    var ph := minf(hp_player_ph() * share, hp_room_ph())
+    var per := HASH_MARKET.floor_premium(spot, level, days, hp_days_to_halving(), hp_cut())
+    return {"kind": "floor", "ph": ph, "strike": spot * level, "days": days, "spot": spot, "level": level,
+        "premium": per * ph * days, "premium_per": per}
+
+func _hp_desk_name() -> String:
+    var seq := int(player.get("hedge_seq", 0))
+    return String(HASH_MARKET.DESKS[seq % HASH_MARKET.DESKS.size()])
+
+func _hp_add(q: Dictionary, paid: float) -> Dictionary:
+    var seq := int(player.get("hedge_seq", 0)) + 1
+    var h := {"id": "H%d" % seq, "kind": String(q["kind"]), "ph": float(q["ph"]), "strike": float(q["strike"]),
+        "start": elapsed_campaign_days, "end": elapsed_campaign_days + float(q["days"]), "desk": _hp_desk_name(),
+        "collateral": float(q.get("collateral", 0.0)), "premium": paid, "settled": 0.0}
+    player["hedge_seq"] = seq
+    var list := hp_hedges()
+    list.append(h)
+    player["hedges"] = list
+    return h
+
+func hp_sign_swap(share: float, days: float) -> String:
+    var q := hp_quote_swap(share, days)
+    if float(q["ph"]) < 0.001:
+        return "No hashrate left to hedge: the desk caps hedges at 90% of what you run."
+    if float(player.get("cash", 0.0)) < float(q["collateral"]):
+        return "The desk wants %s of collateral for that swap." % _rgn_money(float(q["collateral"]))
+    player["cash"] = float(player["cash"]) - float(q["collateral"])
+    var h := _hp_add(q, 0.0)
+    _refresh_ui()
+    _rgn_news("Hashprice swap with %s: %.2f PH/s at $%.2f/PH/day for %d days." % [String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days)])
+    return "SWAP SIGNED with %s: %.2f PH/s sold forward at $%.2f/PH/day for %d days (spot $%.2f). %s collateral held until it ends." % [
+        String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days), float(q["spot"]), _rgn_money(float(q["collateral"]))]
+
+func hp_sign_floor(level: float, share: float, days: float) -> String:
+    var q := hp_quote_floor(level, share, days)
+    if float(q["ph"]) < 0.001:
+        return "No hashrate left to hedge: the desk caps hedges at 90% of what you run."
+    if float(player.get("cash", 0.0)) < float(q["premium"]):
+        return "That floor costs %s up front." % _rgn_money(float(q["premium"]))
+    player["cash"] = float(player["cash"]) - float(q["premium"])
+    var h := _hp_add(q, float(q["premium"]))
+    _refresh_ui()
+    _rgn_news("Hashprice floor from %s: %.2f PH/s at $%.2f/PH/day for %d days." % [String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days)])
+    return "FLOOR BOUGHT from %s for %s: if hashprice falls below $%.2f/PH/day in the next %d days, they pay you the difference on %.2f PH/s." % [
+        String(h["desk"]), _rgn_money(float(q["premium"])), float(q["strike"]), int(days), float(q["ph"])]
+
+func hp_close_value(id: String) -> float:
+    for raw in hp_hedges():
+        var h: Dictionary = raw
+        if String(h["id"]) == id:
+            var left := float(h["end"]) - elapsed_campaign_days
+            return HASH_MARKET.close_value(h, hp_spot(), left, hp_days_to_halving() if hp_days_to_halving() < left else -1.0, hp_cut())
+    return 0.0
+
+func hp_close(id: String) -> String:
+    var list := hp_hedges()
+    for i in range(list.size()):
+        var h: Dictionary = list[i]
+        if String(h["id"]) != id:
+            continue
+        var value := hp_close_value(id)
+        var back := float(h.get("collateral", 0.0))
+        if float(player.get("cash", 0.0)) + back + value < 0.0:
+            return "Closing costs %s: not enough cash." % _rgn_money(-value)
+        player["cash"] = float(player["cash"]) + back + value
+        list.remove_at(i)
+        player["hedges"] = list
+        _refresh_ui()
+        return "Closed %s %s with %s: %s %s%s." % [String(h["kind"]).to_upper(), id, String(h["desk"]),
+            "received" if value >= 0.0 else "paid", _rgn_money(absf(value)), (" and %s collateral back" % _rgn_money(back)) if back > 0.0 else ""]
+    return "No such hedge."
+
+func _hp_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var spot := hp_spot()
+    var last := float(player.get("hp_last", spot))
+    # Over a long turn, settle on the average of the start and the end.
+    var hp := (spot + last) * 0.5
+    player["hp_last"] = spot
+    var hist: Array = player.get("hp_history", [])
+    if hist.is_empty() or elapsed_campaign_days - float((hist[-1] as Array)[0]) >= 0.999:
+        hist.append([elapsed_campaign_days, spot, btc_price])
+        if hist.size() > 1500:
+            hist = hist.slice(hist.size() - 1500)
+    player["hp_history"] = hist
+    var keep: Array = []
+    var net := 0.0
+    for raw in hp_hedges():
+        var h: Dictionary = raw
+        var span := minf(days, maxf(0.0, float(h["end"]) - (elapsed_campaign_days - days)))
+        var pay := HASH_MARKET.daily_payout(h, hp) * span
+        net += pay
+        h["settled"] = float(h.get("settled", 0.0)) + pay
+        if elapsed_campaign_days >= float(h["end"]) - 0.001:
+            player["cash"] = float(player.get("cash", 0.0)) + float(h.get("collateral", 0.0))
+            var total := float(h["settled"]) - float(h.get("premium", 0.0))
+            _rgn_news("%s %s with %s ended: net %s%s." % [String(h["kind"]).to_upper(), String(h["id"]), String(h["desk"]), "+" if total >= 0.0 else "-", _rgn_money(absf(total))])
+        else:
+            keep.append(h)
+    player["hedges"] = keep
+    if absf(net) > 0.0:
+        player["cash"] = float(player.get("cash", 0.0)) + net
+        player["hedge_total"] = float(player.get("hedge_total", 0.0)) + net
+    _hp_fire_sale_tick(days)
+
+# -- fire sales: distressed rivals sell miners cheap -------------------------
+
+func hp_fire_sales() -> Array:
+    var out: Array = []
+    for raw in player.get("fire_sales", []):
+        if float((raw as Dictionary)["until"]) > elapsed_campaign_days:
+            out.append(raw)
+    return out
+
+func _hp_fire_sale_tick(days: float) -> void:
+    player["fire_sales"] = hp_fire_sales()
+    var acc := float(player.get("fire_sale_acc", 0.0)) + days
+    while acc >= 30.0:
+        acc -= 30.0
+        _hp_fire_sale_month()
+    player["fire_sale_acc"] = acc
+
+func _hp_fire_sale_month() -> void:
+    var offers: Array = player.get("fire_sales", [])
+    if offers.size() >= 3:
+        return
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)) or bool(rival.get("receivership", false)):
+            continue
+        var pos := _v193_rival_position(rival)
+        if String(pos["band"]) != "DISTRESSED" or int(rival.get("machines", 0)) < 50 or _runs_roll() > 0.4:
+            continue
+        var already := false
+        for o in offers:
+            already = already or int((o as Dictionary)["rival"]) == i
+        if already:
+            continue
+        _asic_rival_sync(rival)
+        var best: Dictionary = {}
+        for lraw in rival.get("asic_lots", []):
+            var lot: Dictionary = lraw
+            if int(lot["count"]) > 0 and (best.is_empty() or float(lot["jth"]) < float(best["jth"])):
+                best = lot
+        if best.is_empty():
+            continue
+        var n := clampi(int(float(rival["machines"]) * lerpf(0.08, 0.2, _runs_roll())), 10, int(best["count"]))
+        var used := float(best["th"]) * AsicCatalog.price_per_th(float(best["jth"]), _asic_frontier())
+        var unit := HASH_MARKET.fire_sale_price(used, float(pos["score"]))
+        var seq := int(player.get("fire_seq", 0)) + 1
+        player["fire_seq"] = seq
+        var model := {"id": String(best["id"]), "name": String(best["name"]), "th": float(best["th"]), "kw": float(best["kw"]),
+            "jth": float(best["jth"]), "cooling": String(best.get("cooling", "air"))}
+        offers.append({"id": "F%d" % seq, "rival": i, "name": String(rival["name"]), "model": model, "count": n,
+            "unit": unit, "used": used, "until": elapsed_campaign_days + 21.0})
+        _clock_alert("FIRE SALE: %s needs cash and offers %s %s at %s each (%d%% under used value). Market desk: K." % [
+            String(rival["name"]), _rgn_group(n), String(model["name"]), _rgn_money(unit), int(roundf((1.0 - unit / maxf(1.0, used)) * 100.0))], "notify")
+        if offers.size() >= 3:
+            break
+    player["fire_sales"] = offers
+
+func _queued_miners() -> int:
+    var queued := 0
+    for o in rgn_orders:
+        if String((o as Dictionary).get("kind", "")) in ["used_miners", "sea_miners"]:
+            queued += int((o as Dictionary).get("count", 0))
+    return queued
+
+func hp_buy_fire_sale(id: String, part: float = 1.0) -> String:
+    var offers := hp_fire_sales()
+    for i in range(offers.size()):
+        var o: Dictionary = offers[i]
+        if String(o["id"]) != id:
+            continue
+        var room := rgn_miner_room() - _queued_miners()
+        var n := mini(maxi(1, int(roundf(float(o["count"]) * part))), room)
+        n = mini(n, int(floor(float(player.get("cash", 0.0)) / maxf(1.0, float(o["unit"])))))
+        if room <= 0:
+            return "No room for more miners: build site modules first (deliveries already on the way count)."
+        if n <= 0:
+            return "Need %s a machine." % _rgn_money(float(o["unit"]))
+        var cost := float(n) * float(o["unit"])
+        player["cash"] = float(player["cash"]) - cost
+        var ri := int(o["rival"])
+        if ri >= 0 and ri < rivals.size():
+            var rival: Dictionary = rivals[ri]
+            rival["cash"] = float(rival.get("cash", 0.0)) + cost
+            rival["machines"] = maxi(0, int(rival.get("machines", 0)) - n)
+            rivals[ri] = rival
+        rgn_orders.append({"kind": "used_miners", "count": n, "days_left": 10.0, "asic_model": (o["model"] as Dictionary).duplicate(),
+            "label": "Fire-sale lot from %s (%d)" % [String(o["name"]), n]})
+        o["count"] = int(o["count"]) - n
+        if int(o["count"]) <= 0:
+            offers.remove_at(i)
+        player["fire_sales"] = offers
+        _refresh_ui()
+        _rgn_news("Bought %s %s from %s's fire sale for %s." % [_rgn_group(n), String(o["model"]["name"]), String(o["name"]), _rgn_money(cost)])
+        return "Bought %s × %s from %s for %s. They ship in 10 days; about 5%% arrive dead." % [_rgn_group(n), String(o["model"]["name"]), String(o["name"]), _rgn_money(cost)]
+    return "That sale has closed."
+
+# -- service runs ----------------------------------------------------------------
+
+func _runs_roll() -> float:
+    return runs_roll_override if runs_roll_override >= 0.0 else randf()
+
+func runs_jobs() -> Array:
+    return player.get("service_jobs", [])
+
+func runs_job(id: String) -> Dictionary:
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["id"]) == id:
+            return raw
+    return {}
+
+func runs_cargo() -> Dictionary:
+    return player.get("cargo", {})
+
+## MW a site mines with right now.
+func _runs_site_mining_mw(i: int) -> float:
+    var total := 0.0
+    for m in (rgn_sites[i] as Dictionary).get("modules", []):
+        if _rgn_module_mining(m):
+            total += float((m as Dictionary)["mw"])
+    return total
+
+func runs_uptime_loss() -> float:
+    if player.is_empty():
+        return 0.0
+    var total := maxf(0.001, float(player.get("mw", 0.0)))
+    var loss := 0.0
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) != "fault":
+            continue
+        var i := int(job["site"])
+        if i >= 0 and i < rgn_sites.size():
+            loss += SERVICE_RUNS.current_loss(job) * _runs_site_mining_mw(i) / total
+    return clampf(loss, 0.0, 0.6)
+
+func _runs_place(i: int) -> String:
+    var region := String(RGN_REGIONS.site_def(i)["region"])
+    return "%s (%s)" % [_rgn_site_name(i), String(RGN_REGIONS.REGIONS[region]["name"])]
+
+const RUNS_PICKUP_NAMES := {"asic_market": "the ASIC Market", "cooling_dealer": "Immersion & Cooling", "transformer_yard": "the Transformer Yard"}
+
+func runs_pickup_name(kind: String) -> String:
+    return "%s (Supply Port, east)" % String(RUNS_PICKUP_NAMES.get(kind, kind))
+
+func _runs_add(job: Dictionary) -> Dictionary:
+    var seq := int(player.get("service_seq", 0)) + 1
+    player["service_seq"] = seq
+    job["id"] = "J%d" % seq
+    var list := runs_jobs()
+    list.append(job)
+    player["service_jobs"] = list
+    return job
+
+## Roll new faults and pickup deals, escalate overdue faults, finish crews.
+func _runs_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var keep: Array = []
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) == "pickup":
+            if elapsed_campaign_days < float(job["until"]) and int(job["units"]) > 0:
+                keep.append(job)
+            elif String(runs_cargo().get("job", "")) == String(job["id"]):
+                keep.append(job)
+            continue
+        var crew := float(job.get("crew_until", -1.0))
+        if crew >= 0.0 and elapsed_campaign_days >= crew - 0.001:
+            _rgn_news("Crew fixed the %s at %s." % [String(SERVICE_RUNS.fault(String(job["kind"]))["name"]).to_lower(), _rgn_site_name(int(job["site"]))])
+            continue
+        var step := SERVICE_RUNS.escalate(job, elapsed_campaign_days)
+        if step != "":
+            var where := _runs_place(int(job["site"]))
+            if step == "dead":
+                var i := int(job["site"])
+                var share := _runs_site_mining_mw(i) / maxf(0.001, float(player.get("mw", 0.0)))
+                var dead := int(roundf(float(player.get("machines", 0)) * share * SERVICE_RUNS.DEAD_SHARE))
+                if dead > 0:
+                    player["machines"] = maxi(0, int(player["machines"]) - dead)
+                _clock_alert("FAULT WORSE at %s: %d%% down and %s machines have died. J for the service board." % [where, int(job["loss"] * 100.0), _rgn_group(dead)], "notify")
+            else:
+                _clock_alert("FAULT WORSE at %s: %d%% of the site is down now. J for the service board." % [where, int(job["loss"] * 100.0)], "notify")
+        keep.append(job)
+    player["service_jobs"] = keep
+    _runs_roll_faults(days)
+    _runs_roll_pickups(days)
+
+func _runs_open_faults() -> int:
+    var n := 0
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["type"]) == "fault":
+            n += 1
+    return n
+
+func _runs_roll_faults(days: float) -> void:
+    var rate := SERVICE_RUNS.PER_SITE_YEAR * _diff_mult("breakdowns") * franchise_fault_mult()
+    if rate <= 0.0:
+        return
+    var heat := WorldEvents.is_active(_econ_active(), "heatwave")
+    for i in range(rgn_sites.size()):
+        if _runs_open_faults() >= SERVICE_RUNS.MAX_OPEN:
+            return
+        var mw := _runs_site_mining_mw(i)
+        if mw <= 0.0:
+            continue
+        var busy := false
+        for raw in runs_jobs():
+            busy = busy or (String((raw as Dictionary)["type"]) == "fault" and int((raw as Dictionary)["site"]) == i)
+        if busy or _runs_roll() >= SERVICE_RUNS.chance(rate, days):
+            continue
+        var kind := SERVICE_RUNS.pick_kind(_runs_roll(), heat)
+        var job := _runs_add(SERVICE_RUNS.make_fault(kind, i, elapsed_campaign_days, mw, [_runs_roll(), _runs_roll()]))
+        var f := SERVICE_RUNS.fault(kind)
+        var parts := "Parts: %d crate%s at %s." % [int(job["crates"]), "" if int(job["crates"]) == 1 else "s", runs_pickup_name(String(job["pickup"]))] if int(job["crates"]) > 0 else "No parts needed: get someone on site."
+        _clock_alert("FAULT at %s: %s. %d%% of the site is down. %s Fix it or send a crew: J." % [_runs_place(i), String(f["name"]), int(float(job["loss"]) * 100.0), parts], "notify")
+
+func _runs_roll_pickups(days: float) -> void:
+    var have_site := false
+    for i in range(rgn_sites.size()):
+        have_site = have_site or _runs_site_mining_mw(i) > 0.0
+    if not have_site:
+        return
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["type"]) == "pickup":
+            return
+    if _runs_roll() >= SERVICE_RUNS.chance(2.5, days):
+        return
+    var model := _asic_buy_model()
+    if model.is_empty():
+        return
+    var units := 30 + int(_runs_roll() * 90.0)
+    var unit := _asic_list_price(model) * (1.0 - SERVICE_RUNS.PICKUP_DISCOUNT)
+    _runs_add(SERVICE_RUNS.make_pickup(model, units, unit, elapsed_campaign_days))
+    _clock_alert("PICKUP DEAL: the ASIC Market has %d %s at %d%% off for %d days, collect only. Haul them to your sites (3 a crate; a pickup truck takes 48). J." % [
+        units, String(model["name"]), int(SERVICE_RUNS.PICKUP_DISCOUNT * 100.0), int(SERVICE_RUNS.PICKUP_DEAL_DAYS)], "notify")
+
+func runs_capacity() -> int:
+    var r := vehicle_riding()
+    return VEHICLES.cargo(r) if r != "" else 1
+
+func runs_crew_quote(id: String) -> Dictionary:
+    var job := runs_job(id)
+    if job.is_empty() or String(job["type"]) != "fault":
+        return {}
+    return SERVICE_RUNS.crew_quote(job, franchise_fault_mult())
+
+func runs_dispatch_crew(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty() or String(job["type"]) != "fault":
+        return "No such fault."
+    if float(job.get("crew_until", -1.0)) >= 0.0:
+        return "A crew is already on the way."
+    var q := runs_crew_quote(id)
+    if float(player.get("cash", 0.0)) < float(q["cost"]):
+        return "A crew costs %s." % _rgn_money(float(q["cost"]))
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    job["crew_until"] = elapsed_campaign_days + float(q["days"])
+    _refresh_ui()
+    return "Crew dispatched to %s for %s: fixed in about %.1f days (the site stays down until then)." % [_runs_place(int(job["site"])), _rgn_money(float(q["cost"])), float(q["days"])]
+
+## What you can do here: at a Supply Port store (kind) or a site (site_idx).
+func runs_actions(kind: String, site_idx: int = -1) -> Array:
+    var out: Array = []
+    var cargo := runs_cargo()
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        var id := String(job["id"])
+        if cargo.is_empty() and String(job.get("pickup", "")) == kind and kind != "":
+            if String(job["type"]) == "fault" and float(job.get("crew_until", -1.0)) < 0.0:
+                var left := int(job["crates"]) - int(job["delivered"])
+                if left > 0:
+                    out.append({"label": "LOAD PARTS: %s\nfor %s" % [String(SERVICE_RUNS.fault(String(job["kind"]))["name"]), _rgn_site_name(int(job["site"]))], "method": "runs_load", "args": [id]})
+            elif String(job["type"]) == "pickup" and int(job["units"]) > 0:
+                out.append({"label": "LOAD %s\n%d left at %s" % [String(job["model"]["name"]), int(job["units"]), _rgn_money(float(job["unit_price"]))], "method": "runs_load", "args": [id]})
+        if site_idx >= 0 and String(job["type"]) == "fault" and int(job["site"]) == site_idx and int(job["crates"]) == 0:
+            out.append({"label": "RESET THE UPLINK\n(on site, free)", "method": "runs_fix_on_site", "args": [id]})
+    if site_idx >= 0 and not cargo.is_empty():
+        var cj := runs_job(String(cargo["job"]))
+        if not cj.is_empty() and (String(cj["type"]) == "pickup" or int(cj["site"]) == site_idx):
+            out.append({"label": "UNLOAD %d CRATE%s" % [int(cargo["crates"]), "" if int(cargo["crates"]) == 1 else "S"], "method": "runs_deliver", "args": [site_idx]})
+    return out
+
+func runs_load(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty():
+        return "That job is gone."
+    if not runs_cargo().is_empty():
+        return "You're already carrying a load."
+    var cap := runs_capacity()
+    var crates := 0
+    var cost := 0.0
+    var dest := -1
+    if String(job["type"]) == "fault":
+        crates = mini(cap, int(job["crates"]) - int(job["delivered"]))
+        cost = float(crates) * float(SERVICE_RUNS.fault(String(job["kind"]))["part"])
+        dest = int(job["site"])
+    else:
+        var per := VEHICLES.MINERS_PER_CRATE
+        var units := mini(int(job["units"]), cap * per)
+        units = mini(units, int(floor(float(player.get("cash", 0.0)) / maxf(1.0, float(job["unit_price"])))))
+        crates = int(ceil(float(units) / float(per)))
+        cost = float(units) * float(job["unit_price"])
+        job["units"] = int(job["units"]) - units
+        job["loaded_units"] = units
+    if crates <= 0:
+        return "Nothing to load (or not enough cash)."
+    if float(player.get("cash", 0.0)) < cost:
+        return "The parts cost %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var to_region := String(RGN_REGIONS.site_def(dest)["region"]) if dest >= 0 else "west"
+    var hops := SERVICE_RUNS.hops(RGN_REGIONS.GRID_CELL, String(RGN_REGIONS.EAST), to_region)
+    var secs := SERVICE_RUNS.rush_seconds(hops, _diff_mult("rush"))
+    player["cargo"] = {"job": id, "crates": crates, "condition": 1.0, "rush_left": secs, "rush_total": secs, "paid": cost,
+        "units": int(job.get("loaded_units", 0)), "dest": dest, "bumps": 0}
+    _refresh_ui()
+    var where := _runs_place(dest) if dest >= 0 else "any of your sites"
+    var ride := vehicle_riding()
+    return "Loaded %d crate%s (%s) on %s. Get them to %s: RUSH %d s for a bonus. Drive smooth: knocks break crates." % [
+        crates, "" if crates == 1 else "s", _rgn_money(cost), String(VEHICLES.info(ride)["name"]).to_lower() if ride != "" else "your back", where, int(secs)]
+
+func runs_drop_cargo() -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return "You're not carrying anything."
+    var job := runs_job(String(cargo["job"]))
+    if not job.is_empty() and String(job["type"]) == "pickup":
+        job["units"] = int(job["units"]) + int(cargo.get("units", 0))
+    var refund := float(cargo.get("paid", 0.0)) * 0.5 * clampf(float(cargo["condition"]), 0.0, 1.0)
+    player["cash"] = float(player.get("cash", 0.0)) + refund
+    player["cargo"] = {}
+    _refresh_ui()
+    return "Returned the load to the store for %s (half its value, less any damage)." % _rgn_money(refund)
+
+func runs_deliver(site_idx: int) -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return "Nothing to unload."
+    var job := runs_job(String(cargo["job"]))
+    if job.is_empty():
+        player["cargo"] = {}
+        return "That job has closed; the load is written off."
+    var crates := int(cargo["crates"])
+    var broken := SERVICE_RUNS.broken(crates, float(cargo["condition"]))
+    var good := crates - broken
+    var on_time := float(cargo["rush_left"]) > 0.0
+    var lines: Array = []
+    if String(job["type"]) == "fault":
+        if int(job["site"]) != site_idx:
+            return "These parts are for %s." % _rgn_site_name(int(job["site"]))
+        job["delivered"] = int(job["delivered"]) + good
+        var left := int(job["crates"]) - int(job["delivered"])
+        lines.append("Delivered %d crate%s to %s." % [good, "" if good == 1 else "s", _rgn_site_name(site_idx)])
+        if broken > 0:
+            lines.append("%d broke on the way." % broken)
+        if left <= 0:
+            var list := runs_jobs()
+            list.erase(job)
+            player["service_jobs"] = list
+            lines.append("FIXED: the site is back to full power.")
+        else:
+            lines.append("%d more crate%s needed." % [left, "" if left == 1 else "s"])
+        if on_time and good > 0:
+            var bonus := float(cargo["paid"]) * float(good) / float(maxi(1, crates))
+            player["cash"] = float(player.get("cash", 0.0)) + bonus
+            if not player_personality.is_empty():
+                player_personality["reputation"] = _clamp_rating(int(player_personality.get("reputation", 50)) + 1)
+            lines.append("RUSH BEATEN: the vendor's warranty pays back the parts (%s) and your reputation rises." % _rgn_money(bonus))
+    else:
+        var units := int(cargo.get("units", 0))
+        var lost := mini(units, broken * VEHICLES.MINERS_PER_CRATE)
+        var fit := mini(units - lost, maxi(0, rgn_miner_room()))
+        if fit > 0:
+            _asic_begin_intake(job["model"])
+            player["machines"] = int(player.get("machines", 0)) + fit
+            _asic_end_intake()
+        lines.append("Installed %d %s at %s." % [fit, String(job["model"]["name"]), _rgn_site_name(site_idx)])
+        if lost > 0:
+            lines.append("%d were damaged in transit and scrapped." % lost)
+        if units - lost - fit > 0:
+            lines.append("%d didn't fit (no room); the store takes them back at cost." % (units - lost - fit))
+            player["cash"] = float(player.get("cash", 0.0)) + float(units - lost - fit) * float(job["unit_price"])
+        if on_time and fit > 0:
+            var rebate := float(fit) * float(job["unit_price"]) * SERVICE_RUNS.RUSH_BONUS_SHARE
+            player["cash"] = float(player.get("cash", 0.0)) + rebate
+            lines.append("RUSH BEATEN: an early-install rebate of %s." % _rgn_money(rebate))
+    player["runs_done"] = int(player.get("runs_done", 0)) + 1
+    player["cargo"] = {}
+    _refresh_ui()
+    return " ".join(lines)
+
+func runs_fix_on_site(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty():
+        return "Already fixed."
+    var list := runs_jobs()
+    list.erase(job)
+    player["service_jobs"] = list
+    player["runs_done"] = int(player.get("runs_done", 0)) + 1
+    _refresh_ui()
+    return "You reset the uplink at %s: every miner is back on the pool." % _rgn_site_name(int(job["site"]))
+
+## Real seconds pass: the rush clock runs down.
+func runs_tick(delta: float) -> void:
+    runs_bump_cooldown = maxf(0.0, runs_bump_cooldown - delta)
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return
+    cargo["rush_left"] = float(cargo["rush_left"]) - delta
+
+## The walker's speed before and after a frame (px/s): a sudden stop at
+## speed is a knock. Returns true if the load took damage.
+func runs_motion(speed_before: float, speed_after: float) -> bool:
+    var cargo := runs_cargo()
+    if cargo.is_empty() or runs_bump_cooldown > 0.0:
+        return false
+    var top := PlayerWalker.SPEED * vehicle_speed_scale()
+    if speed_before < top * 0.55 or speed_after > speed_before * 0.45:
+        return false
+    runs_bump_cooldown = 0.5
+    var r := vehicle_riding()
+    var hit := SERVICE_RUNS.bump_damage(vehicle_speed_scale(), VEHICLES.handling(r) if r != "" else 2.0)
+    cargo["condition"] = maxf(0.0, float(cargo["condition"]) - hit)
+    cargo["bumps"] = int(cargo.get("bumps", 0)) + 1
+    return true
+
+## One line for the HUD while you carry a load ("" when not).
+func runs_status_line() -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        var open := runs_jobs().size()
+        return "" if open == 0 else "SERVICE: %d job%s open  •  J board" % [open, "" if open == 1 else "s"]
+    var job := runs_job(String(cargo["job"]))
+    var left := float(cargo["rush_left"])
+    var rush := "RUSH %d:%02d" % [int(left) / 60, int(left) % 60] if left > 0.0 else "RUSH MISSED"
+    var to := _rgn_site_name(int(cargo["dest"])) if int(cargo["dest"]) >= 0 else "any site"
+    var what := String(SERVICE_RUNS.fault(String(job.get("kind", "")))["name"]) if String(job.get("type", "")) == "fault" else "%d %s" % [int(cargo.get("units", 0)), String((job.get("model", {}) as Dictionary).get("name", "miners"))]
+    return "CARGO %d crate%s (%s) → %s  •  %s  •  condition %d%%" % [int(cargo["crates"]), "" if int(cargo["crates"]) == 1 else "s", what, to, rush, int(roundf(float(cargo["condition"]) * 100.0))]
+
+func open_ops_desk(tab: String = "service") -> void:
+    if not is_instance_valid(ops_desk):
+        ops_desk = OPS_DESK.new(self)
+        add_child(ops_desk)
+    ops_desk.call("open", tab)
+
+## A line for a region panel: what's waiting at this store, or wrong at this site.
+func runs_place_note(kind: String, site_idx: int) -> String:
+    var lines: Array = []
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) == "fault":
+            var f := SERVICE_RUNS.fault(String(job["kind"]))
+            if site_idx >= 0 and int(job["site"]) == site_idx:
+                lines.append("FAULT: %s, %d%% of this site down (%d/%d crates in)." % [String(f["name"]), int(SERVICE_RUNS.current_loss(job) * 100.0), int(job["delivered"]), int(job["crates"])])
+            elif kind != "" and String(job["pickup"]) == kind and float(job.get("crew_until", -1.0)) < 0.0:
+                lines.append("PARTS WAITING: %d crate%s for the %s at %s." % [int(job["crates"]) - int(job["delivered"]), "" if int(job["crates"]) - int(job["delivered"]) == 1 else "s", String(f["name"]).to_lower(), _rgn_site_name(int(job["site"]))])
+        elif kind == "asic_market":
+            lines.append("PICKUP DEAL: %d %s at %d%% off, collect only (3 a crate)." % [int(job["units"]), String(job["model"]["name"]), int(SERVICE_RUNS.PICKUP_DISCOUNT * 100.0)])
+    if lines.is_empty():
+        return ""
+    lines.append("You carry %d crate%s a trip." % [runs_capacity(), "" if runs_capacity() == 1 else "s"])
+    return " ".join(lines)
+
+func _runs_hud_process(delta: float) -> void:
+    var paused := (is_instance_valid(ops_desk) and ops_desk.visible) or (is_instance_valid(dialog_panel) and dialog_panel.visible)
+    if not paused:
+        runs_tick(delta)
+    if not is_instance_valid(runs_layer):
+        runs_layer = CanvasLayer.new()
+        runs_layer.layer = 12
+        add_child(runs_layer)
+        runs_label = Label.new()
+        runs_label.position = Vector2(300.0, 118.0)
+        runs_label.size = Vector2(840.0, 24.0)
+        runs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        runs_label.add_theme_font_size_override("font_size", 14)
+        runs_label.add_theme_color_override("font_color", Color("ffcf72"))
+        runs_label.add_theme_color_override("font_outline_color", Color.BLACK)
+        runs_label.add_theme_constant_override("outline_size", 5)
+        runs_label.set_meta("neon_skip", true)
+        runs_layer.add_child(runs_label)
+    runs_label.text = runs_status_line()

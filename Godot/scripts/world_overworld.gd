@@ -620,7 +620,12 @@ func _eligible_lender() -> Dictionary:
 
 func _loan_rate(offer: Dictionary) -> float:
     var spread: float = float(offer["spread"]) - float(player["lender_spread_discount"])
-    return clampf(federal_rate + maxf(0.0025, spread), 0.02, 0.30)
+    return clampf(federal_rate + maxf(0.0025, spread) * _diff_mult("interest"), 0.02, 0.30)
+
+## v0.217 A difficulty slider's multiplier (1.0 = as designed). The live
+## campaign (world_v165.gd) returns the run's own slider values.
+func _diff_mult(_key: String) -> float:
+    return 1.0
 
 func _loan_room() -> float:
     var offer: Dictionary = _eligible_lender()

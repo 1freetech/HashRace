@@ -406,6 +406,10 @@ func start_campaign() -> void:
     get_tree().set_meta("hashrace_character_scouter_eye", scouter_eye_option.get_item_id(scouter_eye_option.selected))
     get_tree().set_meta("hashrace_character_hair_style", hair_style_option.get_item_id(hair_style_option.selected))
     get_tree().set_meta("hashrace_character_hair_color", hair_color_option.get_item_id(hair_color_option.selected))
+    if run_difficulty.is_empty():
+        run_difficulty = Difficulty.load_default()
+    Difficulty.save_default(run_difficulty)
+    get_tree().set_meta("hashrace_run_difficulty", Difficulty.normalize(run_difficulty))
     if get_tree().has_meta("hashrace_campaign_turns"):
         get_tree().remove_meta("hashrace_campaign_turns")
     get_tree().set_meta("hashrace_tutorial", tutorial_check == null or tutorial_check.button_pressed)
@@ -438,6 +442,25 @@ func debug_character_preview_suit_color() -> int:
 
 const RunSave = preload("res://systems/campaign_save.gd")
 var run_choices: Dictionary = {}
+const Difficulty = preload("res://systems/difficulty.gd")
+const DifficultyPanel = preload("res://scripts/difficulty_panel.gd")
+var run_difficulty: Dictionary = {}
+var difficulty_button: Button
+var difficulty_panel: CanvasLayer
+
+func _open_difficulty() -> void:
+    if not is_instance_valid(difficulty_panel):
+        difficulty_panel = DifficultyPanel.new(run_difficulty, _on_difficulty_changed)
+        add_child(difficulty_panel)
+    difficulty_panel.call("open")
+
+func _on_difficulty_changed(v: Dictionary) -> void:
+    run_difficulty = Difficulty.normalize(v)
+    _refresh_difficulty_button()
+
+func _refresh_difficulty_button() -> void:
+    if is_instance_valid(difficulty_button):
+        difficulty_button.text = "DIFFICULTY: %s  ▸" % Difficulty.label(run_difficulty)
 
 var tutorial_check: CheckBox
 
@@ -464,6 +487,13 @@ func _run_menu() -> void:
     _run_option(box, "market", "Market", ["Bull", "Bear", "Crash"], ["bull", "bear", "crash"])
     _run_option(box, "power", "Starting power", ["Market rate", "4-year fixed $0.045/kWh", "2-year fixed $0.065/kWh"], ["market", "fixed", "premium"])
     _run_option(box, "region", "Starting region", ["Central campus", "North", "South", "West", "East"], ["center", "north", "south", "west", "east"])
+    # v0.217 Difficulty: a preset (Easy to Expert) or your own sliders.
+    run_difficulty = Difficulty.load_default()
+    difficulty_button = Button.new()
+    difficulty_button.tooltip_text = "Easy, Medium, Hard or Expert, or set every slider yourself."
+    difficulty_button.pressed.connect(_open_difficulty)
+    box.add_child(difficulty_button)
+    _refresh_difficulty_button()
     tutorial_check = CheckBox.new()
     tutorial_check.text = "Robot tutorial (BOLT)"
     tutorial_check.button_pressed = true

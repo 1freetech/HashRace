@@ -44,6 +44,14 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.217 adds difficulty, a hashprice market and service runs.
+
+- **Difficulty.** Pick Easy, Medium, Hard or Expert, or set nine sliders yourself: starting cash, market swings, power and hardware prices, loan interest, rival strength, crises, breakdowns and rush time. Choose at campaign setup or later from MENU > DIFFICULTY.
+- **Market desk (K).** It charts hashprice ($/PH/day) and what moves it. You can sell your hashrate forward (swaps) or buy a floor under it (puts), and buy cheap miners from rivals in fire sales.
+- **Service runs (J).** Sites call in faults that take part of the site offline and get worse the longer they wait. Drive to the Supply Port for parts and haul them to the site, or send a crew. Bigger vehicles carry more, and hard knocks break crates. Beat the rush clock for a bonus. Pickup deals let you haul discounted ASICs yourself.
+
+See docs/MARKETS_SERVICE_DIFFICULTY.md.
+
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.

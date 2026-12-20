@@ -79,3 +79,17 @@ static func best(owned: Array) -> String:
 
 static func top_kmh(kind: String) -> float:
     return float(info(kind).get("top_kmh", 0.0))
+
+## v0.217 Service runs. cargo = crates one trip carries (a crate is a box of
+## spare parts or three ASIC miners); on foot you carry one. handling = how
+## well the load rides out a bump (higher = less damage per knock): the
+## pickup has a bed and tie-downs, the motorcycle a backpack.
+const CARGO := {"motorcycle": 1, "sports": 2, "hatch": 4, "car": 5, "ev": 5, "suv": 8, "pickup": 16}
+const HANDLING := {"motorcycle": 0.5, "sports": 0.7, "hatch": 0.85, "car": 1.0, "ev": 1.0, "suv": 1.1, "pickup": 1.3}
+const MINERS_PER_CRATE := 3
+
+static func cargo(kind: String) -> int:
+    return int(CARGO.get(kind, 1))
+
+static func handling(kind: String) -> float:
+    return float(HANDLING.get(kind, 0.8))

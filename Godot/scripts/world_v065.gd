@@ -99,7 +99,9 @@ func _machine_load_kw() -> float:
 func _effective_power_cost() -> float:
     var base: float = super._effective_power_cost()
     var legacy_discount: float = float(player.get("inventory_power_discount", 0.0))
-    return maxf(0.012, base + legacy_discount + infrastructure_inventory.deployed_power_cost_delta())
+    # v0.217 The difficulty's power slider scales the bill at its root, so
+    # market quotes, fixed contracts and the bill all agree.
+    return maxf(0.012, (base + legacy_discount + infrastructure_inventory.deployed_power_cost_delta()) * _diff_mult("power"))
 
 func _uptime() -> float:
     var base: float = super._uptime() + infrastructure_inventory.deployed_uptime_bonus()

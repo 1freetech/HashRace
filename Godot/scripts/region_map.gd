@@ -1122,6 +1122,11 @@ func _open(b: Dictionary) -> void:
             for y in [1, 3, 5, 10]:
                 actions.append({"label": "FIX PRICE %d YR" % y, "call": _wa("rgn_sign_fixed", [y]), "disabled": fixed > 0.0})
             actions.append({"label": "BREAK CONTRACT", "call": _wa("rgn_release_contract"), "disabled": fixed <= 0.0})
+            # v0.217 The hashprice desk trades here too.
+            panel_body.text += "\nHASHPRICE DESK: sell your hashrate forward (swaps) or buy a floor under it (puts). Also K anywhere."
+            actions.append({"label": "HASHPRICE DESK\nswaps and floors", "call": func() -> String:
+                open_ops_desk("market")
+                return ""})
         "permits":
             panel_body.text = "Permits office: any single module of 100 MW or more needs a large-load permit for its site. Reputation improves approval odds."
             for i in range(Catalog.site_count()):
@@ -1210,7 +1215,19 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "LEASE TO FILL ROOM", "call": _wa("rgn_lease_miners", [int(_w("rgn_miner_room"))])})
             for n2 in [1000, 1000000000]:
                 actions.append({"label": "RETURN %s" % ("ALL" if n2 > 100000 else _group(n2)), "call": _wa("rgn_return_leased", [n2]), "disabled": leased <= 0})
+    # v0.217 Service runs: load parts or miners at a store, unload at a site.
+    if world.has_method("runs_actions"):
+        var run_kind := String(b["kind"])
+        var run_site := int(b.get("site_idx", -1)) if run_kind == "site" else -1
+        var extra: Array = []
+        for raw in world.call("runs_actions", run_kind, run_site):
+            var ra: Dictionary = raw
+            extra.append({"label": String(ra["label"]), "call": _wa(String(ra["method"]), ra["args"])})
+        if not extra.is_empty():
+            actions = extra + actions
     _set_actions(actions)
+    if world.has_method("runs_place_note") and panel_msg.text == "":
+        panel_msg.text = String(world.call("runs_place_note", String(b["kind"]), int(b.get("site_idx", -1)) if String(b["kind"]) == "site" else -1))
     if String(b["kind"]) == "tech_hub":
         panel_body.size.y = 120.0
         panel_grid.position.y = 166.0
@@ -1401,6 +1418,11 @@ func _process(delta: float) -> void:
                 travel_to(String(g["to"]))
                 break
     _update_hover(delta)
+    if world != null and world.has_method("runs_tick"):
+        # The rush clock runs while you drive, not while a panel is open.
+        if not panel.visible and not (is_instance_valid(ops_desk) and ops_desk.visible):
+            world.call("runs_tick", delta)
+        _runs_hud()
     queue_redraw()
 
 ## Same movement as HQ City (player_walker.gd): the walker slides along walls,
@@ -1409,7 +1431,10 @@ func _process(delta: float) -> void:
 func _step_walk(raw: Vector2, delta: float) -> void:
     walker.facing = facing
     var was_at := rep_pos
+    var speed_before: float = walker.velocity.length()
     rep_pos = walker.tick(delta, rep_pos, raw, self)
+    if world != null and world.has_method("runs_motion") and bool(world.call("runs_motion", speed_before, walker.velocity.length())):
+        _flash("BUMP! Cargo at %d%%." % int(roundf(float((world.call("runs_cargo") as Dictionary).get("condition", 1.0)) * 100.0)))
     if world != null and world.has_method("vehicle_add_distance"):
         world.call("vehicle_add_distance", (rep_pos - was_at).length())
     facing = walker.facing
@@ -1659,6 +1684,10 @@ func _unhandled_input(event: InputEvent) -> void:
                 get_viewport().set_input_as_handled()
             KEY_G:
                 _toggle_world_map()
+                get_viewport().set_input_as_handled()
+            KEY_J, KEY_K:
+                if get_viewport().gui_get_focus_owner() == null:
+                    open_ops_desk("service" if k.keycode == KEY_J else "market")
                 get_viewport().set_input_as_handled()
             KEY_MINUS, KEY_KP_SUBTRACT:
                 set_zoom_index(zoom_index - 1)
@@ -2455,6 +2484,33 @@ func _flash(text: String) -> void:
     flash_time = 2.5
     if panel.visible:
         panel_msg.text = text
+
+## v0.217 The market and service desk, opened over this map.
+const OpsDesk = preload("res://scripts/ops_desk.gd")
+var ops_desk: CanvasLayer
+var runs_hud: Label
+
+func _runs_hud() -> void:
+    if not is_instance_valid(runs_hud):
+        runs_hud = Label.new()
+        runs_hud.position = Vector2(300.0, 118.0)
+        runs_hud.size = Vector2(840.0, 24.0)
+        runs_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        runs_hud.add_theme_font_size_override("font_size", 14)
+        runs_hud.add_theme_color_override("font_color", Color("ffcf72"))
+        runs_hud.add_theme_color_override("font_outline_color", Color.BLACK)
+        runs_hud.add_theme_constant_override("outline_size", 5)
+        runs_hud.set_meta("neon_skip", true)
+        ui.add_child(runs_hud)
+    runs_hud.text = String(world.call("runs_status_line"))
+
+func open_ops_desk(which: String) -> void:
+    if world == null:
+        return
+    if not is_instance_valid(ops_desk):
+        ops_desk = OpsDesk.new(world)
+        add_child(ops_desk)
+    ops_desk.call("open", which)
 
 func open_vehicle_shop() -> void:
     if world == null:
