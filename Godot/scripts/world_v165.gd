@@ -5414,7 +5414,7 @@ func tutorial_finished(pages_seen: int) -> void:
     _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
 
 func _walk_input() -> Vector2:
-    if tutorial_talking() or franchise_open():
+    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible):
         return Vector2.ZERO
     return super._walk_input()
 
@@ -7797,6 +7797,12 @@ func _try_install_wardrobe() -> void:
             (child as Button).position.y += 88.0
     _add_menu_button("DIFFICULTY: %s" % diff_label(), 538.0, Callable(self, "open_difficulty"))
     _add_menu_button("MARKET & SERVICE DESK  [K / J]", 582.0, Callable(self, "open_ops_desk").bind("market"))
+    # v0.218 The picture shop catalog.
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("SHOP CATALOG  [B]", 626.0, Callable(self, "open_shop_catalog").bind("ALL"))
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -7954,6 +7960,10 @@ func _unhandled_input(event: InputEvent) -> void:
         var k := event as InputEventKey
         if k.pressed and not k.echo and (k.keycode == KEY_J or k.keycode == KEY_K) and get_viewport().gui_get_focus_owner() == null:
             open_ops_desk("service" if k.keycode == KEY_J else "market")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_B and get_viewport().gui_get_focus_owner() == null:
+            open_shop_catalog()
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and k.keycode == KEY_V and get_viewport().gui_get_focus_owner() == null:
@@ -8646,7 +8656,8 @@ func runs_place_note(kind: String, site_idx: int) -> String:
     return " ".join(lines)
 
 func _runs_hud_process(delta: float) -> void:
-    var paused := (is_instance_valid(ops_desk) and ops_desk.visible) or (is_instance_valid(dialog_panel) and dialog_panel.visible)
+    var paused := (is_instance_valid(ops_desk) and ops_desk.visible) or (is_instance_valid(dialog_panel) and dialog_panel.visible) \
+        or (is_instance_valid(shop_catalog) and shop_catalog.visible)
     if not paused:
         runs_tick(delta)
     if not is_instance_valid(runs_layer):
@@ -8664,3 +8675,204 @@ func _runs_hud_process(delta: float) -> void:
         runs_label.set_meta("neon_skip", true)
         runs_layer.add_child(runs_label)
     runs_label.text = runs_status_line()
+
+# ==========================================================================
+# v0.218 The shop catalog: every item you can buy, by category, with a
+# picture (scripts/shop_catalog.gd draws the panel, catalog_art.gd the art).
+# ==========================================================================
+
+const SHOP_CATALOG = preload("res://scripts/shop_catalog.gd")
+const SHOP_DATA = preload("res://systems/shop_catalog_data.gd")
+var shop_catalog: CanvasLayer
+
+func open_shop_catalog(category: String = "") -> void:
+    if not is_instance_valid(shop_catalog):
+        shop_catalog = SHOP_CATALOG.new(self)
+        add_child(shop_catalog)
+    shop_catalog.call("open", category)
+
+## Every buyable thing as a catalog entry: ASIC models, infrastructure and
+## vehicles. Each carries its picture id, price, spec rows, what you own and
+## the buttons it offers ({label, op, arg, enabled}).
+func shop_entries() -> Array:
+    var out: Array = []
+    out.append_array(_shop_asic_entries())
+    out.append_array(_shop_item_entries())
+    out.append_array(_shop_vehicle_entries())
+    return out
+
+func shop_entry(key: String) -> Dictionary:
+    for e in shop_entries():
+        if String((e as Dictionary)["key"]) == key:
+            return e
+    return {}
+
+func _shop_asic_entries() -> Array:
+    var out: Array = []
+    if player.is_empty() or not player.has("machine_tier"):
+        return out
+    _asic_sync()
+    var cooling := int(player.get("cooling_level", 0))
+    var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+    var room := rgn_miner_room()
+    var owned := {}
+    for lot in player.get("asic_lots", []):
+        owned[String((lot as Dictionary)["id"])] = int(owned.get(String((lot as Dictionary)["id"]), 0)) + int((lot as Dictionary)["count"])
+    for raw in AsicCatalog.on_sale(_asic_models(), 2):
+        var m: Dictionary = raw
+        var id := String(m["id"])
+        player["asic_model"] = id
+        # A model the site can't cool yet isn't on sale, so scale the price
+        # of whatever the Supply Port would sell instead.
+        var unit := _rgn_unit_price() * _asic_list_price(m) / maxf(1.0, _asic_list_price(_asic_buy_model()))
+        player["asic_model"] = keep
+        var q := _shop_asic_quote(m, unit)
+        var ok_cooling := AsicCatalog.cooling_ok(m, cooling)
+        var cash := float(player.get("cash", 0.0))
+        var specs: Array = [
+            ["Maker", "%s  •  %d%s" % [String(m["maker"]), int(m["year"]), "  (projected)" if bool(m.get("projected", false)) else ""]],
+            ["Cooling", String(m["cooling"]).capitalize()],
+            ["Hashrate", "%s TH/s" % SHOP_DATA._num(float(m["th"]))],
+            ["Power", "%.2f kW" % float(m["kw"])],
+            ["Efficiency", "%.1f J/TH" % float(m["jth"])],
+            ["Profit now", "%s / day each" % _rgn_money(float(q["now"]["profit"]))],
+            ["After the next halving", "%s / day each" % _rgn_money(float(q["after_cut"]["profit"]))],
+        ]
+        var payback := float(q["now"].get("payback_days", -1.0))
+        specs.append(["Payback", ("%d days" % roundi(payback)) if payback > 0.0 and payback < 3650.0 else "never at today's prices"])
+        var lock := "" if ok_cooling else "Needs top-level cooling on your sites first."
+        var actions: Array = []
+        for n in [1, 10, 100]:
+            actions.append({"label": "BUY %d" % n, "op": "asic_buy", "arg": n, "enabled": ok_cooling and room > 0 and cash >= unit})
+        actions.append({"label": "FILL ROOM (%s)" % _rgn_group(room), "op": "asic_buy", "arg": room, "enabled": ok_cooling and room > 0 and cash >= unit})
+        var desc := "%s %s miner. %s" % [String(m["maker"]) if not bool(m.get("projected", false)) else "A projected next-generation", String(m["cooling"]),
+            String(SHOP_COOLING_NOTES.get(String(m["cooling"]), ""))]
+        out.append({"key": "asic:" + id, "kind": "asic", "id": id, "cat": "MINERS", "name": String(m["name"]), "price": unit,
+            "art": "asic_" + String(m["cooling"]), "maker": String(m["maker"]), "tag": "%s TH/s  •  %.1f J/TH" % [SHOP_DATA._num(float(m["th"])), float(m["jth"])],
+            "specs": specs, "desc": desc, "lock": lock, "selected": id == keep,
+            "owned": "You run %s. Room for %s more (machine slots and power)." % [_rgn_group(int(owned.get(id, 0))), _rgn_group(room)],
+            "owned_count": int(owned.get(id, 0)), "actions": actions})
+    return out
+
+const SHOP_COOLING_NOTES := {
+    "air": "Fans pull air through three hashboards: the cheapest to run on any site.",
+    "hydro": "Cold plates on every chip, fed by a water loop: the most hash per unit.",
+    "immersion": "No fans: the boards sit in dielectric fluid, which runs them cooler and quieter.",
+}
+
+func _shop_asic_quote(model: Dictionary, unit: float) -> Dictionary:
+    var reward := block_subsidy_btc + average_fees_btc
+    var kw := float(model["kw"]) * 1.06
+    return {"now": RunEconomy.machine_quote(float(model["th"]), kw, unit, _effective_power_cost(), btc_price, network_hashrate_th, reward, _uptime()),
+        "after_cut": RunEconomy.machine_quote(float(model["th"]), kw, unit, _effective_power_cost(), btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())}
+
+func _shop_item_entries() -> Array:
+    var out: Array = []
+    if infrastructure_inventory == null:
+        return out
+    var cash := float(player.get("cash", 0.0))
+    for res in infrastructure_inventory.catalog_resources():
+        var id := String(res.get("id"))
+        if id in SHOP_DATA.HIDDEN_ITEMS:
+            continue
+        var item: Dictionary = infrastructure_inventory.item(id)
+        var price := float(item["price"])
+        var stored: int = infrastructure_inventory.stored_quantity(id)
+        var deployed: int = infrastructure_inventory.deployed_quantity(id)
+        var deployable := bool(item.get("deployable", true))
+        var specs: Array = SHOP_DATA.effect_lines(item.merged({"power_output_mw": res.get("power_output_mw"), "capacity_factor": res.get("capacity_factor"),
+            "cooling_capacity_mw": res.get("cooling_capacity_mw"), "uptime_bonus": res.get("uptime_bonus"), "power_cost_delta": res.get("power_cost_delta"),
+            "effect_amount": res.get("effect_amount")}, true))
+        var upkeep := float(res.get("maintenance"))
+        if upkeep > 0.0:
+            specs.append(["Upkeep", "%s a quarter" % _rgn_money(upkeep)])
+        var actions: Array = []
+        var lock := ""
+        if deployable:
+            var pad_ok := not (id in DEDICATED_POWER_ART) or _dedicated_power_pad_available(id)
+            if not pad_ok:
+                lock = "No clear campus pad for another one."
+            actions.append({"label": "BUY + DEPLOY", "op": "item_deploy_buy", "arg": 1, "enabled": cash >= price and pad_ok})
+            actions.append({"label": "BUY TO STORAGE", "op": "item_store_buy", "arg": 1, "enabled": cash >= price})
+            if stored > 0:
+                actions.append({"label": "DEPLOY STORED", "op": "item_deploy", "arg": 1, "enabled": pad_ok})
+        else:
+            actions.append({"label": "BUY", "op": "item_store_buy", "arg": 1, "enabled": cash >= price})
+        var art := String(SHOP_DATA.ART_ALIAS.get(id, id))
+        out.append({"key": "item:" + id, "kind": "item", "id": id, "cat": String(item["category"]), "name": String(item["name"]), "price": price,
+            "art": art, "tag": String(specs[0][1]) if not specs.is_empty() else "", "specs": specs,
+            "desc": SHOP_DATA.blurb(id, String(res.get("description"))), "lock": lock,
+            "owned": ("You have %d deployed and %d in storage." % [deployed, stored]) if deployable else ("Owned." if deployed > 0 else "Not owned."),
+            "owned_count": deployed + stored, "actions": actions})
+    return out
+
+func _shop_vehicle_entries() -> Array:
+    var out: Array = []
+    var owned := vehicle_owned()
+    var riding := vehicle_riding()
+    var cash := float(player.get("cash", 0.0))
+    for kind in VEHICLES.ORDER:
+        var v := VEHICLES.info(String(kind))
+        var have := owned.has(kind)
+        var specs: Array = [
+            ["Top speed", UNITS.speed(VEHICLES.top_kmh(String(kind)))],
+            ["Speed on the map", "%.1f× walking" % VEHICLES.speed(String(kind))],
+            ["Cargo", "%d crate%s (%d miners)" % [VEHICLES.cargo(String(kind)), "" if VEHICLES.cargo(String(kind)) == 1 else "s", VEHICLES.cargo(String(kind)) * VEHICLES.MINERS_PER_CRATE]],
+            ["Upkeep", "%s a year" % _rgn_money(VEHICLES.upkeep(String(kind)))],
+            ["Fuel", UNITS.per_distance(VEHICLES.fuel_per_km(String(kind)))],
+        ]
+        var actions: Array = []
+        if not have:
+            actions.append({"label": "BUY", "op": "vehicle_buy", "arg": 0, "enabled": cash >= float(v["price"])})
+        elif riding != kind:
+            actions.append({"label": "RIDE IT", "op": "vehicle_ride", "arg": 0, "enabled": true})
+        out.append({"key": "vehicle:" + String(kind), "kind": "vehicle", "id": String(kind), "cat": "VEHICLES", "name": String(v["name"]), "price": float(v["price"]),
+            "art": "vehicle", "color": vehicle_color(String(kind)) if have else Color(v["color"]), "tag": "%s top  •  %d crates" % [UNITS.speed(VEHICLES.top_kmh(String(kind))), VEHICLES.cargo(String(kind))],
+            "specs": specs, "desc": String(v["blurb"]), "lock": "",
+            "owned": ("Yours, and you're riding it." if riding == kind else "Yours: in the garage.") if have else "Not owned.",
+            "owned_count": 1 if have else 0, "actions": actions})
+    return out
+
+## Runs one catalog button. Returns the line for the status bar.
+func shop_buy(key: String, op: String, arg: int = 1) -> String:
+    var id := key.get_slice(":", 1)
+    var msg := ""
+    match op:
+        "asic_buy":
+            var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+            player["asic_model"] = id
+            msg = rgn_buy_miners(maxi(1, arg))
+            # The pick stays: the Supply Port now sells this model too.
+            if not msg.begins_with("Installed"):
+                player["asic_model"] = keep
+        "item_deploy_buy", "item_store_buy", "item_deploy":
+            var item: Dictionary = infrastructure_inventory.item(id)
+            if item.is_empty():
+                return "Unknown item."
+            if op != "item_store_buy" and id in DEDICATED_POWER_ART and not _dedicated_power_pad_available(id):
+                return "No clear campus pad is available. No cash was charged."
+            var ok := false
+            match op:
+                "item_deploy_buy": ok = infrastructure_inventory.purchase_and_deploy(id, player, 1)
+                "item_store_buy": ok = infrastructure_inventory.purchase(id, player, 1)
+                "item_deploy": ok = infrastructure_inventory.deploy(id, player, 1)
+            _refresh_ui()
+            if has_method("_refresh_energy_status"):
+                call("_refresh_energy_status")
+            queue_redraw()
+            if not ok:
+                msg = "Not done: need %s, or no room to deploy it." % _rgn_money(float(item["price"])) if op != "item_deploy" else "Couldn't deploy it: no room on the campus."
+            elif op == "item_deploy":
+                msg = "Deployed a %s from storage." % String(item["name"])
+            elif op == "item_store_buy" and bool(item.get("deployable", true)):
+                msg = "Bought a %s for %s. It's in storage." % [String(item["name"]), _rgn_money(float(item["price"]))]
+            else:
+                msg = "Bought a %s for %s%s." % [String(item["name"]), _rgn_money(float(item["price"])), " and deployed it" if bool(item.get("deployable", true)) else ""]
+        "vehicle_buy":
+            msg = vehicle_buy(id)
+        "vehicle_ride":
+            msg = vehicle_ride(id)
+        _:
+            msg = "Nothing to do."
+    _refresh_ui()
+    return msg

@@ -1385,7 +1385,7 @@ func _process(delta: float) -> void:
     var typing := get_viewport().gui_get_focus_owner() != null
     if world != null:
         walker.speed_scale = float(world.call("vehicle_speed_scale"))
-    if not typing and not world_map.visible:
+    if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
         if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -1420,7 +1420,7 @@ func _process(delta: float) -> void:
     _update_hover(delta)
     if world != null and world.has_method("runs_tick"):
         # The rush clock runs while you drive, not while a panel is open.
-        if not panel.visible and not (is_instance_valid(ops_desk) and ops_desk.visible):
+        if not panel.visible and not (is_instance_valid(ops_desk) and ops_desk.visible) and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
             world.call("runs_tick", delta)
         _runs_hud()
     queue_redraw()
@@ -1688,6 +1688,10 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_J, KEY_K:
                 if get_viewport().gui_get_focus_owner() == null:
                     open_ops_desk("service" if k.keycode == KEY_J else "market")
+                get_viewport().set_input_as_handled()
+            KEY_B:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    open_shop_catalog()
                 get_viewport().set_input_as_handled()
             KEY_MINUS, KEY_KP_SUBTRACT:
                 set_zoom_index(zoom_index - 1)
@@ -2511,6 +2515,18 @@ func open_ops_desk(which: String) -> void:
         ops_desk = OpsDesk.new(world)
         add_child(ops_desk)
     ops_desk.call("open", which)
+
+## v0.218 The picture shop catalog, over the map.
+const ShopCatalog = preload("res://scripts/shop_catalog.gd")
+var shop_catalog: CanvasLayer
+
+func open_shop_catalog(category: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(shop_catalog):
+        shop_catalog = ShopCatalog.new(world)
+        add_child(shop_catalog)
+    shop_catalog.call("open", category)
 
 func open_vehicle_shop() -> void:
     if world == null:

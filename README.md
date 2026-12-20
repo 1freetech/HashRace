@@ -44,6 +44,8 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.218 adds a picture shop catalog. Press B, or open MENU > SHOP CATALOG, in HQ City or on any region map. Every item you can buy (all 19 ASIC models, the infrastructure, and the 7 vehicles) is sorted into ten categories. Each card shows a picture, its key stat and its price, and you can sort by price or name. Picking a card opens a large animated picture with full specs, a short buyer's guide, what you already own and the buy buttons. Items that have campus art use it; every miner and every item without art has its own detailed drawing. See docs/SHOP_CATALOG.md.
+
 v0.217 adds difficulty, a hashprice market and service runs.
 
 - **Difficulty.** Pick Easy, Medium, Hard or Expert, or set nine sliders yourself: starting cash, market swings, power and hardware prices, loan interest, rival strength, crises, breakdowns and rush time. Choose at campaign setup or later from MENU > DIFFICULTY.
