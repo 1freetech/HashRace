@@ -312,14 +312,14 @@ func _init(world_node: Node) -> void:
     cat_box = VBoxContainer.new()
     cat_box.position = Vector2(16.0, 60.0)
     cat_box.size = Vector2(176.0, 780.0)
-    cat_box.add_theme_constant_override("separation", 5)
+    cat_box.add_theme_constant_override("separation", 4)
     panel.add_child(cat_box)
     for row in Data.CATEGORIES:
         var b := Button.new()
         b.toggle_mode = true
         b.set_meta("neon_skip", true)
         b.focus_mode = Control.FOCUS_NONE
-        b.custom_minimum_size = Vector2(176.0, 48.0)
+        b.custom_minimum_size = Vector2(176.0, 44.0)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         b.add_theme_font_size_override("font_size", 15)
         b.pressed.connect(set_category.bind(String(row[0])))
@@ -344,11 +344,19 @@ func _init(world_node: Node) -> void:
     panel.add_child(quote_button)
     compare_button = Button.new()
     compare_button.position = Vector2(694.0, 58.0)
-    compare_button.size = Vector2(150.0, 34.0)
+    compare_button.size = Vector2(124.0, 34.0)
     compare_button.focus_mode = Control.FOCUS_NONE
     compare_button.pressed.connect(open_compare)
     panel.add_child(compare_button)
-    count_label = _label(panel, Vector2(852.0, 64.0), Vector2(100.0, 24.0), 13, Color("9aa6b0"))
+    var board := Button.new()
+    board.text = "LEADERBOARD [L]"
+    board.position = Vector2(824.0, 58.0)
+    board.size = Vector2(130.0, 34.0)
+    board.focus_mode = Control.FOCUS_NONE
+    board.add_theme_font_size_override("font_size", 12)
+    board.pressed.connect(_open_board)
+    panel.add_child(board)
+    count_label = _label(panel, Vector2(22.0, 42.0), Vector2(200.0, 18.0), 12, Color("9aa6b0"))
     var hint := _label(panel, Vector2(16.0, 740.0), Vector2(176.0, 120.0), 12, Color("8a96a0"))
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     hint.text = "Arrows move, Tab changes category, P pins to compare, Esc closes."
@@ -399,7 +407,7 @@ func _init(world_node: Node) -> void:
     d_actions.add_theme_constant_override("h_separation", 8)
     d_actions.add_theme_constant_override("v_separation", 8)
     flow.add_child(d_actions)
-    status = _label(panel, Vector2(dx, 816.0), Vector2(dw - 130.0, 46.0), 13, Color("ffcf72"))
+    status = _label(panel, Vector2(dx, 808.0), Vector2(dw - 130.0, 58.0), 12, Color("ffcf72"))
     status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     var close := Button.new()
     close.text = "CLOSE [Esc]"
@@ -518,7 +526,7 @@ func refresh() -> void:
     for e in shown:
         var card := Card.new()
         grid.add_child(card)
-        card.setup(e, Data.category_color(String(e["cat"])), "SELL" if String(e["kind"]) == "sellback" else _money(float(e["price"])))
+        card.setup(e, Data.category_color(String(e["cat"])), _price_text(e))
         card.pressed.connect(select.bind(String(e["key"])))
         cards.append(card)
         if String(e["key"]) == keep:
@@ -576,7 +584,7 @@ func _show_detail(e: Dictionary) -> void:
     d_name.text = String(e["name"])
     d_cat.text = Data.category_label(String(e["cat"]))
     d_cat.add_theme_color_override("font_color", col)
-    d_price.text = "" if String(e["kind"]) == "sellback" else _money(float(e["price"])) + (" each" if String(e["kind"]) in ["asic", "used"] else "")
+    d_price.text = "" if String(e["kind"]) == "sellback" or _price_text(e) == "YOURS" else _money(float(e["price"])) + (" each" if String(e["kind"]) in ["asic", "used"] else "")
     d_price.add_theme_color_override("font_color", col.lightened(0.15))
     for row in e.get("specs", []):
         var k := Label.new()
@@ -644,6 +652,9 @@ func _show_detail(e: Dictionary) -> void:
 func act(key: String, op: String, arg: int) -> void:
     if world == null or not world.has_method("shop_buy"):
         return
+    if op == "open_leaderboard":
+        _open_board()
+        return
     var msg := String(world.call("shop_buy", key, op, arg))
     selected_key = key
     refresh()
@@ -683,6 +694,9 @@ func _unhandled_input(event: InputEvent) -> void:
         KEY_P:
             if not k.echo and selected_key != "":
                 toggle_pin(selected_key)
+        KEY_L:
+            if not k.echo:
+                _open_board()
         KEY_LEFT, KEY_A:
             _move(-1)
         KEY_RIGHT, KEY_D:
@@ -971,3 +985,21 @@ func cycle_quote() -> void:
 func _move_on_campus(id: String) -> void:
     close_catalog()
     world.call("build_start", id)
+
+## Opens the financial leaderboard from wherever the catalog is: the world,
+## or a region map (whose own layer shows it there).
+func _open_board() -> void:
+    close_catalog()
+    var host := get_parent()
+    if host != null and host != world and host.has_method("open_leaderboard"):
+        host.call("open_leaderboard")
+    elif world != null:
+        world.call("open_leaderboard")
+
+## What a card shows as its price.
+func _price_text(e: Dictionary) -> String:
+    if String(e["kind"]) == "sellback":
+        return "SELL"
+    if String(e["kind"]) == "company" and int(e.get("owned_count", 0)) > 0:
+        return "YOURS"
+    return _money(float(e["price"]))

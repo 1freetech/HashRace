@@ -1385,7 +1385,8 @@ func _process(delta: float) -> void:
     var typing := get_viewport().gui_get_focus_owner() != null
     if world != null:
         walker.speed_scale = float(world.call("vehicle_speed_scale"))
-    if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
+    if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible) \
+            and not (is_instance_valid(leaderboard) and leaderboard.visible):
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
         if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -1692,6 +1693,13 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_B:
                 if get_viewport().gui_get_focus_owner() == null and not k.echo:
                     open_shop_catalog()
+                get_viewport().set_input_as_handled()
+            KEY_L:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(leaderboard) and leaderboard.visible:
+                        leaderboard.call("close")
+                    else:
+                        open_leaderboard()
                 get_viewport().set_input_as_handled()
             KEY_MINUS, KEY_KP_SUBTRACT:
                 set_zoom_index(zoom_index - 1)
@@ -2527,6 +2535,19 @@ func open_shop_catalog(category: String = "") -> void:
         shop_catalog = ShopCatalog.new(world)
         add_child(shop_catalog)
     shop_catalog.call("open", category)
+
+## v0.221 The financial leaderboard, over the map.
+const Leaderboard = preload("res://scripts/leaderboard.gd")
+var leaderboard: CanvasLayer
+
+func open_leaderboard() -> void:
+    if world == null:
+        return
+    if not is_instance_valid(leaderboard):
+        leaderboard = Leaderboard.new()
+        add_child(leaderboard)
+        leaderboard.call("setup", world)
+    leaderboard.call("open")
 
 func open_vehicle_shop() -> void:
     if world == null:

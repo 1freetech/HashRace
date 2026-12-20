@@ -16,6 +16,8 @@ const CATEGORIES: Array = [
     ["STRATEGIC", "STRATEGIC", Color("ce93d8")],
     ["USED", "USED & REFURB", Color("d7a86e")],
     ["VEHICLES", "VEHICLES", Color("ff7a1a")],
+    ["LAND", "LAND & LOTS", Color("c9ad74")],
+    ["COMPANIES", "COMPANIES", Color("ff5a7a")],
 ]
 
 ## Sort orders the SORT button cycles through.

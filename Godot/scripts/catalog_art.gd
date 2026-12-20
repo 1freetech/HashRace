@@ -43,7 +43,8 @@ const ENERGY_ART := {"gas_turbine": "gas_turbine", "hydro_turbine": "hydro_turbi
 ## Art ids drawn here.
 const DRAWN := ["asic_air", "asic_hydro", "asic_immersion", "microturbine", "immersion_tank", "pump_skid",
     "transformer_1mw", "transformer_5mw", "fire_system", "warehouse", "core_switch", "fiber", "monitoring",
-    "repair_lab", "spares", "thermal_camera", "semi_deal", "security", "wind_farm", "pdu"]
+    "repair_lab", "spares", "thermal_camera", "semi_deal", "security", "wind_farm", "pdu",
+    "land_site", "land_lot", "company"]
 
 ## Chassis colours by maker: [body, accent].
 const MAKER_COLORS := {
@@ -116,6 +117,9 @@ static func draw_item(c: CanvasItem, rect: Rect2, entry: Dictionary, t: float = 
         "security": _security(c, t)
         "wind_farm": _wind_farm(c, t)
         "pdu": _pdu(c, t)
+        "land_site": _land_site(c, entry, t)
+        "land_lot": _land_lot(c, entry, t)
+        "company": _company(c, entry, t)
         _: _crate_fallback(c)
     if entry.has("condition") and art.begins_with("asic_"):
         _wear(c, float(entry["condition"]))
@@ -872,3 +876,172 @@ static func _wear(c: CanvasItem, cond: float) -> void:
     c.draw_rect(tag, Color("d7a86e"))
     c.draw_rect(tag, Color("6b4a22"), false, 1.0)
     _text(c, tag.position + Vector2(6.0, 19.0), "REFURB %d%%" % roundi(cond * 100.0), 14, Color("2a1d0c"))
+
+# ---------------------------------------------------------------- v0.221 land and companies
+
+## The ground of a parcel seen at an angle: a quad from the front edge back.
+static func _parcel(c: CanvasItem, ground: Color) -> PackedVector2Array:
+    var quad := PackedVector2Array([Vector2(34.0, 64.0), Vector2(214.0, 64.0), Vector2(236.0, 150.0), Vector2(6.0, 150.0)])
+    c.draw_colored_polygon(quad, ground)
+    # Mown stripes and tufts.
+    for i in range(9):
+        var v := float(i) / 9.0
+        var y := lerpf(66.0, 148.0, v)
+        var x0 := lerpf(34.0, 6.0, v)
+        var x1 := lerpf(214.0, 236.0, v)
+        c.draw_line(Vector2(x0 + 2.0, y), Vector2(x1 - 2.0, y), ground.lightened(0.07) if i % 2 == 0 else ground.darkened(0.06), 3.0)
+    for i in range(26):
+        var tx := 20.0 + fmod(float(i) * 37.3, 200.0)
+        var ty := 74.0 + fmod(float(i) * 23.7, 70.0)
+        c.draw_line(Vector2(tx, ty), Vector2(tx - 1.5, ty - 4.0), ground.darkened(0.25), 1.0)
+        c.draw_line(Vector2(tx, ty), Vector2(tx + 1.5, ty - 4.0), ground.darkened(0.25), 1.0)
+    return quad
+
+static func _stake(c: CanvasItem, p: Vector2, t: float) -> void:
+    c.draw_line(p, p + Vector2(0.0, -16.0), Color("d9c7a0"), 2.0)
+    var wave := sin(t * 4.0 + p.x) * 1.5
+    c.draw_colored_polygon(PackedVector2Array([p + Vector2(1.0, -16.0), p + Vector2(10.0, -13.0 + wave), p + Vector2(1.0, -10.0)]), Color("ff7a1a"))
+
+static func _dashed(c: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+    for i in range(pts.size()):
+        var a := pts[i]
+        var b := pts[(i + 1) % pts.size()]
+        var n := int(a.distance_to(b) / 8.0)
+        for k in range(0, n, 2):
+            c.draw_line(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.5)
+
+static func _sale_sign(c: CanvasItem, p: Vector2, line1: String, line2: String, col: Color) -> void:
+    c.draw_rect(Rect2(p.x - 2.0, p.y - 34.0, 4.0, 36.0), Color("6b4a2a"))
+    c.draw_rect(Rect2(p.x - 30.0, p.y - 58.0, 60.0, 30.0), Color("f4f1e8"))
+    c.draw_rect(Rect2(p.x - 30.0, p.y - 58.0, 60.0, 30.0), col, false, 2.0)
+    c.draw_rect(Rect2(p.x - 30.0, p.y - 58.0, 60.0, 9.0), col)
+    _text(c, Vector2(p.x - 26.0, p.y - 51.0), line1, 7, Color.WHITE)
+    _text(c, Vector2(p.x - 26.0, p.y - 35.0), line2, 9, Color("1d2228"))
+
+static func _pole_line(c: CanvasItem, y: float) -> void:
+    var tops: Array = []
+    for i in range(5):
+        var x := 18.0 + i * 52.0
+        c.draw_line(Vector2(x, y), Vector2(x, y - 34.0), Color("5a4630"), 2.0)
+        c.draw_line(Vector2(x - 7.0, y - 30.0), Vector2(x + 7.0, y - 30.0), Color("5a4630"), 2.0)
+        tops.append(Vector2(x, y - 30.0))
+    for i in range(tops.size() - 1):
+        var a: Vector2 = tops[i]
+        var b: Vector2 = tops[i + 1]
+        for side in [-6.0, 6.0]:
+            var pts := PackedVector2Array()
+            for k in range(9):
+                var u := float(k) / 8.0
+                pts.append(a.lerp(b, u) + Vector2(side, sin(u * PI) * 4.0))
+            c.draw_polyline(pts, Color("20262b"), 1.0)
+
+static func _pine(c: CanvasItem, p: Vector2, h: float, col: Color) -> void:
+    c.draw_rect(Rect2(p.x - 1.5, p.y - 4.0, 3.0, 5.0), Color("4b3522"))
+    for k in range(3):
+        var w := h * (0.42 - k * 0.1)
+        var y := p.y - 3.0 - k * h * 0.26
+        c.draw_colored_polygon(PackedVector2Array([Vector2(p.x - w, y), Vector2(p.x + w, y), Vector2(p.x, y - h * 0.45)]), col.darkened(k * 0.08))
+
+static func _land_site(c: CanvasItem, entry: Dictionary, t: float) -> void:
+    var biome := String(entry.get("biome", ""))
+    var ground: Color = entry.get("color", Color("8a7b48"))
+    # Sky and the horizon behind the parcel.
+    c.draw_rect(Rect2(0.0, 0.0, 240.0, 64.0), Color("1c2a3a"))
+    c.draw_rect(Rect2(0.0, 40.0, 240.0, 24.0), Color("2b3d4f"))
+    if biome == "hydro":
+        c.draw_colored_polygon(PackedVector2Array([Vector2(0, 64), Vector2(60, 34), Vector2(120, 64)]), Color("3b4f5e"))
+        c.draw_colored_polygon(PackedVector2Array([Vector2(90, 64), Vector2(170, 26), Vector2(240, 64)]), Color("34485a"))
+    else:
+        c.draw_colored_polygon(PackedVector2Array([Vector2(0, 64), Vector2(0, 52), Vector2(50, 46), Vector2(110, 54), Vector2(170, 44), Vector2(240, 50), Vector2(240, 64)]), ground.darkened(0.45))
+    _pole_line(c, 64.0)
+    var quad := _parcel(c, ground)
+    match biome:
+        "hydro":
+            c.draw_colored_polygon(PackedVector2Array([Vector2(150, 64), Vector2(176, 64), Vector2(236, 128), Vector2(236, 150), Vector2(206, 150)]), Color("3d7fa6"))
+            for i in range(4):
+                var y := 80.0 + i * 16.0 + fmod(t * 8.0, 16.0)
+                c.draw_line(Vector2(170.0 + (y - 64.0) * 0.7, y), Vector2(178.0 + (y - 64.0) * 0.7, y), Color("9fd3f0"), 1.0)
+        "flare":
+            c.draw_rect(Rect2(178.0, 54.0, 4.0, 40.0), Color("5d6166"))
+            var flick := 4.0 + sin(t * 9.0) * 2.0
+            c.draw_colored_polygon(PackedVector2Array([Vector2(176, 54), Vector2(184, 54), Vector2(180, 54 - 10 - flick)]), Color("ffb02e"))
+            c.draw_colored_polygon(PackedVector2Array([Vector2(178, 54), Vector2(182, 54), Vector2(180, 54 - 5 - flick * 0.5)]), Color("fff0a0"))
+        "cold", "forest", "timber":
+            for i in range(6):
+                _pine(c, Vector2(164.0 + i * 12.0, 96.0 + (i % 2) * 10.0), 26.0, Color("2f5a3a"))
+        _:
+            # Wind country: turbines on the far edge.
+            for i in range(3):
+                var base := Vector2(150.0 + i * 30.0, 70.0)
+                c.draw_line(base, base + Vector2(0.0, -40.0), Color("e9edf0"), 2.0)
+                var hub := base + Vector2(0.0, -40.0)
+                for b in range(3):
+                    var a := t * 2.0 + i + TAU * b / 3.0
+                    c.draw_line(hub, hub + Vector2(cos(a), sin(a)) * 13.0, Color("f4f6f7"), 1.5)
+    _dashed(c, quad, Color(1, 1, 1, 0.7))
+    for p in quad:
+        _stake(c, p + Vector2(0.0, -1.0), t)
+    var owned := int(entry.get("owned_count", 0)) > 0
+    _sale_sign(c, Vector2(76.0, 132.0), "LAND", "SOLD" if owned else "FOR SALE", Color("64ff8c") if owned else Color("e34b4b"))
+
+static func _land_lot(c: CanvasItem, entry: Dictionary, t: float) -> void:
+    # A city lot: skyline behind, a curb and sidewalk in front.
+    c.draw_rect(Rect2(0.0, 0.0, 240.0, 64.0), Color("1b2633"))
+    var heights := [30.0, 44.0, 22.0, 52.0, 36.0, 26.0, 48.0, 32.0]
+    for i in range(heights.size()):
+        var h: float = heights[i]
+        var r := Rect2(i * 30.0, 64.0 - h, 26.0, h)
+        c.draw_rect(r, Color("2c3b4b"))
+        for wy in range(int(h / 8.0)):
+            for wx in range(3):
+                var lit := fmod(float(i * 7 + wy * 3 + wx) + floorf(t * 0.5), 5.0) < 2.0
+                c.draw_rect(Rect2(r.position.x + 3.0 + wx * 8.0, r.position.y + 3.0 + wy * 8.0, 4.0, 4.0), Color("ffd37a") if lit else Color("3b4c5e"))
+    var quad := _parcel(c, entry.get("color", Color("5f9b4c")))
+    for i in range(3):
+        var p := Vector2(196.0 - i * 18.0, 84.0 + i * 6.0)
+        c.draw_rect(Rect2(p.x - 1.5, p.y, 3.0, 8.0), Color("4b3522"))
+        c.draw_circle(p, 9.0, Color("3f7a3a"))
+        c.draw_circle(p + Vector2(-3.0, -3.0), 5.0, Color("57964f"))
+    c.draw_rect(Rect2(0.0, 150.0, 240.0, 8.0), Color("9aa3aa"))
+    c.draw_rect(Rect2(0.0, 158.0, 240.0, 12.0), Color("3a4148"))
+    for i in range(6):
+        c.draw_rect(Rect2(10.0 + i * 40.0, 163.0, 20.0, 2.0), Color("e9d38a"))
+    _dashed(c, quad, Color(1, 1, 1, 0.65))
+    for p in quad:
+        _stake(c, p + Vector2(0.0, -1.0), t)
+    var owned := int(entry.get("owned_count", 0)) > 0
+    _sale_sign(c, Vector2(70.0, 134.0), "LOT %s" % String(entry.get("id", "")), "YOURS" if owned else "FOR SALE", Color("64ff8c") if owned else Color("2f7fd8"))
+
+static func _company(c: CanvasItem, entry: Dictionary, t: float) -> void:
+    var col: Color = entry.get("color", Color("5ab0ff"))
+    var name := String(entry.get("name", "CO"))
+    c.draw_rect(Rect2(0.0, 0.0, 240.0, 150.0), Color("17212c"))
+    _shadow(c, 120.0, 152.0, 104.0)
+    # Low wing, then the glass tower with the company colour in its glazing.
+    var d := Vector2(22.0, -12.0)
+    _block(c, 22.0, 102.0, 186.0, 48.0, d, Color("8d969d"))
+    _block(c, 70.0, 22.0, 86.0, 128.0, d, col.darkened(0.45))
+    for row in range(11):
+        for colm in range(5):
+            var lit := fmod(float(row * 5 + colm) * 1.7 + floorf(t * 0.7), 4.0) < 2.6
+            c.draw_rect(Rect2(75.0 + colm * 16.0, 28.0 + row * 10.0, 12.0, 6.0), col.lightened(0.35) if lit else col.darkened(0.15))
+    for i in range(10):
+        c.draw_rect(Rect2(28.0 + i * 17.0, 114.0, 12.0, 8.0), Color("cfe6f5"))
+    c.draw_rect(Rect2(102.0, 128.0, 22.0, 22.0), Color("26313a"))
+    # Rooftop logo and the name board.
+    var initials := ""
+    for word in name.split(" ", false):
+        initials += word.substr(0, 1).to_upper()
+    var top := _top_pt(70.0, 22.0, 86.0, d, 0.5, 0.5)
+    c.draw_circle(top + Vector2(0.0, -12.0), 11.0, col)
+    _text(c, top + Vector2(-8.0, -8.0), initials.substr(0, 2), 10, Color("0b0f14"))
+    c.draw_rect(Rect2(26.0, 86.0, 40.0, 12.0), Color("0d1218"))
+    _text(c, Vector2(29.0, 95.0), name.substr(0, 8).to_upper(), 6, col)
+    # Ticker along the foot.
+    c.draw_rect(Rect2(0.0, 152.0, 240.0, 18.0), Color("0b0f14"))
+    var band := String(entry.get("band", "STABLE"))
+    var up := band in ["STABLE", "STRONG", "DOMINANT"]
+    var tick := "%s  %s  %s" % [initials, "+" if up else "-", band]
+    var x := 240.0 - fmod(t * 30.0, 300.0)
+    _text(c, Vector2(x, 165.0), tick, 10, Color("64ff8c") if up else Color("ff5a5a"))
+    _text(c, Vector2(x + 300.0, 165.0), tick, 10, Color("64ff8c") if up else Color("ff5a5a"))

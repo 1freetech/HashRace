@@ -2594,6 +2594,7 @@ func _end_quarter() -> void:
         _hp_after_settle(advanced)
         _runs_after_settle(advanced)
         _shop_after_settle(advanced)
+        val_sample()
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -5421,7 +5422,8 @@ func tutorial_finished(pages_seen: int) -> void:
     _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
 
 func _walk_input() -> Vector2:
-    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active:
+    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
+            or (is_instance_valid(leaderboard) and leaderboard.visible):
         return Vector2.ZERO
     return super._walk_input()
 
@@ -7986,6 +7988,13 @@ func _unhandled_input(event: InputEvent) -> void:
             open_ops_desk("service" if k.keycode == KEY_J else "market")
             get_viewport().set_input_as_handled()
             return
+        if k.pressed and not k.echo and k.keycode == KEY_L and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(leaderboard) and leaderboard.visible:
+                leaderboard.call("close")
+            else:
+                open_leaderboard()
+            get_viewport().set_input_as_handled()
+            return
         if k.pressed and not k.echo and k.keycode == KEY_B and get_viewport().gui_get_focus_owner() == null:
             open_shop_catalog()
             get_viewport().set_input_as_handled()
@@ -8730,6 +8739,8 @@ func shop_entries() -> Array:
     out.append_array(_shop_item_entries())
     out.append_array(_shop_used_entries())
     out.append_array(_shop_vehicle_entries())
+    out.append_array(_shop_land_entries())
+    out.append_array(_shop_company_entries())
     var advice := shop_advice()
     for e in out:
         e["recommend"] = (e["key"] in advice["keys"])
@@ -9274,6 +9285,21 @@ func shop_buy(key: String, op: String, arg: int = 1) -> String:
             msg = vehicle_buy(id)
         "vehicle_ride":
             msg = vehicle_ride(id)
+        "land_claim":
+            msg = rgn_claim_site(int(id))
+        "land_lease":
+            msg = rgn_lease_site(int(id))
+        "land_buyout":
+            msg = rgn_buy_land(int(id))
+        "lot_buy":
+            msg = rgn_buy_lot(id)
+        "acq_buyout":
+            msg = acq_buyout(int(id))
+        "acq_merger":
+            msg = acq_merger(int(id))
+        "open_leaderboard":
+            open_leaderboard()
+            return ""
         _:
             msg = "Nothing to do."
     _refresh_ui()
@@ -9830,3 +9856,410 @@ func _build_from_menu() -> void:
     if is_instance_valid(drawer_panel) and drawer_panel.visible:
         _toggle_drawer()
     build_enter()
+
+# ==========================================================================
+# v0.221 Valuation, the financial leaderboard, acquisitions and land listings
+# ==========================================================================
+
+const VALUATION = preload("res://systems/company_valuation.gd")
+const LEADERBOARD = preload("res://scripts/leaderboard.gd")
+const LOT_CATALOG_221 = preload("res://scripts/lot_catalog.gd")
+const REGION_CATALOG_221 = preload("res://scripts/region_catalog.gd")
+const COMPANY_COLORS := [Color("ff5a7a"), Color("5ab0ff"), Color("ffb347"), Color("b48cff"), Color("4fe0c0"),
+    Color("ff7a1a"), Color("9ae66e"), Color("ffd84d"), Color("6ad0ff"), Color("ff8ad8")]
+var leaderboard: CanvasLayer
+## Tests set this in [0, 1) to make the merger vote predictable.
+var acq_roll_override := -1.0
+
+func company_color(idx: int) -> Color:
+    if idx < 0:
+        return Color("64ff8c")
+    var profile := int((rivals[idx] as Dictionary).get("profile_idx", idx))
+    return COMPANY_COLORS[posmod(profile, COMPANY_COLORS.size())]
+
+## Region sites a rival holds.
+func val_rival_sites(idx: int) -> Array:
+    var out: Array = []
+    for s in range(rgn_sites.size()):
+        if int((rgn_sites[s] as Dictionary).get("rival_owner", -1)) == idx:
+            out.append(s)
+    return out
+
+func _val_notes_debt() -> float:
+    var t := 0.0
+    for n in shop_notes():
+        t += float((n as Dictionary).get("balance", 0.0))
+    return t
+
+## Books and market value of one company: idx -1 is you, else a rival.
+func val_company(idx: int) -> Dictionary:
+    var out := {}
+    if idx < 0:
+        if player.is_empty():
+            return {}
+        _asic_sync()
+        var cash := float(player.get("cash", 0.0))
+        var debt := float(player.get("debt", 0.0)) + _val_notes_debt()
+        var standing := rgn_company_standing()
+        var daily := float(_scaled_financial_preview(1.0).get("profit", 0.0))
+        var sites := 0
+        for s in rgn_sites:
+            if bool((s as Dictionary).get("claimed", false)):
+                sites += 1
+        out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value(), "daily": daily,
+            "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
+            "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
+            "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
+    else:
+        var r: Dictionary = rivals[idx]
+        _asic_rival_sync(r)
+        var pos := _v193_rival_position(r)
+        var frontier := _asic_frontier()
+        var fleet := 0.0
+        var th := 0.0
+        for raw in r.get("asic_lots", []):
+            var lot: Dictionary = raw
+            th += float(lot["count"]) * float(lot["th"])
+            fleet += float(lot["count"]) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+        var sites := val_rival_sites(idx)
+        var cash := float(r.get("cash", 0.0))
+        var btc := float(r.get("sats", 0.0)) / SATS_PER_BTC
+        var assets := maxf(0.0, cash) + btc * btc_price + fleet * 0.70 + float(r.get("mw", 0.0)) * 90000.0 \
+            + float(r.get("acres", 0.0)) * land_price_per_acre + float(sites.size()) * VALUATION.SITE_CLAIM_VALUE
+        var daily := RunEconomy.lots_margin(r.get("asic_lots", []), float(r.get("mw", 0.0)) * 1000.0, float(r.get("debt", 0.0)),
+            btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(r))
+        if bool(r.get("receivership", false)):
+            daily = minf(daily, 0.0)
+        out = {"idx": idx, "name": String(r.get("name", "Rival")), "is_player": false, "cash": cash, "debt": float(r.get("debt", 0.0)),
+            "btc": btc, "assets": assets, "daily": daily, "band": String(pos["band"]), "reason": String(pos["reason"]),
+            "th": th, "mw": float(r.get("mw", 0.0)), "acres": float(r.get("acres", 0.0)), "machines": int(r.get("machines", 0)),
+            "sites": sites.size(), "lots": 0, "merged": bool(r.get("merged", false)), "acquired_by": int(r.get("acquired_by", -1)),
+            "fleet_jth": CompanyStanding.fleet_jth(r.get("asic_lots", [])), "founder": String(_founder(r)["name"])}
+    var shares := VALUATION.shares(String(out["name"]), idx < 0)
+    out.merge(VALUATION.value(float(out["assets"]), float(out["debt"]), float(out["cash"]), float(out["daily"]), String(out["band"]), shares))
+    out["shares"] = shares
+    out["monthly"] = float(out["daily"]) * 30.0
+    var hist: Array = val_history(idx)
+    out["change_30"] = VALUATION.change(float(out["mcap"]), float(hist[-1]) if not hist.is_empty() else 0.0)
+    out["change_365"] = VALUATION.change(float(out["mcap"]), float(hist[maxi(0, hist.size() - 12)]) if not hist.is_empty() else 0.0)
+    return out
+
+func _val_key(idx: int) -> String:
+    return "p" if idx < 0 else "r%d" % idx
+
+func val_history(idx: int) -> Array:
+    var rows: Dictionary = (player.get("val_hist", {}) as Dictionary).get("rows", {})
+    return rows.get(_val_key(idx), [])
+
+## Takes a valuation sample every 30 campaign days (settlement calls this).
+func val_sample(force: bool = false) -> void:
+    if player.is_empty():
+        return
+    var h: Dictionary = player.get("val_hist", {"day": -1000.0, "rows": {}})
+    if not force and elapsed_campaign_days - float(h.get("day", -1000.0)) < VALUATION.HISTORY_DAYS:
+        return
+    h["day"] = elapsed_campaign_days
+    var rows: Dictionary = h.get("rows", {})
+    for idx in range(-1, rivals.size()):
+        if idx >= 0 and bool((rivals[idx] as Dictionary).get("merged", false)):
+            continue
+        var key := _val_key(idx)
+        var series: Array = rows.get(key, [])
+        series.append(float(val_company(idx)["mcap"]))
+        while series.size() > VALUATION.HISTORY_POINTS:
+            series.pop_front()
+        rows[key] = series
+    h["rows"] = rows
+    player["val_hist"] = h
+
+## Every company, biggest market cap first. Companies already bought out
+## come last.
+func val_table() -> Array:
+    var live: Array = []
+    var gone: Array = []
+    for idx in range(-1, rivals.size()):
+        var row := val_company(idx)
+        if row.is_empty():
+            continue
+        if bool(row["merged"]):
+            gone.append(row)
+        else:
+            live.append(row)
+    live.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mcap"]) > float(b["mcap"]))
+    for i in range(live.size()):
+        (live[i] as Dictionary)["rank"] = i + 1
+    return live + gone
+
+## Your rank by market cap and your share of the industry's value.
+func val_summary() -> Dictionary:
+    var total := 0.0
+    var mine := 0.0
+    var rank := 0
+    for row in val_table():
+        if bool(row["merged"]):
+            continue
+        total += float(row["mcap"])
+        if bool(row["is_player"]):
+            mine = float(row["mcap"])
+            rank = int(row["rank"])
+    return {"rank": rank, "mcap": mine, "share": mine / total * 100.0 if total > 0.0 else 0.0, "total": total}
+
+func open_leaderboard() -> void:
+    if not is_instance_valid(leaderboard):
+        leaderboard = LEADERBOARD.new()
+        add_child(leaderboard)
+        leaderboard.call("setup", self)
+    if is_instance_valid(shop_catalog) and shop_catalog.visible:
+        shop_catalog.call("close_catalog")
+    leaderboard.call("open")
+
+# --- acquisitions -----------------------------------------------------------
+
+func acq_list() -> Array:
+    return player.get("acquisitions", [])
+
+## Prices to buy rival idx, and whether you can: {} if it's gone.
+func acq_quote(idx: int) -> Dictionary:
+    if idx < 0 or idx >= rivals.size() or bool((rivals[idx] as Dictionary).get("merged", false)):
+        return {}
+    var r: Dictionary = rivals[idx]
+    var v := val_company(idx)
+    var fire := _v193_fire_sale_factor(r)
+    var keep := v193_merge_target
+    v193_merge_target = -1
+    var culture := _merger_cost_multiplier()
+    v193_merge_target = keep
+    var n := acq_list().size()
+    var tender := VALUATION.tender_price(float(v["mcap"]), fire, culture, n)
+    var merger := VALUATION.merger_price(float(v["mcap"]), fire, culture, n)
+    var chance := clampf(_merger_acceptance_chance(r, merger) * VALUATION.MERGER_ODDS, 1.0, VALUATION.MERGER_ODDS_CAP)
+    var offers: Dictionary = player.get("acq_offers", {})
+    var wait := maxf(0.0, float(offers.get(_val_key(idx), -1000.0)) + VALUATION.MERGER_COOLDOWN_DAYS - elapsed_campaign_days)
+    var cash := float(player.get("cash", 0.0))
+    return {"idx": idx, "name": String(r["name"]), "mcap": float(v["mcap"]), "tender": tender, "merger": merger,
+        "chance": chance, "fire": fire < 1.0, "antitrust": VALUATION.antitrust(n), "wait": wait,
+        "their_cash": float(v["cash"]), "their_debt": float(v["debt"]),
+        "net_tender": tender - float(v["cash"]) + float(v["debt"]),
+        "can_tender": cash >= tender, "can_merge": cash >= merger and wait <= 0.0}
+
+## Hostile buyout: pay the tender price and the company is yours.
+func acq_buyout(idx: int) -> String:
+    var q := acq_quote(idx)
+    if q.is_empty():
+        return "That company is no longer for sale."
+    if not bool(q["can_tender"]):
+        return "Need %s cash to buy out %s (you have %s)." % [_rgn_money(float(q["tender"])), String(q["name"]), _rgn_money(float(player.get("cash", 0.0)))]
+    return _acq_take(idx, float(q["tender"]), "buyout")
+
+## Friendly merger: cheaper, but their board votes. One offer a month each.
+func acq_merger(idx: int) -> String:
+    var q := acq_quote(idx)
+    if q.is_empty():
+        return "That company is no longer for sale."
+    if float(q["wait"]) > 0.0:
+        return "%s's board won't hear another offer for %d days." % [String(q["name"]), int(ceil(float(q["wait"])))]
+    if float(player.get("cash", 0.0)) < float(q["merger"]):
+        return "Need %s cash to make a merger offer to %s." % [_rgn_money(float(q["merger"])), String(q["name"])]
+    var offers: Dictionary = player.get("acq_offers", {})
+    offers[_val_key(idx)] = elapsed_campaign_days
+    player["acq_offers"] = offers
+    var roll := acq_roll_override if acq_roll_override >= 0.0 else randf()
+    if roll * 100.0 >= float(q["chance"]):
+        _v165_set_rival_relationship(idx, _v165_rival_relationship(idx) - 5)
+        _v193_post("%s's board rejects a merger offer from %s" % [String(q["name"]), String(player.get("name", "a rival"))])
+        return "REJECTED: %s's board voted it down (%.0f%% chance). Try again in %d days, or buy them out." % [String(q["name"]), float(q["chance"]), int(VALUATION.MERGER_COOLDOWN_DAYS)]
+    return _acq_take(idx, float(q["merger"]), "merger")
+
+## Folds rival idx into your company: cash, debt, BTC, fleet, power, land
+## and their region sites.
+func _acq_take(idx: int, paid: float, how: String) -> String:
+    var r: Dictionary = rivals[idx]
+    _asic_rival_sync(r)
+    var name := String(r["name"])
+    var got_cash := float(r.get("cash", 0.0))
+    var got_debt := float(r.get("debt", 0.0))
+    var got_machines := int(r.get("machines", 0))
+    player["cash"] = float(player["cash"]) - paid + maxf(0.0, got_cash)
+    player["debt"] = float(player.get("debt", 0.0)) + got_debt + maxf(0.0, -got_cash)
+    player["sats"] = float(player.get("sats", 0.0)) + float(r.get("sats", 0.0))
+    player["mw"] = float(player.get("mw", 0.0)) + float(r.get("mw", 0.0))
+    player["acres"] = float(player.get("acres", 0.0)) + float(r.get("acres", 0.0))
+    var sites := val_rival_sites(idx)
+    for s in sites:
+        var site: Dictionary = rgn_sites[s]
+        site.erase("rival_owner")
+        site["claimed"] = true
+        site["land"] = "own"
+        site["acres"] = RGN_SITE_CLAIM_ACRES
+        site["bought_from"] = name
+        rgn_sites[s] = site
+        player["acres"] = float(player["acres"]) + RGN_SITE_CLAIM_ACRES
+    if got_machines > 0:
+        _asic_begin_intake(_asic_rival_main_lot(r))
+        player["machines"] = int(player.get("machines", 0)) + got_machines
+        _asic_end_intake()
+    # Their machines come with their racks: make room if your halls are full.
+    var short := int(player["machines"]) - ModularMiningHall.machine_slots(player)
+    if short > 0:
+        player["machine_capacity"] = int(player.get("machine_capacity", 0)) + short
+    r["merged"] = true
+    r["receivership"] = false
+    r["acquired_by"] = -2
+    rivals[idx] = r
+    var deals: Array = acq_list()
+    deals.append({"idx": idx, "name": name, "paid": paid, "how": how, "day": elapsed_campaign_days,
+        "machines": got_machines, "sites": sites.size()})
+    player["acquisitions"] = deals
+    var headline := "%s %s %s for %s" % [String(player.get("name", "You")).to_upper(), "ACQUIRES" if how == "buyout" else "MERGES WITH", name, _v193_short(paid)]
+    _v193_post(headline)
+    _founder_on_buyout(idx, paid)
+    _run_check_goal()
+    _refresh_ui()
+    queue_redraw()
+    var parts: Array = ["+%s miners" % _rgn_group(got_machines), "%.1f MW" % float(r.get("mw", 0.0))]
+    if float(r.get("sats", 0.0)) > 0.0:
+        parts.append("%.2f BTC" % (float(r["sats"]) / SATS_PER_BTC))
+    if sites.size() > 0:
+        parts.append("%d site%s" % [sites.size(), "" if sites.size() == 1 else "s"])
+    parts.append("%s cash" % _v193_short(got_cash))
+    parts.append("%s debt" % _v193_short(got_debt))
+    return "%s %s for %s: %s." % ["BOUGHT OUT" if how == "buyout" else "MERGER ACCEPTED:", name, _v193_short(paid), ", ".join(parts)]
+
+# --- shop entries: companies ----------------------------------------------------
+
+func _shop_company_entries() -> Array:
+    var out: Array = []
+    for idx in range(rivals.size()):
+        var r: Dictionary = rivals[idx]
+        var mine := int(r.get("acquired_by", -1)) == -2
+        if bool(r.get("merged", false)) and not mine:
+            continue
+        var v := val_company(idx)
+        var q := acq_quote(idx)
+        var specs: Array = [
+            ["Market cap", _v193_short(float(v["mcap"]))],
+            ["Share price", "$%.2f" % float(v["price"])],
+            ["Book value", _v193_short(float(v["book"]))],
+            ["Cash  /  debt", "%s  /  %s" % [_v193_short(float(v["cash"])), _v193_short(float(v["debt"]))]],
+            ["BTC held", "%.2f BTC" % float(v["btc"])],
+            ["Fleet", "%s miners  •  %s" % [_rgn_group(int(v["machines"])), _val_hash(float(v["th"]))]],
+            ["Power  /  land", "%.1f MW  /  %s" % [float(v["mw"]), UNITS.land(float(v["acres"]), 0)]],
+            ["Region sites", str(int(v["sites"]))],
+            ["Profit / month", _v193_short(float(v["monthly"]))],
+            ["P/E", "%.1f×" % float(v["pe"]) if float(v["pe"]) > 0.0 else "n/a (losing money)"],
+            ["Standing", String(v["band"])],
+        ]
+        var actions: Array = []
+        var lock := ""
+        var price := float(v["mcap"])
+        if not q.is_empty():
+            price = float(q["tender"])
+            actions.append({"label": "BUY OUT  %s" % _v193_short(float(q["tender"])), "op": "acq_buyout", "arg": 0, "enabled": bool(q["can_tender"])})
+            var m_label := "MERGER OFFER  %s  (%.0f%%)" % [_v193_short(float(q["merger"])), float(q["chance"])]
+            if float(q["wait"]) > 0.0:
+                m_label = "MERGER: wait %dd" % int(ceil(float(q["wait"])))
+            actions.append({"label": m_label, "op": "acq_merger", "arg": 0, "enabled": bool(q["can_merge"])})
+            if not bool(q["can_tender"]):
+                lock = "Need %s cash to buy out (you have %s)." % [_v193_short(float(q["tender"])), _v193_short(float(player.get("cash", 0.0)))]
+        actions.append({"label": "LEADERBOARD", "op": "open_leaderboard", "arg": 0, "enabled": true})
+        var desc := "Founded by %s. %s Buying it out costs market cap plus a %d%% control premium%s, and you take over its cash, debt, BTC, miners, power, land and region sites. A merger offer is cheaper but the board votes on it." % [
+            String(v["founder"]), String(v.get("reason", "")) + "." if String(v.get("reason", "")) != "" else "", int(VALUATION.CONTROL_PREMIUM * 100.0),
+            " (fire-sale discount: they're distressed)" if not q.is_empty() and bool(q["fire"]) else ""]
+        var owned := "Yours: acquired." if mine else "Independent  •  rank #%d by market cap." % _val_rank(idx)
+        out.append({"key": "company:%d" % idx, "kind": "company", "id": str(idx), "cat": "COMPANIES", "name": String(r["name"]),
+            "price": 0.0 if mine else price, "art": "company", "color": company_color(idx), "band": String(v["band"]),
+            "tag": "Mcap %s  •  %s" % [_v193_short(float(v["mcap"])), String(v["band"])],
+            "specs": specs, "desc": desc, "lock": "" if mine else lock, "needs": "",
+            "next": "" if mine or q.is_empty() or float(q["antitrust"]) <= 1.0 else "Each company you own adds %d%% to the next buyout price." % int(VALUATION.ANTITRUST_STEP * 100.0),
+            "owned": owned, "owned_count": 1 if mine else 0, "actions": [] if mine else actions})
+    return out
+
+func _val_rank(idx: int) -> int:
+    for row in val_table():
+        if int(row["idx"]) == idx:
+            return int(row.get("rank", 0))
+    return 0
+
+func _val_hash(th: float) -> String:
+    if th >= 1000000.0:
+        return "%.2f EH/s" % (th / 1000000.0)
+    if th >= 1000.0:
+        return "%.1f PH/s" % (th / 1000.0)
+    return "%.0f TH/s" % th
+
+# --- shop entries: land and lots ------------------------------------------------
+
+func _shop_region_name(region_id: String) -> String:
+    var reg: Dictionary = REGION_CATALOG_221.REGIONS.get(region_id, {})
+    return String(reg.get("name", region_id.capitalize()))
+
+func _shop_land_entries() -> Array:
+    var out: Array = []
+    var cash := float(player.get("cash", 0.0))
+    for i in range(mini(rgn_sites.size(), REGION_CATALOG_221.site_count())):
+        var site: Dictionary = rgn_sites[i]
+        var d: Dictionary = REGION_CATALOG_221.site_def(i)
+        var claimed := bool(site.get("claimed", false))
+        var owner := _econ_site_owner(i)
+        var cost := rgn_claim_cost(i) + (rgn_site_buyout_price(i) if owner >= 0 else 0.0)
+        var lease := rgn_lease_quote(i)
+        var specs: Array = [
+            ["Region", _shop_region_name(String(d.get("region", "")))],
+            ["Land", UNITS.land(RGN_SITE_CLAIM_ACRES, 0) + " to start"],
+            ["Power", "$%.3f/kWh  (%.0f%% of market)" % [rgn_site_power_cost(i), float(d.get("power", 1.0)) * 100.0]],
+            ["Grid included", RGN_SITES.format_mw(float(d.get("grid_mw", RGN_SITES.STARTING_GRID_LIMIT_MW)))],
+            ["Room to grow", RGN_SITES.format_mw(rgn_site_cap(i))],
+            ["Uptime", "%+.1f%%" % (float(d.get("uptime", 0.0)) * 100.0)],
+            ["Build cost", "%.0f%% of normal" % (float(d.get("capex", 1.0)) * 100.0)],
+            ["Seller", _founder_tag(rivals[owner]) if owner >= 0 else String(d.get("seller", ""))],
+        ]
+        var actions: Array = []
+        var owned_text := "For sale."
+        if claimed:
+            var kind := _rgn_land_kind(i)
+            owned_text = "Yours (%s): %s, %s built." % ["freehold" if kind == "own" else "ground lease", UNITS.land(rgn_site_acres(i), 0), RGN_SITES.format_mw(rgn_site_mw(i))]
+            if kind == "lease":
+                actions.append({"label": "BUY THE LAND  %s" % _v193_short(rgn_land_value(i) * (1.0 - _rgn_land_discount())), "op": "land_buyout", "arg": 0,
+                    "enabled": cash >= rgn_land_value(i) * (1.0 - _rgn_land_discount())})
+        else:
+            actions.append({"label": "BUY  %s" % _v193_short(cost), "op": "land_claim", "arg": 0, "enabled": cash >= cost})
+            actions.append({"label": "LEASE  %s + rent" % _v193_short(float(lease["fee"])), "op": "land_lease", "arg": 0, "enabled": cash >= float(lease["fee"]) and owner < 0})
+            if owner >= 0:
+                owned_text = "Owned by %s: they sell at a premium." % String(rivals[owner]["name"])
+        out.append({"key": "site:%d" % i, "kind": "land", "id": str(i), "cat": "LAND", "name": "%s  (mining site)" % String(d["name"]).capitalize(),
+            "price": cost, "art": "land_site", "color": Color(d.get("detail", d.get("ground", Color("8a7b48")))), "biome": String(d.get("id", "")),
+            "tag": "%s  •  $%.3f/kWh" % [_shop_region_name(String(d.get("region", ""))), rgn_site_power_cost(i)],
+            "specs": specs, "desc": String(d.get("note", "")) + " Build containers and halls here, from 1 MW up.",
+            "lock": "", "needs": "", "next": "After buying, build modules on the region map (T to travel).",
+            "owned": owned_text, "owned_count": 1 if claimed else 0, "actions": actions})
+    for raw in LOT_CATALOG_221.all_lots():
+        var lot: Dictionary = raw
+        var id := String(lot["id"])
+        var owned := rgn_lot_owned(id)
+        var price := rgn_lot_price(id)
+        var best := rgn_lot_best(id)
+        var q := rgn_biz_quote(id, best)
+        var specs: Array = [
+            ["Region", _shop_region_name(String(lot["region"]))],
+            ["Land", UNITS.land(rgn_lot_acres(id))],
+            ["Owner", String(lot["owner"])],
+            ["Location premium", "%.1f× land market" % float(lot.get("mult", 1.0))],
+            ["Best business", "%s  (%s/mo net)" % [String(q.get("name", best)), _v193_short(float(q.get("net", 0.0)))]],
+        ]
+        var actions: Array = []
+        var owned_text := "For sale."
+        if owned:
+            var st := rgn_lot_state(id)
+            owned_text = "Yours: %s." % (("running %s Lv%d" % [String(LOT_CATALOG_221.business(String(st["biz"])).get("name", st["biz"])), int(st["level"])]) if String(st["biz"]) != "" else "empty, ready to build")
+        else:
+            actions.append({"label": "BUY LOT  %s" % _v193_short(price), "op": "lot_buy", "arg": 0, "enabled": cash >= price})
+        out.append({"key": "lot:" + id, "kind": "lot", "id": id, "cat": "LAND", "name": "%s  (lot %s)" % [String(lot["name"]), id],
+            "price": price, "art": "land_lot", "color": Color("5f9b4c"), "tag": "%s  •  %s" % [_shop_region_name(String(lot["region"])), UNITS.land(rgn_lot_acres(id))],
+            "specs": specs, "desc": "Open land for one business: a diner, repair shop, offices, freight depot, greenhouse, solar farm, batteries, AI hall or hosting yard. It earns every day once built.",
+            "lock": "", "needs": "", "next": "Build a business on it from the region map.",
+            "owned": owned_text, "owned_count": 1 if owned else 0, "actions": actions})
+    return out
+
+func _shop_slots_221() -> int:
+    return ModularMiningHall.machine_slots(player)
