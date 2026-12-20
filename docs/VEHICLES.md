@@ -178,3 +178,26 @@ pickup, SUV, electric sedan and sports coupe. Traffic uses the same art.
 - **Traffic.** Moving cars have a driver in silhouette. Vans, trucks and
   buses have a driver too, and buses carry passengers. Their wheels have the
   new rim lip, disc and motion blur.
+
+## Detailed motorcycle (v0.216)
+
+The motorcycle in `scripts/vehicle_art.gd` is redrawn in the same style as
+the cars. The seat, grip and peg points are unchanged, so the rider sits
+where they did before.
+
+- **Paint.** The tank, tail, side panel and fenders use glossy multi-stop
+  gradients with a highlight streak. The tank has a knee recess and a fuel
+  cap, and the side panel carries a race number.
+- **Metal.** Polished chrome for the swing arm, the can and the fork
+  sliders. The headers turn from gold to blue-violet heat tint as they run
+  back, and the can has a perforated heat shield and a carbon end cap.
+- **Engine and frame.** Finned cylinders, cam cover bolts, a clutch cover
+  with a bolt ring and an oil sight glass, a radiator with a gloss shroud,
+  and a welded trellis frame.
+- **Wheels.** Tread blocks, sidewall lettering, a rim lip with a colour
+  stripe, a wave-drilled disc, Y spokes, a radial caliper and a valve. The
+  spokes blur when moving.
+- **Details.** A chain and sprocket with teeth, a piggyback shock, a
+  stitched seat, a plate with its lamp, levers, mirror glass, a projector
+  headlamp and a TFT dash. From the front and back you see the end-on tyre
+  with chevron tread, twin projectors, the fork, the plate and the LED tail.
