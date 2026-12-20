@@ -240,6 +240,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v219_shop_market.gd 2>&1 | tee /tmp/hashrace-v219.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V219 FAIL" /tmp/hashrace-v219.log; then exit 1; fi
           grep -q "V219 PASS" /tmp/hashrace-v219.log
+      - name: Validate build mode drag and drop placement
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v220_build_mode.gd 2>&1 | tee /tmp/hashrace-v220.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V220 FAIL" /tmp/hashrace-v220.log; then exit 1; fi
+          grep -q "V220 PASS" /tmp/hashrace-v220.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

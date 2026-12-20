@@ -896,6 +896,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_backup_pad()
     _sync_fuel_tank_pad()
     _sync_kva_transformer_pad()
+    _build_apply_saved()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -1207,7 +1208,7 @@ func _sync_geothermal_pad() -> void:
 
 func _draw_geothermal_plant() -> void:
     geothermal_rect = Rect2()
-    if geothermal_pad == Vector2.ZERO or rep_pos.distance_to(geothermal_pad) > 560.0:
+    if geothermal_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(geothermal_pad) > 560.0:
         return
     var frame := GeothermalPlant.texture(geothermal_facing)
     if frame == null:
@@ -1237,7 +1238,7 @@ func _sync_lpg_pad() -> void:
 
 func _draw_lpg_plant() -> void:
     lpg_rect = Rect2()
-    if lpg_pad == Vector2.ZERO or rep_pos.distance_to(lpg_pad) > 560.0:
+    if lpg_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(lpg_pad) > 560.0:
         return
     var frame := LpgGeneratorArt.texture(lpg_facing)
     if frame == null:
@@ -1267,7 +1268,7 @@ func _sync_methane_pad() -> void:
 
 func _draw_methane_plant() -> void:
     methane_rect = Rect2()
-    if methane_pad == Vector2.ZERO or rep_pos.distance_to(methane_pad) > 560.0:
+    if methane_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(methane_pad) > 560.0:
         return
     var frame := MethaneGeneratorArt.texture(methane_facing)
     if frame == null:
@@ -1297,7 +1298,7 @@ func _sync_coal_pad() -> void:
 
 func _draw_coal_plant() -> void:
     coal_rect = Rect2()
-    if coal_pad == Vector2.ZERO or rep_pos.distance_to(coal_pad) > 560.0:
+    if coal_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(coal_pad) > 560.0:
         return
     var frame := CoalPlantArt.texture(coal_facing)
     if frame == null:
@@ -1327,7 +1328,7 @@ func _sync_cooler_pad() -> void:
 
 func _draw_cooler_plant() -> void:
     cooler_rect = Rect2()
-    if cooler_pad == Vector2.ZERO or rep_pos.distance_to(cooler_pad) > 560.0:
+    if cooler_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(cooler_pad) > 560.0:
         return
     var foot := DryCoolerArt.ground(cooler_pad)
     var frame := DryCoolerArt.texture(cooler_facing)
@@ -1360,7 +1361,7 @@ func _sync_hydro_loop_pad() -> void:
 
 func _draw_hydro_loop_plant() -> void:
     hydro_loop_rect = Rect2()
-    if hydro_loop_pad == Vector2.ZERO or rep_pos.distance_to(hydro_loop_pad) > 560.0:
+    if hydro_loop_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(hydro_loop_pad) > 560.0:
         return
     var foot := HydroLoopArt.ground(hydro_loop_pad)
     var frame := HydroLoopArt.texture(hydro_loop_facing)
@@ -1393,7 +1394,7 @@ func _sync_substation_pad() -> void:
 
 func _draw_substation_equipment() -> void:
     substation_rect = Rect2()
-    if substation_pad == Vector2.ZERO or rep_pos.distance_to(substation_pad) > 560.0:
+    if substation_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(substation_pad) > 560.0:
         return
     var foot := SubstationArt.ground(substation_pad)
     var frame := SubstationArt.texture(substation_facing)
@@ -1426,7 +1427,7 @@ func _sync_backup_pad() -> void:
 
 func _draw_backup_equipment() -> void:
     backup_rect = Rect2()
-    if backup_pad == Vector2.ZERO or rep_pos.distance_to(backup_pad) > 560.0:
+    if backup_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(backup_pad) > 560.0:
         return
     var foot := BackupArt.ground(backup_pad)
     var frame := BackupArt.texture(backup_facing)
@@ -1459,7 +1460,7 @@ func _sync_fuel_tank_pad() -> void:
 
 func _draw_fuel_tank_equipment() -> void:
     fuel_tank_rect = Rect2()
-    if fuel_tank_pad == Vector2.ZERO or rep_pos.distance_to(fuel_tank_pad) > 560.0:
+    if fuel_tank_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(fuel_tank_pad) > 560.0:
         return
     var foot := FuelTankArt.ground(fuel_tank_pad)
     var frame := FuelTankArt.texture(fuel_tank_facing)
@@ -1492,7 +1493,7 @@ func _sync_kva_transformer_pad() -> void:
 
 func _draw_kva_transformer_equipment() -> void:
     kva_transformer_rect = Rect2()
-    if kva_transformer_pad == Vector2.ZERO or rep_pos.distance_to(kva_transformer_pad) > 560.0:
+    if kva_transformer_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(kva_transformer_pad) > 560.0:
         return
     var foot := TransformerArt.ground(kva_transformer_pad)
     var frame := TransformerArt.texture(kva_transformer_facing)
@@ -1525,7 +1526,7 @@ func _sync_ai_rack_pad() -> void:
 
 func _draw_ai_rack_plant() -> void:
     ai_rack_rect = Rect2()
-    if ai_rack_pad == Vector2.ZERO or rep_pos.distance_to(ai_rack_pad) > 560.0:
+    if ai_rack_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(ai_rack_pad) > 560.0:
         return
     var foot := AiRackArt.ground(ai_rack_pad)
     var frame := AiRackArt.texture(ai_rack_facing)
@@ -1558,7 +1559,7 @@ func _draw_world_props_pixel() -> void:
     _draw_fuel_tank_equipment()
     _draw_kva_transformer_equipment()
     pumpjack_rect = Rect2()
-    if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
+    if pumpjack_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(pumpjack_pad) > 560.0:
         return
     var frame := OilPumpjack.texture(pumpjack_facing)
     if frame == null:
@@ -2293,6 +2294,7 @@ func _process(delta: float) -> void:
     _clock_process(delta)
     if run_ready:
         _runs_hud_process(delta)
+    _build_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -3404,6 +3406,10 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     if key.keycode != KEY_ESCAPE:
+        return
+    if build_active and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
+        _build_input(event)
+        get_viewport().set_input_as_handled()
         return
     if _negotiation_is_active() or live_quarter_confirmation_pending or pending_interaction_idx >= 0:
         return
@@ -5415,7 +5421,7 @@ func tutorial_finished(pages_seen: int) -> void:
     _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
 
 func _walk_input() -> Vector2:
-    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible):
+    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active:
         return Vector2.ZERO
     return super._walk_input()
 
@@ -7804,6 +7810,12 @@ func _try_install_wardrobe() -> void:
         if child is Button and String((child as Button).text) == "CLEAR PANELS":
             (child as Button).position.y += 44.0
     _add_menu_button("SHOP CATALOG  [B]", 626.0, Callable(self, "open_shop_catalog").bind("ALL"))
+    # v0.220 Build mode.
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("BUILD MODE  [U]", 670.0, Callable(self, "_build_from_menu"))
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -7957,8 +7969,19 @@ func open_vehicle_shop() -> void:
     vehicle_shop.open()
 
 func _unhandled_input(event: InputEvent) -> void:
+    if build_active:
+        if _build_input(event):
+            get_viewport().set_input_as_handled()
+            return
+        if event is InputEventMouseButton:
+            # No click-to-walk while building.
+            return
     if event is InputEventKey:
         var k := event as InputEventKey
+        if k.pressed and not k.echo and k.keycode == KEY_U and run_ready and get_viewport().gui_get_focus_owner() == null:
+            build_toggle()
+            get_viewport().set_input_as_handled()
+            return
         if k.pressed and not k.echo and (k.keycode == KEY_J or k.keycode == KEY_K) and get_viewport().gui_get_focus_owner() == null:
             open_ops_desk("service" if k.keycode == KEY_J else "market")
             get_viewport().set_input_as_handled()
@@ -9353,3 +9376,457 @@ func _shop_buy_used(oid: String, count: int) -> String:
     player["used_wear"] = float(player.get("used_wear", 0.0)) + float(got) * (1.0 - float(offer["cond"]))
     _refresh_ui()
     return "Installed %s refurbished %s at %d%% condition for %s." % [_rgn_group(got), String(m["name"]), roundi(float(offer["cond"]) * 100.0), _rgn_money(unit * float(got))]
+
+# ==========================================================================
+# v0.220 Build mode: drag and drop campus buildings
+# ==========================================================================
+
+const BUILD_MODE = preload("res://scripts/build_mode.gd")
+## Each campus building keeps its pad, facing and blocked cells in variables
+## named <prefix>_pad, <prefix>_facing and <prefix>_owned_cells.
+const BUILD_PREFIX := {
+    OilPumpjack.ITEM_ID: "pumpjack",
+    GeothermalPlant.ITEM_ID: "geothermal",
+    LpgGeneratorArt.ITEM_ID: "lpg",
+    MethaneGeneratorArt.ITEM_ID: "methane",
+    CoalPlantArt.ITEM_ID: "coal",
+    DryCoolerArt.ITEM_ID: "cooler",
+    AiRackArt.ITEM_ID: "ai_rack",
+    HydroLoopArt.ITEM_ID: "hydro_loop",
+    SubstationArt.ITEM_ID: "substation",
+    BackupArt.ITEM_ID: "backup",
+    FuelTankArt.ITEM_ID: "fuel_tank",
+    TransformerArt.ITEM_ID: "kva_transformer",
+}
+## Equipment that crews must be able to walk up to.
+const BUILD_NEEDS_ACCESS := [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID]
+const BUILD_LOT_HALF := Vector2(1150.0, 900.0)
+const BUILD_PAN_SPEED := 760.0
+const BUILD_DRAG_PX := 14.0
+const BUILD_GRID := 48.0
+var build_layer: CanvasLayer
+var build_active := false
+var build_held := ""
+var build_from := Vector2.ZERO
+var build_from_facing := 0
+var build_ghost := Vector2.ZERO
+var build_facing := 0
+var build_pan := Vector2.ZERO
+var build_press_at := Vector2.INF
+var build_hover := ""
+var build_check: Dictionary = {}
+
+func _build_setup() -> void:
+    if is_instance_valid(build_layer):
+        return
+    build_layer = BUILD_MODE.new()
+    add_child(build_layer)
+    build_layer.call("setup", self)
+
+## Campus buildings this save can draw (all dedicated pad equipment).
+func build_ids() -> Array:
+    var out: Array = []
+    for id in BUILD_PREFIX.keys():
+        var art: GDScript = DEDICATED_POWER_ART[id]
+        if art.texture(0) != null:
+            out.append(String(id))
+    return out
+
+func build_name(id: String) -> String:
+    var info: Dictionary = infrastructure_inventory.item(id) if infrastructure_inventory != null else {}
+    return String(info.get("name", id.capitalize()))
+
+func build_pad(id: String) -> Vector2:
+    return Vector2(get(String(BUILD_PREFIX[id]) + "_pad"))
+
+func build_facing_of(id: String) -> int:
+    return int(get(String(BUILD_PREFIX[id]) + "_facing"))
+
+func build_rect(id: String, base: Vector2) -> Rect2:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.destination(base)
+
+func build_foot(id: String, base: Vector2) -> Rect2:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.ground(base)
+
+func build_texture(id: String, facing: int) -> Texture2D:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.texture(facing)
+
+## Buildings standing on the campus now.
+func build_placed() -> Array:
+    var out: Array = []
+    for id in build_ids():
+        if build_pad(String(id)) != Vector2.ZERO:
+            out.append(id)
+    return out
+
+## Buildings you own but have in storage.
+func build_stored() -> Array:
+    var out: Array = []
+    if infrastructure_inventory == null:
+        return out
+    for id in build_ids():
+        if build_pad(String(id)) == Vector2.ZERO and infrastructure_inventory.stored_quantity(String(id)) > 0:
+            out.append(id)
+    return out
+
+func build_lot() -> Rect2:
+    var origin := _energy_campus_origin()
+    var lot := Rect2(origin - BUILD_LOT_HALF, BUILD_LOT_HALF * 2.0)
+    return lot.intersection(Rect2(Vector2(42.0, 42.0), WORLD_SIZE - Vector2(84.0, 84.0)))
+
+## Snaps a world point to the same 48 px pad grid the auto placer uses.
+func build_snap(world_pos: Vector2) -> Vector2:
+    if grid_nav == null:
+        return (world_pos / BUILD_GRID).floor() * BUILD_GRID
+    return grid_nav.cell_to_world(grid_nav.world_to_cell(world_pos)) + Vector2(0.0, 8.0)
+
+func _build_exclusions(id: String) -> Array[Rect2]:
+    var origin := _energy_campus_origin()
+    var out: Array[Rect2] = [
+        Rect2(origin + Vector2(-384, -332), Vector2(316, 272)),
+        Rect2(origin + Vector2(5, -326), Vector2(300, 235)),
+        Rect2(origin + Vector2(110, 107), Vector2(195, 171)),
+        Rect2(origin + Vector2(-300, 115), Vector2(190, 166)),
+    ]
+    for other in BUILD_PREFIX.keys():
+        var oid := String(other)
+        if oid == id:
+            continue
+        var pad := build_pad(oid)
+        if pad != Vector2.ZERO:
+            out.append(build_rect(oid, pad).grow(10.0))
+    out.append_array(_archive_prop_visual_bounds())
+    return out
+
+## Can `id` stand with its base at `base`? Returns {"ok": bool, "reason": text}.
+## `full` adds the crew access check, which runs a path search, so the drag
+## preview leaves it to the drop.
+func build_can_place(id: String, base: Vector2, full: bool = false) -> Dictionary:
+    if not BUILD_PREFIX.has(id) or grid_nav == null:
+        return {"ok": false, "reason": "Nothing to place."}
+    var dest := build_rect(id, base).grow(8.0)
+    if not build_lot().encloses(dest):
+        return {"ok": false, "reason": "Outside your campus lot."}
+    for existing in _build_exclusions(id):
+        if dest.intersects(existing):
+            return {"ok": false, "reason": "Overlaps another building."}
+    var foot := build_foot(id, base)
+    if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
+        return {"ok": false, "reason": "Your rep is standing there."}
+    for cell in _v165_cells_for_rect(dest):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_WATER:
+            return {"ok": false, "reason": "Can't build on water."}
+    var own: Array = get(String(BUILD_PREFIX[id]) + "_owned_cells")
+    for cell in _v165_cells_for_rect(foot):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_ROAD:
+            return {"ok": false, "reason": "Keep the road clear."}
+        if not grid_nav.is_walkable(cell) and not own.has(cell):
+            return {"ok": false, "reason": "Ground is taken."}
+    for raw_entity in entities:
+        var entity: Dictionary = raw_entity
+        var kind := String(entity.get("kind", ""))
+        var at := Vector2(entity.get("pos", Vector2.ZERO))
+        var half := Vector2(70.0, 65.0)
+        if WorldScale.is_building_kind(kind):
+            half = WorldScale.size_for_kind(kind) * 0.5 + Vector2(24.0, 26.0)
+        if dest.intersects(Rect2(at - half, half * 2.0)):
+            return {"ok": false, "reason": "Too close to %s." % String(entity.get("name", "a building"))}
+    if full and id in BUILD_NEEDS_ACCESS:
+        var others := _build_exclusions(id)
+        if _dedicated_equipment_approach(build_rect(id, base), base, others) == Vector2.INF:
+            return {"ok": false, "reason": "Crews couldn't reach it there."}
+    return {"ok": true, "reason": "Clear to build."}
+
+## Moves a standing building. Frees its old cells, blocks the new ones and
+## remembers the spot in the save. Returns false if the spot is not clear.
+func build_move(id: String, base: Vector2, facing: int = -1, force: bool = false) -> bool:
+    if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO:
+        return false
+    if not force and not bool(build_can_place(id, base, true).get("ok", false)):
+        return false
+    var prefix := String(BUILD_PREFIX[id])
+    var cells: Array = get(prefix + "_owned_cells")
+    for cell in cells:
+        grid_nav.set_blocked(cell, false)
+    cells.clear()
+    set(prefix + "_pad", base)
+    if facing >= 0:
+        set(prefix + "_facing", facing % 4)
+    for cell in _v165_cells_for_rect(build_foot(id, base)):
+        if grid_nav.is_walkable(cell):
+            cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+    var saved: Dictionary = player.get("building_pads", {})
+    saved[id] = [base.x, base.y, build_facing_of(id)]
+    player["building_pads"] = saved
+    queue_redraw()
+    return true
+
+## Puts saved spots back after the auto placer runs (load, deploy).
+func _build_apply_saved() -> void:
+    var saved: Dictionary = player.get("building_pads", {})
+    for raw_id in saved.keys():
+        var id := String(raw_id)
+        if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO or id == build_held:
+            continue
+        var spot: Array = saved[raw_id]
+        if spot.size() < 3:
+            continue
+        var base := Vector2(float(spot[0]), float(spot[1]))
+        set(String(BUILD_PREFIX[id]) + "_facing", int(spot[2]) % 4)
+        if base != build_pad(id) and bool(build_can_place(id, base).get("ok", false)):
+            build_move(id, base, int(spot[2]))
+
+## The building whose picture is under `world_pos`, topmost first.
+func build_at(world_pos: Vector2) -> String:
+    var best := ""
+    var best_y := -INF
+    for raw in build_placed():
+        var id := String(raw)
+        var pad := build_pad(id)
+        if build_rect(id, pad).has_point(world_pos) and pad.y > best_y:
+            best = id
+            best_y = pad.y
+    return best
+
+func build_toggle() -> void:
+    if build_active:
+        build_exit()
+    else:
+        build_enter()
+
+func build_enter() -> void:
+    if build_active:
+        return
+    _build_setup()
+    build_active = true
+    build_pan = Vector2.ZERO
+    build_held = ""
+    build_hover = ""
+    build_layer.call("open")
+    _show_toast("BUILD MODE: drag a building to move it. R rotates, X stores, Esc leaves.")
+    queue_redraw()
+
+func build_exit() -> void:
+    if not build_active:
+        return
+    if build_held != "":
+        build_cancel()
+    build_active = false
+    build_pan = Vector2.ZERO
+    if is_instance_valid(camera):
+        camera.position = _screen_grid(rep_pos)
+    if is_instance_valid(build_layer):
+        build_layer.call("close")
+    queue_redraw()
+
+## Picks a standing building up so it follows the pointer.
+func build_pick(id: String) -> bool:
+    if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO:
+        return false
+    if not build_active:
+        build_enter()
+    build_held = id
+    build_hover = ""
+    build_from = build_pad(id)
+    build_from_facing = build_facing_of(id)
+    build_facing = build_from_facing
+    build_ghost = build_from
+    build_check = build_can_place(id, build_ghost)
+    _build_refresh()
+    return true
+
+## Opens build mode with `id` in hand: used by the shop catalog.
+func build_start(id: String) -> bool:
+    build_enter()
+    if build_pad(id) == Vector2.ZERO and build_stored().has(id):
+        return build_place_from_storage(id)
+    return build_pick(id)
+
+func build_hold_at(world_pos: Vector2) -> void:
+    if build_held == "":
+        build_hover = build_at(world_pos)
+        _build_refresh()
+        return
+    # The pointer holds the building by the middle of its picture.
+    var rect := build_rect(build_held, Vector2.ZERO)
+    var base := build_snap(world_pos - rect.get_center())
+    if base != build_ghost or build_check.is_empty():
+        build_ghost = base
+        build_check = build_can_place(build_held, base)
+        _build_refresh()
+
+func build_rotate() -> void:
+    if build_held == "":
+        if build_hover != "":
+            build_pick(build_hover)
+        else:
+            return
+    build_facing = (build_facing + 1) % 4
+    set(String(BUILD_PREFIX[build_held]) + "_facing", build_facing)
+    _build_refresh()
+    queue_redraw()
+
+## Drops the held building at the ghost. Returns the status line.
+func build_drop() -> String:
+    if build_held == "":
+        return ""
+    var id := build_held
+    build_check = build_can_place(id, build_ghost, true)
+    if not bool(build_check.get("ok", false)):
+        _build_refresh()
+        return "Can't build here: %s" % String(build_check.get("reason", ""))
+    build_held = ""
+    build_move(id, build_ghost, build_facing, true)
+    _build_refresh()
+    return "%s placed." % build_name(id)
+
+func build_cancel() -> void:
+    if build_held == "":
+        return
+    set(String(BUILD_PREFIX[build_held]) + "_facing", build_from_facing)
+    build_held = ""
+    build_check = {}
+    _build_refresh()
+    queue_redraw()
+
+## Returns the held building (or the one under the pointer) to storage.
+func build_store() -> String:
+    var id := build_held if build_held != "" else build_hover
+    if id == "":
+        return ""
+    if build_held != "":
+        build_cancel()
+    var ok := infrastructure_inventory.undeploy(id, player, 1)
+    build_hover = ""
+    _refresh_ui()
+    _refresh_energy_status()
+    _build_refresh()
+    return ("%s moved to storage." % build_name(id)) if ok else "Couldn't store that."
+
+## Deploys a stored building and puts it in your hand to place.
+func build_place_from_storage(id: String) -> bool:
+    if not build_stored().has(id):
+        return false
+    if not _dedicated_power_pad_available(id):
+        _show_toast("No clear spot on the campus for %s." % build_name(id))
+        return false
+    # Forget an old spot so the auto placer's pad is the starting point.
+    var saved: Dictionary = player.get("building_pads", {})
+    saved.erase(id)
+    if not infrastructure_inventory.deploy(id, player, 1):
+        return false
+    _refresh_ui()
+    _refresh_energy_status()
+    return build_pick(id)
+
+func _build_refresh() -> void:
+    if is_instance_valid(build_layer):
+        build_layer.call("refresh")
+
+func _build_process(delta: float) -> void:
+    if not build_active or not is_instance_valid(camera):
+        return
+    var pan := Vector2.ZERO
+    if get_viewport().gui_get_focus_owner() == null:
+        if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+            pan.x -= 1.0
+        if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+            pan.x += 1.0
+        if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+            pan.y -= 1.0
+        if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+            pan.y += 1.0
+    if pan != Vector2.ZERO:
+        build_pan += pan.normalized() * BUILD_PAN_SPEED * delta
+        var lot := build_lot()
+        var want := (rep_pos + build_pan).clamp(lot.position, lot.end)
+        build_pan = want - rep_pos
+        build_hold_at(get_global_mouse_position())
+        queue_redraw()
+    camera.position_smoothing_enabled = false
+    camera.position = _screen_grid(rep_pos + build_pan)
+
+## Mouse and keys while build mode is open. Returns true when used.
+func _build_input(event: InputEvent) -> bool:
+    if not build_active:
+        return false
+    if event is InputEventMouseMotion:
+        build_hold_at(get_global_mouse_position())
+        return build_held != ""
+    if event is InputEventMouseButton:
+        var mb := event as InputEventMouseButton
+        var at := get_global_mouse_position()
+        if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+            if build_held != "":
+                build_cancel()
+            else:
+                build_rotate_hover(at)
+            return true
+        if mb.button_index != MOUSE_BUTTON_LEFT:
+            return false
+        if mb.pressed:
+            build_press_at = mb.position
+            if build_held != "":
+                build_hold_at(at)
+                _build_status(build_drop())
+            else:
+                var id := build_at(at)
+                if id != "":
+                    build_pick(id)
+                    build_hold_at(at)
+            return true
+        # Releasing after a drag drops the building (drag and drop). A plain
+        # click keeps it in hand until the next click (click to move).
+        if build_held != "" and build_press_at != Vector2.INF and mb.position.distance_to(build_press_at) > BUILD_DRAG_PX:
+            build_hold_at(at)
+            _build_status(build_drop())
+        build_press_at = Vector2.INF
+        return true
+    if event is InputEventKey:
+        var k := event as InputEventKey
+        if not k.pressed or k.echo:
+            return false
+        match k.keycode:
+            KEY_ESCAPE:
+                if build_held != "":
+                    build_cancel()
+                else:
+                    build_exit()
+                return true
+            KEY_U:
+                build_exit()
+                return true
+            KEY_R:
+                build_rotate()
+                return true
+            KEY_X, KEY_DELETE:
+                _build_status(build_store())
+                return true
+            KEY_E, KEY_ENTER, KEY_SPACE:
+                if build_held != "":
+                    _build_status(build_drop())
+                return true
+    return false
+
+func build_rotate_hover(at: Vector2) -> void:
+    var id := build_at(at)
+    if id == "":
+        return
+    var facing := (build_facing_of(id) + 1) % 4
+    build_move(id, build_pad(id), facing, true)
+    _build_refresh()
+
+func _build_status(line: String) -> void:
+    if line != "" and is_instance_valid(build_layer):
+        build_layer.call("set_status", line)
+
+func _build_from_menu() -> void:
+    if is_instance_valid(drawer_panel) and drawer_panel.visible:
+        _toggle_drawer()
+    build_enter()

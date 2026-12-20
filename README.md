@@ -44,6 +44,8 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.220 adds a build mode, 2D and top-down. Press U, or open MENU > BUILD MODE, to move the buildings on your campus: generators, coolers, the AI rack, the hydro loop, the substation, the transformer, the fuel tank and the backup generator. Drag one and drop it, or click it to pick it up and click again to put it down. The ghost turns green where it fits and red where it doesn't, with the reason (road, water, another building, outside your lot, no crew access). R rotates, X sends it to storage, right-click or Esc cancels, and WASD pans the view. A tray along the bottom lists everything on the campus and in storage, and you can place stored buildings straight from it. Spots are kept in the save. In the shop catalog, MOVE ON CAMPUS opens build mode with that item in hand. See docs/BUILD_MODE.md.
+
 v0.219 turns the catalog into a market:
 - **Compare.** Pin up to three items (P) and see them side by side, with the better value in each row in green.
 - **Per-site quotes.** QUOTE AT prices miner profit and payback at any of your power pools, and miners you buy there run there.

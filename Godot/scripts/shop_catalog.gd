@@ -629,6 +629,16 @@ func _show_detail(e: Dictionary) -> void:
         plan.add_theme_font_size_override("font_size", 14)
         plan.pressed.connect(open_plan.bind(String(e["key"])))
         d_actions.add_child(plan)
+    var bid := String(e["key"]).get_slice(":", 1)
+    if world != null and world.is_inside_tree() and world.has_method("build_start") \
+            and ((world.call("build_placed") as Array).has(bid) or (world.call("build_stored") as Array).has(bid)):
+        var mv := Button.new()
+        mv.text = "MOVE ON CAMPUS"
+        mv.custom_minimum_size = Vector2(150.0, 36.0)
+        mv.focus_mode = Control.FOCUS_NONE
+        mv.add_theme_font_size_override("font_size", 14)
+        mv.pressed.connect(_move_on_campus.bind(bid))
+        d_actions.add_child(mv)
 
 ## Runs a buy button, then reloads so prices, cash and counts are current.
 func act(key: String, op: String, arg: int) -> void:
@@ -956,3 +966,8 @@ func cycle_quote() -> void:
     var msg := String(world.call("shop_quote_cycle"))
     refresh()
     status.text = msg
+
+## Closes the catalog and opens build mode with this building in hand.
+func _move_on_campus(id: String) -> void:
+    close_catalog()
+    world.call("build_start", id)
