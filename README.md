@@ -4,7 +4,7 @@ Hash Race is a 2D Bitcoin mining strategy simulation built with Godot. Players b
 
 ## Gameplay
 
-Source version v0.199. The halving campaign: choose a starting company, region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives the mining economics, distressed rivals and recovery-phase prices.
+Source version v0.224. The halving campaign: choose a starting company, region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives the mining economics, distressed rivals and recovery-phase prices.
 
 Time runs on a real-time clock that you pause or speed up (live, an hour, a day or a week per second). Each block is about 10 seconds at live speed and the books settle at midnight. Power prices, solar, wind and heat follow the hour of the day, and world events (energy crises, heatwaves, fee spikes, chip breakthroughs) come and go. Rival companies are run by founders who remember what you did to them: outbid one at auction and they undercut your power deals, rescue one and they become an ally. At night the street lights, windows and powered equipment light up. Your suit has two colors: the main suit color and a second color for the white armor plates and headphone ear cups. Pick both on the setup screen and change them any time from the Wardrobe. On a new campaign BOLT, a humanoid assistant robot, walks up to your character and talks you through the game (SPACE for the next line, Esc to skip); afterwards it parks by the HQ, where E replays the tutorial.
 
