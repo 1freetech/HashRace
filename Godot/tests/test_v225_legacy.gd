@@ -43,13 +43,14 @@ func _run() -> void:
 	if Vehicles.ALL.size() != Vehicles.ORDER.size() + Vehicles.WORK.size() or Vehicles.cargo("boxtruck") <= Vehicles.cargo("pickup"):
 		_fail("vehicle lists or cargo")
 		return
-	if Vehicles.lock_key("grand") == "" or Vehicles.lock_key("van") != "" or Vehicles.lock_key("boxtruck") != "":
-		_fail("the van and the box truck are on sale to everyone; the luxury cars are locked")
+	if Vehicles.unlock_cash("hyper") != float(Vehicles.info("hyper")["price"]) or Vehicles.unlock_cash("grand") <= Vehicles.unlock_cash("van"):
+		_fail("vehicles unlock at their price")
 		return
-	for u in Vehicles.LOCKED.values():
-		if Legacy.source_of(String(u)).is_empty():
-			_fail("no milestone unlocks %s" % u)
-			return
+	for m in Legacy.MILESTONES:
+		for u in m["unlocks"]:
+			if String(u).begins_with("veh_"):
+				_fail("vehicles unlock with money now, not milestones")
+				return
 	for m in Legacy.MILESTONES:
 		for u in m["unlocks"]:
 			if not Legacy.UNLOCKS.has(String(u)):
@@ -103,13 +104,38 @@ func _run() -> void:
 	world.call("legacy_reload")
 	var player: Dictionary = world.get("player")
 	var rivals: Array = world.get("rivals")
-	player["cash"] = 5000000.0
-
-	# Locked luxury car; open work vehicles in fleets.
+	# Vehicles unlock the first time cash reaches their price, with an alert.
+	player["cash"] = 100000.0
+	world.call("vehicle_unlock_check", false)
+	if bool(world.call("vehicle_unlocked", "grand")) or not bool(world.call("vehicle_unlocked", "van")):
+		_fail("at $100K the van is open and the grand tourer is not")
+		return
 	var msg := String(world.call("vehicle_buy", "grand"))
-	if not msg.begins_with("LOCKED") or (world.call("vehicle_owned") as Array).has("grand"):
+	if not msg.begins_with("LOCKED") or not msg.contains("cash") or (world.call("vehicle_owned") as Array).has("grand"):
 		_fail("bought a locked car: " + msg)
 		return
+	player["cash"] = 300000.0
+	var fresh: Array = world.call("vehicle_unlock_check")
+	if not fresh.has("grand") or fresh.has("hyper") or not (world.call("vehicles_new") as Array).has("grand"):
+		_fail("$300K should unlock the grand tourer, not the hypercar: %s" % str(fresh))
+		return
+	var announced := false
+	for line in world.get("rgn_news"):
+		if String(line).contains("NEW VEHICLE") and String(line).contains("Luxury Grand Tourer"):
+			announced = true
+	if not announced:
+		_fail("no NEW VEHICLES AVAILABLE headline")
+		return
+	player["cash"] = 50000.0
+	world.call("vehicle_unlock_check")
+	if not bool(world.call("vehicle_unlocked", "grand")):
+		_fail("an unlock should stay when cash dips")
+		return
+	world.call("vehicles_seen")
+	if not (world.call("vehicles_new") as Array).is_empty():
+		_fail("the dealer visit should clear the NEW tags")
+		return
+	player["cash"] = 5000000.0
 	var up0 := float(world.call("vehicle_upkeep_per_year"))
 	world.call("vehicle_buy", "van")
 	msg = String(world.call("vehicle_buy", "van"))
@@ -173,13 +199,10 @@ func _run() -> void:
 		if not Legacy.earned(prof, id):
 			_fail("milestone %s not saved" % id)
 			return
-	world.call("legacy_reload")
-	if not bool(world.call("legacy_unlocked", "veh_heavy")):
-		_fail("Road Warrior should unlock the heavy truck")
-		return
+	world.call("vehicle_unlock_check")
 	msg = String(world.call("vehicle_buy", "heavy"))
 	if not (world.call("vehicle_owned") as Array).has("heavy"):
-		_fail("heavy after unlock: " + msg)
+		_fail("heavy with the cash for it: " + msg)
 		return
 	# A legacy logo is locked until its milestone.
 	msg = String(world.call("brand_set_logo", Logo.BASE, 0))

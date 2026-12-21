@@ -37,21 +37,21 @@ Milestones are saved on this computer in `user://hashrace_legacy.json`, not in a
 | Milestone | How | Unlocks |
 |---|---|---|
 | Ring the Bell | Take your company public | Palettes: Opening Bell, Ticker |
-| Corporate Appetite | Buy out or merge with a rival | Luxury Grand Tourer |
+| Corporate Appetite | Buy out or merge with a rival | Logo: Laurel |
 | Consolidator | Absorb three rivals in one campaign | Charter: Corporate Raider; scenario: Hash War |
 | Poison Pill | Defeat a hostile takeover bid | Charter: Fortress Board |
 | Leveraged Survivor | Get through a halving while owing more than you hold | Scenario: Long Winter |
-| Clean Sweep | Win five or more league awards in one season | Hypercar |
-| Road Warrior | Complete 25 service runs | Heavy-Duty Crew Truck |
+| Clean Sweep | Win five or more league awards in one season | Palette: Bullion |
+| Road Warrior | Complete 25 service runs | Logo: Freight Wheel |
 | Freight Empire | Found a logistics company | Charter: Freight Heritage |
 | Field Service | Found a mobile repair company | Charter: Repair Shop Roots |
 | Mission Accomplished | Meet the campaign objective | Scenario: Supercycle |
-| Exahash Club | Run 1 EH/s of your own hashrate | Logos: Exahash Crown, Laurel |
+| Exahash Club | Run 1 EH/s of your own hashrate | Logo: Exahash Crown |
 | Unicorn | Reach a company value of $1B | Charter: Public Pedigree |
-| Banner Year | Earn $25M profit in one calendar year | Palettes: Bullion, Black Gold |
-| Long Haul | Play a campaign to the end of its calendar | Logos: Veteran Star, Freight Wheel |
+| Banner Year | Earn $25M profit in one calendar year | Palette: Black Gold |
+| Long Haul | Play a campaign to the end of its calendar | Logo: Veteran Star |
 
-Locked vehicles, logos and colors show at the dealer and in BRAND & NAME, dimmed and with how to unlock them.
+Locked logos and colors show in BRAND & NAME, dimmed and with how to unlock them. Vehicles unlock with money instead (below).
 
 ### Founding charters
 
@@ -75,14 +75,22 @@ You choose a charter on the campaign setup screen. Standard is always open.
 
 ## Vehicles
 
+**Vehicles unlock with money.** Every vehicle unlocks the first time your cash reaches its price, and it stays unlocked for the rest of the campaign even if you spend the cash. Whatever your starting cash already covers is open from day one. When your cash first covers a new one:
+
+- a **NEW VEHICLES AVAILABLE!** banner pops up with an OPEN DEALER button
+- HASHWIRE runs the headline
+- the dealer tags it NEW on your next visit
+
+Locked vehicles show at the dealer, dimmed, with how much cash you need and how far along you are.
+
 There are new cars and a new WORK VEHICLES section at the dealer:
 
 | Vehicle | Price | Top speed | Cargo | Notes |
 |---|---|---|---|---|
-| Luxury Grand Tourer | $240K | 305 km/h | | Locked |
-| Hypercar | $520K | 350 km/h | | Locked; fastest on the map |
+| Luxury Grand Tourer | $240K | 305 km/h | | Unlocks at $240K cash |
+| Hypercar | $520K | 350 km/h | | Unlocks at $520K cash; fastest on the map |
 | Cargo Van | $46K | 160 km/h | 28 crates | Work vehicle |
-| Heavy-Duty Crew Truck | $88K | 185 km/h | 24 crates | Work vehicle; locked |
+| Heavy-Duty Crew Truck | $88K | 185 km/h | 24 crates | Work vehicle |
 | Box Truck | $98K | 130 km/h | 60 crates | Work vehicle |
 
 You can own any number of each work vehicle; use +1 to add one. Upkeep is charged for every unit.

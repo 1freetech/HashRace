@@ -8017,10 +8017,10 @@ func vehicle_buy(kind: String) -> String:
     if v.is_empty():
         return "No such vehicle."
     var owned := vehicle_owned()
-    # v0.225 Luxury cars and the heavy truck wait on a milestone.
-    var lock := VEHICLES.lock_key(kind)
-    if lock != "" and not legacy_unlocked(lock):
-        return "LOCKED: the %s unlocks with the %s milestone (%s)" % [String(v["name"]), String(LEGACY.source_of(lock).get("name", "?")), String(LEGACY.source_of(lock).get("how", ""))]
+    # v0.225 A vehicle unlocks the first time your cash reaches its price.
+    vehicle_unlock_check()
+    if not vehicle_unlocked(kind):
+        return "LOCKED: the %s unlocks when you have %s in cash (you have %s)." % [String(v["name"]), _rgn_money(VEHICLES.unlock_cash(kind)), _rgn_money(float(player.get("cash", 0.0)))]
     if owned.has(kind) and not VEHICLES.is_work(kind):
         return "You already own the %s." % String(v["name"])
     var price := float(v["price"])
@@ -8088,6 +8088,9 @@ func vehicle_add_distance(px: float) -> void:
     player["vehicle_fuel_due"] = float(player.get("vehicle_fuel_due", 0.0)) + km * VEHICLES.fuel_per_km(r)
 
 func open_vehicle_shop() -> void:
+    vehicle_unlock_check(false)
+    if is_instance_valid(vehicle_banner):
+        vehicle_banner.queue_free()
     if not is_instance_valid(vehicle_shop):
         vehicle_shop = VEHICLE_SHOP.new(self)
         add_child(vehicle_shop)
@@ -9230,8 +9233,7 @@ func _shop_vehicle_entries() -> Array:
     for kind in VEHICLES.ALL:
         var v := VEHICLES.info(String(kind))
         var have := owned.has(kind)
-        var lock_key := VEHICLES.lock_key(String(kind))
-        var locked := lock_key != "" and not legacy_unlocked(lock_key)
+        var locked := not vehicle_unlocked(String(kind))
         var specs: Array = [
             ["Top speed", UNITS.speed(VEHICLES.top_kmh(String(kind)))],
             ["Speed on the map", "%.1f× walking" % VEHICLES.speed(String(kind))],
@@ -9248,8 +9250,8 @@ func _shop_vehicle_entries() -> Array:
             actions.append({"label": "RIDE IT", "op": "vehicle_ride", "arg": 0, "enabled": true})
         out.append({"key": "vehicle:" + String(kind), "kind": "vehicle", "id": String(kind), "cat": "VEHICLES", "name": String(v["name"]), "price": float(v["price"]),
             "art": "vehicle", "color": vehicle_color(String(kind)) if have else Color(v["color"]), "tag": "%s top  •  %d crates" % [UNITS.speed(VEHICLES.top_kmh(String(kind))), VEHICLES.cargo(String(kind))],
-            "specs": specs, "desc": String(v["blurb"]), "lock": ("Milestone: %s" % String(LEGACY.source_of(lock_key).get("name", ""))) if locked else "",
-            "needs": String(LEGACY.source_of(lock_key).get("how", "")) if locked else "",
+            "specs": specs, "desc": String(v["blurb"]), "lock": ("Unlocks at %s cash" % _rgn_money(VEHICLES.unlock_cash(String(kind)))) if locked else "",
+            "needs": ("Have %s in cash at once (you have %s)." % [_rgn_money(VEHICLES.unlock_cash(String(kind))), _rgn_money(cash)]) if locked else "",
             "next": "Service runs: bigger vehicles haul more crates (J). Trucks and vans can grow into companies of their own (Z)." if VEHICLES.cargo(String(kind)) >= 8 else "",
             "owned": ("%d in the fleet%s." % [vehicle_count(String(kind)), ", and you're riding one" if riding == kind else ""]) if have and VEHICLES.is_work(String(kind)) else (("Yours, and you're riding it." if riding == kind else "Yours: in the garage.") if have else "Not owned."),
             "owned_count": vehicle_count(String(kind)), "actions": actions})
@@ -11929,6 +11931,7 @@ func _v225_after_settle(days: float) -> void:
         cs["year_profit"] = 0.0
     cs["year_profit"] = float(cs["year_profit"]) + float(player.get("last_profit", 0.0))
     _legacy_awards_scan()
+    vehicle_unlock_check()
     # Hash War: the network races ahead of the usual pace.
     if run_market == "hashwar" and run_active:
         network_hashrate_th *= exp(0.25 * days / 365.0)
@@ -12362,3 +12365,122 @@ func activist_settle(fund: String) -> String:
     _v193_post("%s buys out %s" % [String(player.get("name", "")), fund], "STOCK")
     _refresh_ui()
     return "SETTLED: bought %s's stake back for %s and retired it." % [fund, _rgn_money(float(q["cost"]))]
+
+# --- v0.225 vehicles unlock with money ------------------------------------------
+
+## Kinds the dealer has unlocked this campaign. The first look quietly unlocks
+## whatever the starting cash already covers.
+func vehicles_unlocked() -> Array:
+    if player.is_empty():
+        return []
+    if not player.has("veh_unlocked"):
+        # Quietly open whatever the starting cash covers, with no NEW tags.
+        player["veh_unlocked"] = []
+        player["veh_new"] = null
+        vehicle_unlock_check(false)
+        player["veh_new"] = []
+    return player["veh_unlocked"] as Array
+
+func vehicle_unlocked(kind: String) -> bool:
+    return vehicles_unlocked().has(kind)
+
+## Vehicles unlocked since you last visited the dealer (tagged NEW there).
+func vehicles_new() -> Array:
+    vehicles_unlocked()
+    return player.get("veh_new", []) as Array
+
+func vehicles_seen() -> void:
+    vehicles_unlocked()
+    player["veh_new"] = []
+
+## Unlocks every vehicle whose price your cash now covers. With announce, a
+## first unlock makes the news and pops an alert. Returns the newly unlocked kinds.
+func vehicle_unlock_check(announce: bool = true) -> Array:
+    if player.is_empty():
+        return []
+    var have := vehicles_unlocked()
+    var cash := float(player.get("cash", 0.0))
+    var fresh: Array = []
+    for kind in VEHICLES.ALL:
+        if not have.has(kind) and cash >= VEHICLES.unlock_cash(String(kind)):
+            have.append(kind)
+            fresh.append(kind)
+    if fresh.is_empty() or player.get("veh_new", null) == null:
+        return fresh
+    for kind in fresh:
+        (player["veh_new"] as Array).append(kind)
+    if not announce:
+        return fresh
+    var names: Array = []
+    for kind in fresh:
+        names.append("%s (%s)" % [String(VEHICLES.info(String(kind))["name"]), _rgn_money(VEHICLES.unlock_cash(String(kind)))])
+    var text := "NEW VEHICLE%s AVAILABLE: %s. Your cash covers %s now: Shift+V for the dealer." % ["S" if fresh.size() > 1 else "", ", ".join(names), "them" if fresh.size() > 1 else "it"]
+    _rgn_news(text)
+    _clock_alert(text, "toast")
+    _vehicle_unlock_banner(fresh)
+    return fresh
+
+var vehicle_banner: CanvasLayer
+
+## A banner at the top of the screen: the cars your cash just unlocked, with
+## a button to the dealer. It closes itself after a while.
+func _vehicle_unlock_banner(kinds: Array) -> void:
+    if not is_inside_tree():
+        return
+    if is_instance_valid(vehicle_banner):
+        vehicle_banner.queue_free()
+    vehicle_banner = CanvasLayer.new()
+    vehicle_banner.layer = 60
+    add_child(vehicle_banner)
+    var panel := PanelContainer.new()
+    var sb := StyleBoxFlat.new()
+    sb.bg_color = Color(0.03, 0.05, 0.06, 0.96)
+    sb.border_color = Color("ffd166")
+    sb.set_border_width_all(3)
+    sb.set_corner_radius_all(8)
+    sb.set_content_margin_all(16)
+    panel.add_theme_stylebox_override("panel", sb)
+    panel.position = Vector2(400.0, 70.0)
+    panel.custom_minimum_size = Vector2(640.0, 0.0)
+    vehicle_banner.add_child(panel)
+    var box := VBoxContainer.new()
+    box.add_theme_constant_override("separation", 8)
+    panel.add_child(box)
+    var title := Label.new()
+    title.text = "NEW VEHICLE%s AVAILABLE!" % ("S" if kinds.size() > 1 else "")
+    title.add_theme_font_size_override("font_size", 26)
+    title.add_theme_color_override("font_color", Color("ffd166"))
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    box.add_child(title)
+    var lines: Array = []
+    for kind in kinds:
+        lines.append("%s  •  %s  •  top speed %s" % [String(VEHICLES.info(String(kind))["name"]).to_upper(), _rgn_money(VEHICLES.unlock_cash(String(kind))), UNITS.speed(VEHICLES.top_kmh(String(kind)))])
+    var body := Label.new()
+    body.text = "You made the money: your cash now covers\n" + "\n".join(lines)
+    body.add_theme_font_size_override("font_size", 16)
+    body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    box.add_child(body)
+    var row := HBoxContainer.new()
+    row.alignment = BoxContainer.ALIGNMENT_CENTER
+    row.add_theme_constant_override("separation", 16)
+    box.add_child(row)
+    var go := Button.new()
+    go.text = "OPEN DEALER"
+    go.custom_minimum_size = Vector2(200.0, 40.0)
+    go.pressed.connect(func() -> void:
+        if is_instance_valid(vehicle_banner):
+            vehicle_banner.queue_free()
+        open_vehicle_shop())
+    row.add_child(go)
+    var later := Button.new()
+    later.text = "LATER"
+    later.custom_minimum_size = Vector2(140.0, 40.0)
+    later.pressed.connect(func() -> void:
+        if is_instance_valid(vehicle_banner):
+            vehicle_banner.queue_free())
+    row.add_child(later)
+    var bn := vehicle_banner
+    get_tree().create_timer(14.0).timeout.connect(func() -> void:
+        if is_instance_valid(bn):
+            bn.queue_free())
+

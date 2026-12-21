@@ -7,7 +7,6 @@ extends CanvasLayer
 
 const Vehicles = preload("res://systems/vehicles.gd")
 const Units = preload("res://systems/units.gd")
-const Legacy = preload("res://systems/legacy.gd")
 
 ## v0.209 A small picture of each vehicle in its row, side on.
 class Preview extends Control:
@@ -23,6 +22,8 @@ var help: Label
 var panel: Panel
 var body: VBoxContainer
 var status: Label
+
+var fresh: Array = []
 
 func _init(world_node: Node) -> void:
     world = world_node
@@ -77,7 +78,10 @@ func _init(world_node: Node) -> void:
     visible = false
 
 func open() -> void:
-    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more, to buy and to run: every vehicle you own pays upkeep (insurance and servicing) daily, plus fuel for each %s you ride. Units: MENU > UNITS." % ("mile" if Units.imperial() else "km")
+    # Vehicles unlocked since the last visit wear a NEW tag this time round.
+    fresh = (world.call("vehicles_new") as Array).duplicate()
+    world.call("vehicles_seen")
+    help.text = "Ride anywhere with WASD; V gets on and off. Every vehicle pays daily upkeep plus fuel for each %s ridden. A vehicle unlocks the first time your cash reaches its price. Units: MENU > UNITS." % ("mile" if Units.imperial() else "km")
     var yr: float = world.call("vehicle_upkeep_per_year")
     status.text = ("Garage: %s a year in upkeep, %s spent on running costs so far, %s ridden." % [String(world.call("_rgn_money", yr)),
         String(world.call("_rgn_money", float((world.get("player") as Dictionary).get("vehicle_costs_total", 0.0)))),
@@ -100,8 +104,8 @@ func _rebuild() -> void:
             head.set_meta("neon_skip", true)
             body.add_child(head)
         var v := Vehicles.info(String(kind))
-        var lock := Vehicles.lock_key(String(kind))
-        var locked := lock != "" and not bool(world.call("legacy_unlocked", lock))
+        var locked := not owned.has(kind) and not bool(world.call("vehicle_unlocked", String(kind)))
+        var is_new := fresh.has(kind) and not owned.has(kind)
         var count := int(world.call("vehicle_count", String(kind)))
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation", 12)
@@ -123,9 +127,13 @@ func _rebuild() -> void:
             ("%d IN THE FLEET" % count if Vehicles.is_work(String(kind)) else "YOURS") if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"]),
             String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), Units.per_distance(Vehicles.fuel_per_km(String(kind))), Vehicles.cargo(String(kind)),
             ("  •  paint: %s" % String(world.call("vehicle_paint_name", String(kind)))) if owned.has(kind) else ""]
+        if is_new:
+            text.text = "NEW  •  " + text.text
+            text.add_theme_color_override("font_color", Color("ffd166"))
         if locked:
-            var src: Dictionary = Legacy.source_of(lock)
-            text.text = "%s  •  LOCKED\n%s\nUnlock: earn the %s milestone in any campaign: %s" % [String(v["name"]).to_upper(), String(v["blurb"]), String(src.get("name", "")), String(src.get("how", ""))]
+            var need := Vehicles.unlock_cash(String(kind))
+            text.text = "%s  •  LOCKED\n%s\nUnlocks when you have %s in cash: you have %s (%d%% of the way)." % [String(v["name"]).to_upper(), String(v["blurb"]),
+                String(world.call("_rgn_money", need)), String(world.call("_rgn_money", cash)), clampi(int(cash / maxf(need, 1.0) * 100.0), 0, 99)]
             text.add_theme_color_override("font_color", Color("8a9299"))
             pic.modulate = Color(0.25, 0.25, 0.28, 1.0)
         row.add_child(text)

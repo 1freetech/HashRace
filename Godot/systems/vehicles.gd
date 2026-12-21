@@ -43,15 +43,15 @@ const KINDS := {
         "blurb": "A 26-foot box with a roll-up door and a lift gate. Your logo on the side."},
 }
 
-## v0.225 Vehicles a campaign milestone unlocks (systems/legacy.gd UNLOCKS).
-const LOCKED := {"grand": "veh_grand", "hyper": "veh_hyper", "heavy": "veh_heavy"}
-
+## v0.225 The dealer unlocks a vehicle the first time your cash reaches its
+## price: make the money and it's on the showroom floor (world_v165.gd
+## vehicle_unlock_check). It stays unlocked for the rest of the campaign.
 static func is_work(kind: String) -> bool:
     return bool(info(kind).get("work", false))
 
-## The unlock a vehicle needs ("" = on sale to anyone).
-static func lock_key(kind: String) -> String:
-    return String(LOCKED.get(kind, ""))
+## The cash on hand that unlocks a vehicle at the dealer.
+static func unlock_cash(kind: String) -> float:
+    return float(info(kind).get("price", 0.0))
 
 ## v0.213 upkeep = insurance and servicing a year, charged daily for every
 ## vehicle you own; fuel = $ per kilometre ridden (charging, for the EV).

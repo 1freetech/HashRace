@@ -16,9 +16,9 @@ const NAMES := [
 ## milestones unlock (systems/legacy.gd); rivals only use the first BASE.
 const COUNT := 52
 const BASE := 48
-const LOGO_UNLOCK := {48: "logo_legacy", 49: "logo_legacy", 50: "logo_veteran", 51: "logo_veteran"}
+const LOGO_UNLOCK := {48: "logo_crown", 49: "logo_laurel", 50: "logo_star", 51: "logo_wheel"}
 const BASE_PALETTES := 16
-const PALETTE_UNLOCK := {16: "pal_legacy", 17: "pal_legacy", 18: "pal_gold", 19: "pal_gold"}
+const PALETTE_UNLOCK := {16: "pal_legacy", 17: "pal_legacy", 18: "pal_bullion", 19: "pal_blackgold"}
 
 ## [name, primary, secondary]
 const PALETTES := [

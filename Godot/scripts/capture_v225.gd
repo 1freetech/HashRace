@@ -42,9 +42,15 @@ func _run() -> void:
 	world.call("legacy_reload")
 	var player: Dictionary = world.get("player")
 	var rivals: Array = world.get("rivals")
-	player["cash"] = 3000000.0
+	# Money unlocks vehicles: a starting purse, then a big quarter.
+	player["cash"] = 90000.0
+	world.call("vehicle_unlock_check", false)
+	player["cash"] = 400000.0
+	world.call("vehicle_unlock_check")
+	await _settle(8)
+	_shot("unlock-alert")
 
-	# The dealer: work vehicles, the luxury cars locked.
+	# The dealer: NEW tags on what the cash just unlocked, the hypercar locked.
 	world.call("vehicle_buy", "van")
 	world.call("vehicle_buy", "boxtruck")
 	world.call("vehicle_buy", "boxtruck")
@@ -60,6 +66,7 @@ func _run() -> void:
 	await _settle(6)
 	_shot("dealer-work")
 	shop.visible = false
+	player["cash"] = 3000000.0
 
 	# The box truck on the map.
 	world.call("vehicle_ride", "boxtruck")
