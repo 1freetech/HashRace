@@ -10,6 +10,62 @@ const AMBER := Color("ffb347")
 const DIM := Color("8a96a0")
 const INK := Color("e8eef2")
 const PINK := Color("e98bff")
+const LOGO = preload("res://systems/logo_art.gd")
+
+## A clickable logo tile (or the big lockup when click is empty).
+class LogoView extends Control:
+    var id := 0
+    var p := Color.WHITE
+    var q := Color.BLACK
+    var company := ""
+    var caption := ""
+    var selected := false
+    var current := false
+    var click: Callable
+
+    func _ready() -> void:
+        mouse_filter = Control.MOUSE_FILTER_STOP if click.is_valid() else Control.MOUSE_FILTER_IGNORE
+        if click.is_valid():
+            mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+    func _gui_input(event: InputEvent) -> void:
+        if click.is_valid() and event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+            click.call()
+            accept_event()
+
+    func _draw() -> void:
+        var r := Rect2(Vector2.ZERO, size)
+        draw_rect(r, Color(0.06, 0.08, 0.1))
+        if selected:
+            draw_rect(r.grow(-1.0), Color("ffb347"), false, 3.0)
+        elif current:
+            draw_rect(r.grow(-1.0), Color("64ff8c"), false, 2.0)
+        var cap_h := 20.0 if caption != "" else 0.0
+        var half := minf(size.x, size.y - cap_h) * 0.34
+        LOGO.draw(self, Vector2(size.x * 0.5, (size.y - cap_h) * 0.5 + 2.0), half, id, p, q, company)
+        if caption != "":
+            draw_string(ThemeDB.fallback_font, Vector2(0.0, size.y - 7.0), caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color("ffb347") if selected else Color("8a96a0"))
+
+## A two-color palette swatch.
+class Swatch extends Control:
+    var p := Color.WHITE
+    var q := Color.BLACK
+    var selected := false
+    var click: Callable
+
+    func _ready() -> void:
+        mouse_filter = Control.MOUSE_FILTER_STOP
+        mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+    func _gui_input(event: InputEvent) -> void:
+        if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+            click.call()
+            accept_event()
+
+    func _draw() -> void:
+        draw_rect(Rect2(Vector2.ZERO, size), q)
+        draw_rect(Rect2(Vector2(4, 4), Vector2(size.x - 8.0, size.y * 0.55)), p)
+        draw_rect(Rect2(Vector2.ZERO, size), Color("ffb347") if selected else Color(0.3, 0.35, 0.4), false, 3.0 if selected else 1.0)
 
 var world: Node
 var panel: Panel
@@ -23,6 +79,8 @@ var tab_buttons: Dictionary = {}
 var name_edit: LineEdit
 var preview_box: VBoxContainer
 var draft := ""
+var sel_logo := -1
+var sel_pal := -1
 
 func setup(owner_world: Node) -> void:
     world = owner_world
@@ -43,7 +101,7 @@ func setup(owner_world: Node) -> void:
     title.text = "HASHWIRE"
     summary = _label(panel, Vector2(22.0, 48.0), Vector2(1200.0, 24.0), 16, Color("7fe3ff"))
     var x := 22.0
-    for t in [["news", "HEADLINES"], ["name", "YOUR NAME"], ["names", "NAME CHANGES"]]:
+    for t in [["news", "HEADLINES"], ["brand", "BRAND & LOGO"], ["name", "YOUR NAME"], ["names", "NAME CHANGES"]]:
         var b := _button(panel, String(t[1]), Vector2(x, 80.0), Vector2(170.0, 32.0), set_tab.bind(String(t[0])))
         b.toggle_mode = true
         tab_buttons[String(t[0])] = b
@@ -162,6 +220,8 @@ func open(start_tab: String = "", start_cat: String = "") -> void:
     visible = true
     status.text = ""
     draft = ""
+    sel_logo = -1
+    sel_pal = -1
     refresh()
 
 func close() -> void:
@@ -192,7 +252,7 @@ func _input(event: InputEvent) -> void:
         close()
         get_viewport().set_input_as_handled()
     elif k.keycode == KEY_TAB and not typing:
-        var order := ["news", "name", "names"]
+        var order := ["news", "brand", "name", "names"]
         set_tab(String(order[(order.find(tab) + 1) % order.size()]))
         get_viewport().set_input_as_handled()
 
@@ -216,6 +276,7 @@ func refresh() -> void:
     summary.text = "%s  •  %d headlines on file  •  %d name changes on the map" % [String(world.get("player")["name"]), int(counts["ALL"]), renames]
     match tab:
         "news": _build_news(counts)
+        "brand": _build_brand()
         "name": _build_name()
         "names": _build_names()
 
@@ -246,7 +307,9 @@ func _build_news(counts: Dictionary) -> void:
         var row := _row(38.0)
         _text(row, _day(float(e.get("day", 0.0))) if e.has("day") else "turn %d" % int(e.get("turn", 0)), 150.0, 13, DIM)
         _chip(row, c, BRAND.CATEGORY_COLORS.get(c, INK))
-        _text(row, String(e["text"]), 1030.0, 15, INK)
+        var who := int(world.call("headline_owner", String(e["text"])))
+        _logo_view(row, who, Vector2(30.0, 30.0))
+        _text(row, String(e["text"]), 990.0, 15, INK)
 
 # --- YOUR NAME ----------------------------------------------------------------------
 
@@ -312,6 +375,7 @@ func _fill_preview() -> void:
         float(q["price_move"]) * 100.0, " (then a sag)" if bool(q["hype"]) else "", float(q["morale"]), _money(float(q["cost"]))], 1320.0, 16, col)
     for n in q["notes"]:
         _text(preview_box, "    " + String(n), 1320.0, 14, RED if String(n).begins_with("!!") or String(n).begins_with("-") else INK)
+    _text(preview_box, "    Brand reputation %.0f -> %.0f: people have to learn the new name." % [float(q["rep_now"]), float(q["rep_after"])], 1320.0, 14, AMBER)
     if int(q["similar_idx"]) >= 0:
         _text(preview_box, "    %s will sue: settle for about %s or rename within %d days." % [String(q["similar_name"]), _money(float(q["dispute_cost"])), int(BRAND.DISPUTE_DAYS)], 1320.0, 14, RED)
 
@@ -355,3 +419,117 @@ func _build_names() -> void:
         _chip(lr, "YOU" if String(e["who"]) == "p" else "RIVAL", GREEN if String(e["who"]) == "p" else PINK, 80.0)
         _text(lr, "%s  ->  %s" % [String(e["old"]), String(e["new"])], 600.0, 15, INK)
         _text(lr, String(e["why"]), 420.0, 14, DIM)
+
+# --- BRAND & LOGO -------------------------------------------------------------------
+
+func _logo_view(parent: Control, who: int, size: Vector2) -> void:
+    var v := LogoView.new()
+    v.custom_minimum_size = size
+    v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    if who != -99:
+        var lg: Dictionary = world.call("company_logo", who)
+        v.id = int(lg["id"])
+        v.p = lg["p"]
+        v.q = lg["q"]
+        v.company = String(world.get("player")["name"]) if who < 0 else String((world.get("rivals")[who] as Dictionary)["name"])
+    else:
+        v.visible = true
+        v.modulate = Color(1, 1, 1, 0)
+    parent.add_child(v)
+
+func _build_brand() -> void:
+    var p: Dictionary = world.get("player")
+    var cur_logo := int(world.call("brand_logo"))
+    var cur_pal := int(world.call("brand_palette"))
+    if sel_logo < 0:
+        sel_logo = cur_logo
+    if sel_pal < 0:
+        sel_pal = cur_pal
+    var pal: Array = LOGO.PALETTES[sel_pal]
+    # The lockup: the selected logo with your name, and your reputation.
+    var top := _row(150.0)
+    var big := LogoView.new()
+    big.custom_minimum_size = Vector2(130.0, 130.0)
+    big.id = sel_logo
+    big.p = pal[1]
+    big.q = pal[2]
+    big.company = String(p["name"])
+    top.add_child(big)
+    var info := VBoxContainer.new()
+    info.custom_minimum_size = Vector2(560.0, 0.0)
+    top.add_child(info)
+    _text(info, String(p["name"]), 560.0, 26, pal[1] if sel_pal != 12 else Color("7fe3ff"))
+    _text(info, "%s in %s%s" % [String(LOGO.NAMES[sel_logo]), String(pal[0]), "  (current)" if sel_logo == cur_logo and sel_pal == cur_pal else "  (preview)"], 560.0, 15, DIM)
+    var rep: float = world.call("brand_rep")
+    _text(info, "BRAND REPUTATION  %.0f / 100  •  %s" % [rep, String(world.call("brand_rep_tier"))], 560.0, 17, GREEN)
+    var bar := ColorRect.new()
+    bar.color = Color(0.12, 0.16, 0.2)
+    bar.custom_minimum_size = Vector2(520.0, 14.0)
+    bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+    info.add_child(bar)
+    var fill := ColorRect.new()
+    fill.color = GREEN
+    fill.size = Vector2(520.0 * clampf(rep / 100.0, 0.0, 1.0), 14.0)
+    bar.add_child(fill)
+    var o: Dictionary = world.call("brand_rep_outlook")
+    var right := VBoxContainer.new()
+    right.custom_minimum_size = Vector2(560.0, 0.0)
+    top.add_child(right)
+    _text(right, "Reputation builds every month with your standing (%s; %+.0f next month). It's worth +%.1f%% on your market cap now (up to +5%%), and new hires ask %.1f%% less (up to 8%%). A rename keeps 60%% of it, a new logo 85%%. A palette change is free." % [
+        String(o["why"]), float(o["delta"]), rep * 0.05, rep * 0.08], 560.0, 14, DIM)
+    var cost: float = world.call("logo_change_cost")
+    var change_logo := sel_logo != cur_logo
+    var label := "KEEP CURRENT" if not change_logo and sel_pal == cur_pal else ("APPLY COLORS  (free)" if not change_logo else "ADOPT LOGO  %s" % _money(cost))
+    var apply := _act(right, label, change_logo or sel_pal != cur_pal, func() -> void: _do_logo(), 300.0)
+    apply.disabled = not (change_logo or sel_pal != cur_pal) or (change_logo and float(p["cash"]) < cost)
+    if change_logo:
+        _text(right, "Reputation %.0f -> %.0f while people learn the new mark." % [rep, rep * float(world.get("LOGO_CHANGE_KEEP"))], 560.0, 13, AMBER)
+    # Palettes.
+    _heading("COLORS", AMBER)
+    var sw_row := HBoxContainer.new()
+    sw_row.add_theme_constant_override("separation", 8)
+    body.add_child(sw_row)
+    for i in range(LOGO.PALETTES.size()):
+        var sw := Swatch.new()
+        sw.custom_minimum_size = Vector2(76.0, 40.0)
+        sw.p = (LOGO.PALETTES[i] as Array)[1]
+        sw.q = (LOGO.PALETTES[i] as Array)[2]
+        sw.selected = i == sel_pal
+        sw.tooltip_text = String((LOGO.PALETTES[i] as Array)[0])
+        sw.click = _pick_pal.bind(i)
+        sw_row.add_child(sw)
+    # Every logo.
+    _heading("%d LOGOS  •  click one to preview it" % LOGO.COUNT, AMBER)
+    var grid := GridContainer.new()
+    grid.columns = 8
+    grid.add_theme_constant_override("h_separation", 8)
+    grid.add_theme_constant_override("v_separation", 8)
+    body.add_child(grid)
+    for i in range(LOGO.COUNT):
+        var t := LogoView.new()
+        t.custom_minimum_size = Vector2(160.0, 118.0)
+        t.id = i
+        t.p = pal[1]
+        t.q = pal[2]
+        t.company = String(p["name"])
+        t.caption = String(LOGO.NAMES[i])
+        t.selected = i == sel_logo
+        t.current = i == cur_logo
+        t.click = _pick_logo.bind(i)
+        grid.add_child(t)
+
+func _pick_logo(i: int) -> void:
+    sel_logo = i
+    refresh()
+
+func _pick_pal(i: int) -> void:
+    sel_pal = i
+    refresh()
+
+func _do_logo() -> void:
+    var r := String(world.call("brand_set_logo", sel_logo, sel_pal))
+    status.text = r
+    status.add_theme_color_override("font_color", AMBER if r.begins_with("NEW") else RED)
+    sel_logo = -1
+    sel_pal = -1
+    refresh()

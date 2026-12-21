@@ -5,6 +5,7 @@ extends CanvasLayer
 
 const VALUATION = preload("res://systems/company_valuation.gd")
 const UNITS = preload("res://systems/units.gd")
+const LOGO = preload("res://systems/logo_art.gd")
 const GREEN := Color("64ff8c")
 const RED := Color("ff5a5a")
 const AMBER := Color("ffb347")
@@ -99,12 +100,16 @@ class Table extends Control:
                 if not gone and int(row.get("rank", 0)) == 1:
                     color = Color("ffd84d")
             "text":
-                var c: Color = board.call("company_color", int(row["idx"]))
-                draw_rect(Rect2(r.position.x + 4.0, r.position.y + 10.0, 6.0, 24.0), c if not gone else c.darkened(0.6))
+                # v0.224 The company's logo.
+                var lg: Dictionary = board.call("company_logo", int(row["idx"]))
+                var lp: Color = lg["p"]
+                var lc := Vector2(r.position.x + 20.0, r.position.y + 22.0)
+                draw_circle(lc, 17.0, Color(0.02, 0.03, 0.04))
+                LOGO.draw(self, lc, 14.0, int(lg["id"]), lp if not gone else lp.darkened(0.6), lg["q"], String(row["name"]))
                 var name := String(row["name"]) + ("  (YOU)" if bool(row["is_player"]) else "")
-                draw_string(font, base + Vector2(10.0, -4.0), name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 22.0, 15, GREEN if bool(row["is_player"]) else color)
+                draw_string(font, base + Vector2(34.0, -4.0), name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 46.0, 15, GREEN if bool(row["is_player"]) else color)
                 var sub := String(board.call("gone_text", row)) if gone else String(row.get("founder", "your company" if bool(row["is_player"]) else ""))
-                draw_string(font, base + Vector2(10.0, 12.0), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 22.0, 11, DIM)
+                draw_string(font, base + Vector2(34.0, 12.0), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 46.0, 11, DIM)
                 return
             "money":
                 text = String(board.call("money", float(row.get(key, 0.0))))
@@ -372,6 +377,9 @@ func _deals_text() -> String:
 
 func company_color(idx: int) -> Color:
     return world.call("company_color", idx)
+
+func company_logo(idx: int) -> Dictionary:
+    return world.call("company_logo", idx)
 
 func money(v: float) -> String:
     return String(world.call("_v193_short", v))

@@ -44,6 +44,13 @@ v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (
 
 v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
 
+v0.224 adds logos and brand reputation. Open MENU > BRAND & NAME, or the BRAND & LOGO tab of the HASHWIRE desk (I):
+- **48 logos in 16 colors.** Pick from Hex Block, Bolt, Pickaxe, Gear, Crown, Circuit, Turbine, Rocket and many more. Four monogram logos use your company's initials, so they change when you rename. Click a logo or a color to preview it next to your name. A new logo costs $25K plus $8K a claimed site; a color change is free.
+- **Where it shows.** Your logo hangs beside your name on your HQ sign, and every company's logo appears on the leaderboard and beside its HASHWIRE headlines. Every rival has its own logo in its own color.
+- **Brand reputation (0-100).** It builds every month with your standing (DOMINANT +4 down to DISTRESSED -4), plus 1 a month once you've kept the same name and logo for a year. It adds up to 5% to your market cap and cuts what new hires ask for by up to 8%. A rename keeps 60% of it, and a new logo keeps 85%.
+
+See docs/BRAND_IDENTITY.md.
+
 v0.223 lets you rename your company at any time and sorts the news:
 - **Rename.** Use MENU > RENAME CO., or the YOUR NAME tab of the HASHWIRE desk (I). It costs $40K plus $12K a claimed site, and the new name shows up everywhere straight away. As you type, a live read shows how it will land. Investors like a name that sounds like a miner. Hype words ("AI", "Quantum", "Moon") pop the share price, then it sags. A long name, ALL CAPS or renaming again within a year all count against you. Staff morale moves with the name. HASHWIRE runs the story with an analyst's take, and a rival founder comments on it.
 - **Trademark claims.** A name too close to a rival's gets you sued. Settle, or rename within 30 days. Otherwise a court fines you twice the settlement and puts your old name back.

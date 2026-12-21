@@ -5452,6 +5452,14 @@ func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_si
     draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), NeonStyle.GREEN, true)
     var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
     draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, NeonStyle.ORANGE)
+    # v0.224 A company's logo hangs beside its name.
+    var who := logo_owner(text)
+    if who != -99:
+        var lg := company_logo(who)
+        var r := h * 0.95
+        var lc := Vector2(plate.position.x - r - 4.0, plate.position.y + h * 0.5)
+        draw_circle(lc, r + 2.0, Color(0.0, 0.0, 0.0, 0.92))
+        LOGO.draw(self, lc, r * 0.82, int(lg["id"]), lg["p"], lg["q"], text)
 
 # -- Franchise: league statistics, awards and staff development (v0.201) --------
 # One integrated loop: staff ratings drive company results, results drive the
@@ -6435,6 +6443,9 @@ func franchise_ask(emp_id: int, years: int) -> Dictionary:
         best = _fr_stay_option(emp, String(who["key"]))
         desperation = 0.0
     var salary := FContracts.asking_salary(emp, years, _fr_ctx(emp, "player"), float(best.get("utility", 0.0)), desperation)
+    if String(who["where"]) != "roster" and String(who["where"]) != "draft":
+        # v0.224 A well-known brand hires for less.
+        salary = roundf(salary * brand_hire_mult() / 100.0) * 100.0
     if String(who["where"]) == "rival":
         salary = maxf(salary, roundf(FStaff.salary(emp) * POACH_MIN_RAISE / 100.0) * 100.0)
     elif extension:
@@ -7839,7 +7850,7 @@ func _try_install_wardrobe() -> void:
         if child is Button and (String((child as Button).text).begins_with("SHOP CATALOG") or String((child as Button).text).begins_with("BUILD MODE")):
             (child as Button).size.x = 119.0
             (child as Button).add_theme_font_size_override("font_size", 11)
-    var rn := _add_menu_button("RENAME CO.", 626.0, Callable(self, "open_news_desk").bind("name", ""))
+    var rn := _add_menu_button("BRAND & NAME", 626.0, Callable(self, "open_news_desk").bind("brand", ""))
     var hw := _add_menu_button("HASHWIRE  [I]", 670.0, Callable(self, "open_news_desk").bind("news", ""))
     for b in [rn, hw]:
         (b as Button).position.x = 137.0
@@ -9984,7 +9995,7 @@ func val_company(idx: int) -> Dictionary:
     out.merge(VALUATION.value(float(out["assets"]), float(out["debt"]), float(out["cash"]), float(out["daily"]), String(out["band"]), shares))
     if idx < 0:
         # v0.223 The market's reaction to your latest name change.
-        var mood := brand_sentiment()
+        var mood := brand_sentiment() * brand_rep_mult()
         out["price"] = float(out["price"]) * mood
         out["mcap"] = float(out["mcap"]) * mood
     out["shares"] = shares
@@ -11110,6 +11121,8 @@ func brand_preview(raw: String) -> Dictionary:
     q["price_move"] = float(q["score"]) * BRAND.SENTIMENT_PER_POINT
     q["morale"] = _brand_morale_delta(int(q["score"]))
     q["dispute_cost"] = _brand_dispute_cost(int(q["similar_idx"])) if int(q["similar_idx"]) >= 0 else 0.0
+    q["rep_now"] = brand_rep()
+    q["rep_after"] = brand_rep() * LOGO_RENAME_KEEP
     if bool(q["ok"]) and not bool(q["afford"]):
         q["ok"] = false
         q["why"] = "Need %s for the filings and new signs." % _rgn_money(float(q["cost"]))
@@ -11128,6 +11141,7 @@ func brand_rename(raw: String) -> String:
     st["day"] = elapsed_campaign_days
     st["score"] = int(q["score"])
     st["hype"] = bool(q["hype"])
+    st["rep"] = brand_rep() * LOGO_RENAME_KEEP
     # Staff.
     var delta := float(q["morale"])
     var staff_n := 0
@@ -11205,6 +11219,7 @@ func _brand_check_dispute() -> void:
             forced = forced + " Co."
         var old := String(player["name"])
         _brand_apply(old, forced, "court order")
+        st["rep"] = brand_rep() * LOGO_RENAME_KEEP
         st["dispute"] = {}
         st["day"] = elapsed_campaign_days
         st["score"] = -3
@@ -11244,6 +11259,7 @@ func _brand_after_takeover(buyer_idx: int, target_idx: int) -> void:
 
 func _brand_month() -> void:
     _brand_check_dispute()
+    _brand_rep_month()
     for i in range(rivals.size()):
         var r: Dictionary = rivals[i]
         if _fr_rival_gone(r) or elapsed_campaign_days - float(r.get("renamed_day", -100000.0)) < BRAND.RIVAL_RENAME_COOLDOWN:
@@ -11284,3 +11300,138 @@ func corp_inbox() -> Array:
         out.append({"text": "%s is now %s (%s, %s)." % [String(e["old"]), String(e["new"]), String(e["why"]), rgn_date_text(float(e["day"]))],
             "tab": "", "emp": -1, "urgent": false, "kind": "REBRAND", "cat": "CORPORATE", "open": "open_news_desk", "arg": "names"})
     return out
+
+# --- v0.224 Brand identity: logos and brand reputation --------------------------------------
+# Pick one of 48 logos in one of 16 palettes (HASHWIRE desk, BRAND tab). Your
+# logo hangs on your HQ sign and appears on the leaderboard and the wire;
+# every rival has one too. Brand reputation (0-100) builds month by month
+# with your standing. It adds up to 5% to your market cap and cuts what new
+# hires ask by up to 8%. A rename keeps 60% of it, a new logo 85%.
+
+const LOGO = preload("res://systems/logo_art.gd")
+const LOGO_CHANGE_BASE := 25000.0
+const LOGO_CHANGE_PER_SITE := 8000.0
+const LOGO_CHANGE_KEEP := 0.85
+const LOGO_RENAME_KEEP := 0.6
+const BRAND_REP_START := 20.0
+const BRAND_REP_VALUE := 0.0005
+const BRAND_REP_HIRE := 0.0008
+const BRAND_REP_MONTH := {"DOMINANT": 4.0, "STRONG": 3.0, "STABLE": 2.0, "STRETCHED": 0.0, "DISTRESSED": -4.0}
+const BRAND_REP_LOYAL_DAYS := 365.0
+
+func _name_seed(n: String) -> int:
+    var h := 0
+    for i in range(n.length()):
+        h = (h * 31 + n.unicode_at(i)) % 1000003
+    return h
+
+func brand_logo() -> int:
+    var st := brand_state()
+    if not st.has("logo"):
+        st["logo"] = _name_seed(String(player.get("name", ""))) % LOGO.COUNT
+        st["palette"] = 0
+        st["logo_day"] = elapsed_campaign_days
+    return int(st["logo"])
+
+func brand_palette() -> int:
+    brand_logo()
+    return int(brand_state().get("palette", 0))
+
+func brand_rep() -> float:
+    var st := brand_state()
+    if not st.has("rep"):
+        st["rep"] = BRAND_REP_START
+    return float(st["rep"])
+
+func brand_rep_mult() -> float:
+    return 1.0 + brand_rep() * BRAND_REP_VALUE if not player.is_empty() else 1.0
+
+func brand_hire_mult() -> float:
+    return 1.0 - brand_rep() * BRAND_REP_HIRE if not player.is_empty() else 1.0
+
+func brand_rep_tier() -> String:
+    var r := brand_rep()
+    return "HOUSEHOLD NAME" if r >= 80.0 else ("RESPECTED" if r >= 55.0 else ("KNOWN" if r >= 30.0 else ("NEW FACE" if r >= 10.0 else "UNKNOWN")))
+
+## This month's change, before it happens: {delta, why}.
+func brand_rep_outlook() -> Dictionary:
+    var band := String(rgn_company_standing()["band"])
+    var d := float(BRAND_REP_MONTH.get(band, 0.0))
+    var why := "%s standing %+.0f" % [band, d]
+    brand_logo()
+    if elapsed_campaign_days - float(brand_state().get("logo_day", 0.0)) >= BRAND_REP_LOYAL_DAYS and float(brand_state().get("day", -1.0)) < elapsed_campaign_days - BRAND_REP_LOYAL_DAYS:
+        d += 1.0
+        why += ", same name and logo for a year +1"
+    return {"delta": d, "why": why}
+
+func _brand_rep_month() -> void:
+    var o := brand_rep_outlook()
+    brand_state()["rep"] = clampf(brand_rep() + float(o["delta"]), 0.0, 100.0)
+
+## {id, p, q} for a company (-1 = you).
+func company_logo(idx: int) -> Dictionary:
+    if idx < 0:
+        var pal: Array = LOGO.PALETTES[brand_palette()]
+        return {"id": brand_logo(), "p": pal[1], "q": pal[2]}
+    var r: Dictionary = rivals[idx]
+    var seed := _name_seed(String(r.get("orig_name", r["name"])))
+    return {"id": int(r.get("logo", (seed + idx * 7) % LOGO.COUNT)), "p": company_color(idx), "q": Color("0b1016")}
+
+## Whose name is this text? -1 you, a rival index, or -99 nobody.
+func logo_owner(text: String) -> int:
+    if player.is_empty():
+        return -99
+    if text == String(player.get("name", "")):
+        return -1
+    for i in range(rivals.size()):
+        if text == String((rivals[i] as Dictionary)["name"]):
+            return i
+    return -99
+
+## The company a headline is about: the name that appears first in it.
+func headline_owner(text: String) -> int:
+    var best := -99
+    var at := 1 << 30
+    var me := text.find(String(player.get("name", "~")))
+    if me >= 0:
+        best = -1
+        at = me
+    for i in range(rivals.size()):
+        var k := text.find(String((rivals[i] as Dictionary)["name"]))
+        if k >= 0 and k < at:
+            at = k
+            best = i
+    return best
+
+func logo_change_cost() -> float:
+    var sites := 0
+    for s in rgn_sites:
+        if bool((s as Dictionary).get("claimed", false)):
+            sites += 1
+    return LOGO_CHANGE_BASE + LOGO_CHANGE_PER_SITE * float(sites)
+
+## A new logo and/or palette. A palette-only change is free and keeps reputation.
+func brand_set_logo(id: int, palette: int) -> String:
+    id = posmod(id, LOGO.COUNT)
+    palette = posmod(palette, LOGO.PALETTES.size())
+    var st := brand_state()
+    var old_id := brand_logo()
+    if id == old_id and palette == brand_palette():
+        return "That's already your logo."
+    if id == old_id:
+        st["palette"] = palette
+        _refresh_ui()
+        return "NEW COLORS: your %s logo is now in %s." % [String(LOGO.NAMES[id]), String(LOGO.PALETTES[palette][0])]
+    var cost := logo_change_cost()
+    if float(player["cash"]) < cost:
+        return "Need %s for the new signs and uniforms." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var before := brand_rep()
+    st["logo"] = id
+    st["palette"] = palette
+    st["logo_day"] = elapsed_campaign_days
+    st["rep"] = before * LOGO_CHANGE_KEEP
+    _v193_post("%s unveils a new logo: the %s" % [String(player["name"]), String(LOGO.NAMES[id])], "REBRANDS")
+    _refresh_ui()
+    return "NEW LOGO: the %s in %s (%s). Brand reputation %.0f -> %.0f while people learn it." % [String(LOGO.NAMES[id]), String(LOGO.PALETTES[palette][0]),
+        _rgn_money(cost), before, float(st["rep"])]
