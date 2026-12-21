@@ -36,6 +36,8 @@ const FACINGS: Dictionary = {
 
 var bounds: Rect2 = Rect2(-INF, -INF, INF, INF)
 var velocity: Vector2 = Vector2.ZERO
+## Riding a vehicle (v0.205) multiplies the top speed and acceleration.
+var speed_scale: float = 1.0
 var facing: String = "down"
 var phase: float = 0.0
 var moving: bool = false
@@ -99,20 +101,20 @@ func tick(delta: float, position: Vector2, input: Vector2, nav) -> Vector2:
     if steering:
         clear_route()
         wish = input.normalized() if input.length() > 1.0 else input
-        var target_velocity := wish * SPEED
-        var rate := ACCELERATION if velocity.dot(target_velocity) >= 0.0 else BRAKING
+        var target_velocity := wish * SPEED * speed_scale
+        var rate := (ACCELERATION if velocity.dot(target_velocity) >= 0.0 else BRAKING) * speed_scale
         velocity = velocity.move_toward(target_velocity, rate * delta)
         request = velocity * delta
     elif has_route():
         var waypoint := route[route_index]
         var to_waypoint := waypoint - position
         wish = to_waypoint.normalized() if to_waypoint.length() > 0.001 else Vector2.ZERO
-        velocity = wish * SPEED
+        velocity = wish * SPEED * speed_scale
         request = velocity * delta
         if request.length() > to_waypoint.length():
             request = to_waypoint
     else:
-        velocity = velocity.move_toward(Vector2.ZERO, BRAKING * delta)
+        velocity = velocity.move_toward(Vector2.ZERO, BRAKING * speed_scale * delta)
         request = velocity * delta
 
     var result := _clamp(slide(nav, position, request))
@@ -130,7 +132,7 @@ func tick(delta: float, position: Vector2, input: Vector2, nav) -> Vector2:
             if not has_route():
                 clear_route()
                 velocity = Vector2.ZERO
-        elif moved.length() < SPEED * delta * 0.2:
+        elif moved.length() < SPEED * speed_scale * delta * 0.2:
             _stall_time += delta
             if _stall_time >= STALL_SECONDS:
                 clear_route()

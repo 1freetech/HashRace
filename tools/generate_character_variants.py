@@ -4,16 +4,17 @@
 Every character in the live game (the player, named rivals, campus staff, the
 utility field operator and every street representative) uses one chibi build:
 the approved 32-pose player sheet (art/characters/default_player_sheet.png).
-This tool splits the 20 runtime frames (idle + 4 walk poses x 4 facings) into
-parts (the side walk is rigged from the standing side pose: see SIDE_RIG),
+This tool splits the 24 runtime frames (idle, 4 walk poses and the riding
+pose x 4 facings) into parts (the side walk and the ride pose are rigged from
+the standing side pose: see SIDE_RIG and side_ride_frame),
 reshapes the hair/headwear inside each frame, cleans the result, and writes:
 
-  art/characters/character_base_compact.png   800x960
-      The approved frames relocated into a compact 5x4 grid of 160x240 cells
+  art/characters/character_base_compact.png   960x960
+      The approved frames relocated into a compact 6x4 grid of 160x240 cells
       (feet at 80,232), with the soft brown alpha fringe turned into a crisp
       outline so recoloured characters never carry a halo.
 
-  art/characters/character_style_masks.png    800 x 960*STYLES
+  art/characters/character_style_masks.png    960 x 960*STYLES
       One compact mask per hair style, stacked vertically. Per pixel:
       R = part class * 16, G = shade (0-255), A = alpha.
       Classes: 0 removed, 1 keep base colour, 2 skin, 3 hair, 4 suit accent,
@@ -22,7 +23,7 @@ reshapes the hair/headwear inside each frame, cleans the result, and writes:
   art/characters/npc_cast_atlas.png
       The supporting cast pre-coloured at the on-screen size (60x90 cells:
       at the default 0.75 camera zoom one texel is one screen pixel), using a
-      premultiplied Lanczos downscale and a hard alpha edge. One 300x360 block
+      premultiplied Lanczos downscale and a hard alpha edge. One 360x360 block
       per person, CAST_COLUMNS blocks per row.
 
   scripts/character_palettes.gd
@@ -62,7 +63,8 @@ WALK_ORDER = {
     "right": [5, 2, 6, 4],
     "up": [1, 4, 3, 5],
 }
-POSES = 1 + len(WALK_ORDER["down"])
+POSES = 1 + len(WALK_ORDER["down"]) + 1  # idle, four walk poses, the ride pose
+RIDE_POSE = POSES - 1
 HEAD_FRACTION = 0.40  # top of the figure taken from the idle pose
 COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
 FRAME_REGIONS = {
@@ -272,9 +274,84 @@ def compact_frames(sheet: np.ndarray):
         if facing in SIDE_RIG:
             for pose, cell in enumerate(side_walk_frames(sheet, facing), start=1):
                 yield facing, pose, cell
+            yield facing, RIDE_POSE, side_ride_frame(sheet, facing)[0]
             continue
         for pose, idx in enumerate(WALK_ORDER[facing], start=1):
             yield facing, pose, steady_head(place_crop(crop(idx)), idle)
+        RIDE_POINTS[facing] = dict(hip=to_display((FOOT[0], RIDE_END_HIP - 6)))
+        yield facing, RIDE_POSE, end_ride_frame(idle)
+
+
+# ---------------------------------------------------------------------------
+# riding pose (v0.208)
+# ---------------------------------------------------------------------------
+# The last column of every facing is the rider on the motorcycle, posed from
+# the same parts as the walk, so every outfit, hair style and colour carries
+# over:
+#   * side on: the thighs turn forward from the hip to knees raised level with
+#     it, the knee pads and boots hang straight below them onto the pegs, and
+#     the near arm turns forward from the shoulder to reach the grip;
+#   * front and back: the legs split at the middle and move out and up, as a
+#     seated rider's knees do, under the unchanged body and arms.
+# RIDE_POINTS records, per facing, the hip (pinned to the seat) and for the
+# side facings the grip and the sole of the near boot, in display-cell pixels,
+# so the runtime can lay the seat, bars and pegs under them.
+RIDE_KNEE_FORWARD = 30  # knee ahead of the hip (compact px)
+RIDE_KNEE_RISE = 3  # knee this far below the hip
+RIDE_FAR_BACK = 7  # the far knee a little behind the near one
+RIDE_ARM = 78  # degrees the near arm turns forward from hanging
+RIDE_END_HIP = 172  # front/back: legs start under this row
+RIDE_END_SPREAD, RIDE_END_RISE = 7, 14
+RIDE_POINTS: dict = {}
+
+
+def to_display(pt) -> tuple:
+    k = CAST_CELL[0] / FRAME_W
+    return (round(CAST_FOOT[0] + (float(pt[0]) - FOOT[0]) * k, 2), round(CAST_FOOT[1] + (float(pt[1]) - FOOT[1]) * k, 2))
+
+
+def side_ride_frame(sheet: np.ndarray, facing: str):
+    legs = side_legs(sheet)
+    near, far = legs["near"], legs["far"]
+    idle, dx = rig_idle(sheet, facing)
+    body, arm, pad, pivot = side_upper(idle, SIDE_RIG[facing])
+    d = 1 if facing == "right" else -1
+    hip = (near["hip"] + far["hip"]) / 2
+    lift = near["knee"][1] - (hip[1] + RIDE_KNEE_RISE)
+    knee_x = hip[0] + RIDE_KNEE_FORWARD
+    far_img = posed_leg(far, far["hip"], knee_x - RIDE_FAR_BACK, far["knee"][1] - (hip[1] + RIDE_KNEE_RISE))
+    far_img[..., :3] = (far_img[..., :3] * FAR_SHADE).astype(np.uint8)
+    near_img = posed_leg(near, near["hip"], knee_x, lift)
+    lower = over(far_img, near_img)
+    sole = np.array([knee_x + (np.nonzero(near["boot"][..., 3] > 0)[1].mean() - near["knee"][0]), FOOT[1] - lift])
+    if d < 0:
+        lower = shifted(np.ascontiguousarray(lower[:, ::-1]), LEFT_LEG_SHIFT, 0)
+        mirror = lambda q: np.array([FRAME_W - 1 - q[0] + LEFT_LEG_SHIFT, q[1]])
+        hip, sole = mirror(hip), mirror(sole)
+    cell = over(lower, body)
+    deg = -d * RIDE_ARM
+    cell = over(cell, turned(arm, pivot, pivot, deg / 2))
+    cell = over(cell, turned(arm, pivot, pivot, deg))
+    cell = over(cell, pad)
+    # The glove: the lowest part of the hanging arm, turned with it.
+    ay, ax = np.nonzero(arm[..., 3] > 140)
+    low = ay > ay.max() - 16
+    g = np.array([ax[low].mean(), ay[low].mean()]) - pivot
+    c, sn = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    grip = pivot + [c * g[0] - sn * g[1], sn * g[0] + c * g[1]]
+    shift = np.array([dx, 0])
+    RIDE_POINTS[facing] = dict(hip=to_display(hip + shift), grip=to_display(grip + shift), foot=to_display(sole + shift))
+    return shifted(seal(cell), dx, 0), RIDE_POINTS[facing]
+
+
+def end_ride_frame(idle: np.ndarray) -> np.ndarray:
+    yy, xx = np.mgrid[0:FRAME_H, 0:FRAME_W]
+    solid = idle[..., 3] > 0
+    legs = solid & (((yy >= RIDE_END_HIP) & (xx >= 52) & (xx < 108)) | (yy >= 193))
+    body = keep(idle, solid & ~legs)
+    left = shifted(keep(idle, legs & (xx < FRAME_W // 2)), -RIDE_END_SPREAD, -RIDE_END_RISE)
+    right = shifted(keep(idle, legs & (xx >= FRAME_W // 2)), RIDE_END_SPREAD, -RIDE_END_RISE)
+    return seal(over(over(left, right), body))
 
 
 # ---------------------------------------------------------------------------
@@ -575,6 +652,22 @@ def crisp_fringe(cell: np.ndarray) -> np.ndarray:
 # classification and restyling
 # ---------------------------------------------------------------------------
 
+def ear_cups(headphones: np.ndarray, skin: np.ndarray) -> np.ndarray:
+    """White head pixels in components that do not touch skin (not eye whites)."""
+    out = np.zeros_like(headphones)
+    seen = np.zeros_like(headphones)
+    for y, x in zip(*np.nonzero(headphones)):
+        if seen[y, x]:
+            continue
+        seed = np.zeros_like(headphones)
+        seed[y, x] = True
+        comp = flood(headphones, seed)
+        seen |= comp
+        if not (neighbours_any(comp) & ~comp & skin).any():
+            out |= comp
+    return out
+
+
 def classify(cell: np.ndarray):
     h_, s_, v_ = hsv(cell)
     alpha = cell[..., 3]
@@ -600,6 +693,10 @@ def classify(cell: np.ndarray):
     hair = (hair & ~outline) | inner
     cls[accent] = C_ACCENT
     cls[armor] = C_ARMOR
+    # The headphone ear cups share the white armour's colour, so the suit's
+    # secondary colour recolours them too. Eye whites are also white and sit
+    # in the head band, but they border skin; the ear cups never do.
+    cls[ear_cups(headphones, skin)] = C_ARMOR
     cls[skin] = C_SKIN
     cls[scouter] = C_SCOUTER
     cls[hair] = C_HAIR
@@ -868,6 +965,10 @@ def write_palettes() -> None:
         % p for p in NPC_CAST)
     styles = ", ".join('"%s"' % s for s in HAIR_STYLES)
     armors = "\n".join('    {"name":"%s", "color":Color("%s")},' % a for a in ARMOR_COLORS)
+    def v2(p):
+        return "Vector2(%.2f, %.2f)" % p
+    ride_points = "\n".join('    "%s": {%s},' % (f, ", ".join('"%s": %s' % (k, v2(v)) for k, v in pts.items()))
+                             for f, pts in RIDE_POINTS.items())
     tints = "\n".join('    %d: Vector2(%.2f, %.2f),' % (c, lo, hi) for c, (lo, hi) in TINTS.items())
     PALETTE_OUT.write_text(f'''extends RefCounted
 class_name HashRaceCharacterPalettes
@@ -920,6 +1021,13 @@ const CAST_CELL := Vector2i({CAST_CELL[0]}, {CAST_CELL[1]})
 const CAST_FOOT := Vector2i({CAST_FOOT[0]}, {CAST_FOOT[1]})
 const CAST_COLUMNS := {CAST_COLUMNS}
 const DISPLAY_ALPHA_CUT := 110
+
+# v0.208 The ride pose (the last column): hip (pinned to the seat), and side
+# on the glove's grip and the near boot's sole, in display-cell pixels.
+const RIDE_POSE := {RIDE_POSE}
+const RIDE_POINTS := {{
+{ride_points}
+}}
 ''')
 
 

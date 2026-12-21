@@ -11,6 +11,14 @@ func _fail(message: String) -> void:
     push_error("HASH RACE V193 REGIONS FAIL: " + message)
     quit(1)
 
+## The solid ground a scenery piece takes (its module's footprint).
+func _solids(d: Dictionary, modules: Dictionary) -> Array:
+    var mod = modules.get(String(d["kind"]))
+    if mod == null:
+        return []
+    var fp: Dictionary = mod.footprint(d)
+    return fp.get("solids", [])
+
 ## Open lots (v0.197): every lot clear of the map's buildings and claims;
 ## every business lays out inside every lot from known scenery; buying,
 ## building, opening, earning, demolishing and selling.
@@ -18,8 +26,13 @@ func _check_lots(world: Node) -> bool:
     var lot_catalog = load("res://scripts/lot_catalog.gd")
     var catalog = load("res://scripts/region_catalog.gd")
     var known: Array = []
+    var modules: Dictionary = {}
     for path in ["lot_scenery", "hub_scenery", "port_scenery", "grid_scenery", "ridge_scenery", "frontier_scenery"]:
-        known.append_array(load("res://scripts/%s.gd" % path).KINDS)
+        var mod = load("res://scripts/%s.gd" % path)
+        known.append_array(mod.KINDS)
+        for kind in mod.KINDS:
+            if not modules.has(kind):
+                modules[kind] = mod
     var all_lots: Array = lot_catalog.all_lots()
     if all_lots.size() < 16:
         _fail("expected open lots on every map, found %d" % all_lots.size())
@@ -48,6 +61,51 @@ func _check_lots(world: Node) -> bool:
                     if not lr.grow(2.0).has_point(d["pos"]):
                         _fail("%s on lot %s puts a %s outside the lot at %s" % [String(bid), String(l["id"]), String(d["kind"]), str(d["pos"])])
                         return false
+        # v0.204: every business grows in place. Each level the lot has room
+        # for lays out inside it from known scenery, with no two pieces'
+        # solid ground overlapping and nothing off the lot; solar, storage
+        # and hosting draw as much as the level says.
+        for bid in lot_catalog.ids():
+            for lv in range(1, lot_catalog.level_count(String(bid)) + 1):
+                if not lot_catalog.level_fits(l, String(bid), lv):
+                    continue
+                for progress in [0.5, 1.0]:
+                    var tc: Dictionary = lot_catalog.compose(l, String(bid), "Vantablock Mining", progress, lv)
+                    var where := "%s Lv%d on lot %s at %d%%" % [String(bid), lv, String(l["id"]), int(progress * 100.0)]
+                    var solids: Array = []
+                    var drawn := 0.0
+                    for d in tc["decor"]:
+                        var kind := String(d["kind"])
+                        if not known.has(kind):
+                            _fail("%s uses unknown scenery %s" % [where, kind])
+                            return false
+                        if not lr.grow(2.0).has_point(d["pos"]):
+                            _fail("%s puts a %s outside the lot at %s" % [where, kind, str(d["pos"])])
+                            return false
+                        if kind == "pv_row":
+                            drawn += float(d["len"])
+                        elif kind in ["battery", "miner_box"]:
+                            drawn += 1.0
+                        for sr in _solids(d, modules):
+                            if not lr.grow(2.0).encloses(sr):
+                                _fail("%s: the %s stands off the lot (%s)" % [where, kind, str(sr)])
+                                return false
+                            if kind == "lot_crane":
+                                continue
+                            for other in solids:
+                                if (other[0] as Rect2).intersection(sr).get_area() > 4.0:
+                                    _fail("%s: the %s overlaps the %s" % [where, kind, String(other[1])])
+                                    return false
+                        if kind != "lot_crane":
+                            for sr in _solids(d, modules):
+                                solids.append([sr, kind])
+                    var spec: Dictionary = lot_catalog.level_spec(String(bid), lv)
+                    if progress >= 1.0 and float(spec.get("fill", 0.0)) > 0.0 and drawn < float(spec["fill"]) - 0.5:
+                        _fail("%s draws %.0f of the %.0f it needs" % [where, drawn, float(spec["fill"])])
+                        return false
+        if lot_catalog.max_level(l, "training") < 1 or lot_catalog.max_level(l, "solar") < 1:
+            _fail("lot %s has no room for a Lv1 business" % String(l["id"]))
+            return false
 
     var player: Dictionary = world.get("player")
     player["cash"] = 5.0e10
@@ -104,6 +162,46 @@ func _check_lots(world: Node) -> bool:
     if String(world.get("rgn_demolish_armed")) != "":
         _fail("selling a lot must disarm its demolition")
         return false
+
+    # v0.204: a business grows in place. The upgrade waits for the build,
+    # the level below keeps earning while the next goes up, repair uptime
+    # counts levels, and a lot too small for the next level says so.
+    world.call("rgn_buy_lot", "E3")
+    world.call("rgn_build_business", "E3", "repair")
+    var early := String(world.call("rgn_upgrade_business", "E3"))
+    if not early.contains("still being built"):
+        _fail("upgrading a business still being built should wait: " + early)
+        return false
+    world.call("_rgn_advance", 26.0)
+    var up := String(world.call("rgn_upgrade_business", "E3"))
+    var st3: Dictionary = world.call("rgn_lot_state", "E3")
+    if not up.begins_with("Upgrading") or int(st3["level"]) != 2 or int(st3["running"]) != 1 or not bool(st3["open"]) or not bool(st3["upgrading"]):
+        _fail("upgrading the repair shop should build Lv2 while Lv1 runs: %s %s" % [up, str(st3)])
+        return false
+    var lv1q: Dictionary = world.call("rgn_biz_quote", "E3", "repair", 1)
+    var fl: Dictionary = world.call("rgn_lot_flows")
+    if absf(float(fl["net"]) * lot_catalog.DAYS_PER_MONTH - float(lv1q["net"])) > 1.0:
+        _fail("during an upgrade the lot should earn at Lv1")
+        return false
+    world.call("_rgn_advance", 41.0)
+    if int(world.call("rgn_lot_running_level", "E3")) != 2 or int(world.call("_rgn_open_levels", "repair")) != 2:
+        _fail("the repair center should run at Lv2 once built")
+        return false
+    world.call("rgn_upgrade_business", "E3")
+    world.call("_rgn_advance", 61.0)
+    var top := String(world.call("rgn_upgrade_business", "E3"))
+    if int(world.call("rgn_lot_running_level", "E3")) != 3 or not top.contains("as big as it gets"):
+        _fail("a Lv3 refurbishment plant is the top: %s" % top)
+        return false
+    world.call("rgn_buy_lot", "N1")
+    world.call("rgn_build_business", "N1", "diner")
+    world.call("_rgn_advance", 21.0)
+    var small := String(world.call("rgn_upgrade_business", "N1"))
+    if not small.contains("no room") or int(world.call("rgn_lot_running_level", "N1")) != 1:
+        _fail("N1 (1.45 acres) has no room for a truck stop: " + small)
+        return false
+    world.call("rgn_sell_lot", "E3")
+    world.call("rgn_sell_lot", "N1")
 
     # On the map: a business stands on its lot and its scenery is cleared.
     world.call("rgn_buy_lot", "E2")
@@ -270,5 +368,5 @@ func _run() -> void:
     if not lots_ok:
         return
 
-    print("HASH RACE V193 REGIONS PASS: calendar 2027-2140, block-height halvings, Day-Year turns with early stops, 1 MW-10 GW sites, region scene, HQ-matched walk with alternating side steps, open lots and businesses.")
+    print("HASH RACE V193 REGIONS PASS: calendar 2027-2140, block-height halvings, Day-Year turns with early stops, 1 MW-10 GW sites, region scene, HQ-matched walk with alternating side steps, open lots and businesses that grow in place.")
     quit(0)

@@ -35,11 +35,9 @@ The project should grow C++ from a very small share toward roughly 10–15% of t
 
 A later step can expose this native core to Godot through GDExtension. Keeping the simulation dependency-free first makes it easy to test, profile, and evolve without forcing every Godot build to compile a native extension immediately.
 
-### C# — shrinking legacy prototype code
+### C# — retired
 
-The large Unity simulation prototype and old standalone C# desktop simulation copies have been removed after their useful data structures and simulation concepts were moved into the C++ core. A small amount of legacy Unity/editor C# may remain temporarily as migration reference material.
-
-New simulation systems should not be added to the retired C# prototype path.
+The Unity simulation prototype, its editor setup script and the old standalone C# desktop simulation copies have all been removed after their useful data structures and simulation concepts were moved into the C++ core. The project has no C# left.
 
 ### Rust — deterministic balance experiments
 

@@ -1,6 +1,8 @@
 extends Node2D
 
 const Profiles = preload("res://scripts/company_profiles.gd")
+## v0.214 Display units (metric or imperial); see systems/units.gd.
+const UNITS = preload("res://systems/units.gd")
 const PlayerWalker = preload("res://scripts/player_walker.gd")
 const WORLD_SIZE: Vector2 = Vector2(3000.0, 1900.0)
 const WALK_SPEED: float = PlayerWalker.SPEED
@@ -618,7 +620,12 @@ func _eligible_lender() -> Dictionary:
 
 func _loan_rate(offer: Dictionary) -> float:
     var spread: float = float(offer["spread"]) - float(player["lender_spread_discount"])
-    return clampf(federal_rate + maxf(0.0025, spread), 0.02, 0.30)
+    return clampf(federal_rate + maxf(0.0025, spread) * _diff_mult("interest"), 0.02, 0.30)
+
+## v0.217 A difficulty slider's multiplier (1.0 = as designed). The live
+## campaign (world_v165.gd) returns the run's own slider values.
+func _diff_mult(_key: String) -> float:
+    return 1.0
 
 func _loan_room() -> float:
     var offer: Dictionary = _eligible_lender()
@@ -916,7 +923,7 @@ func _advance_market(halving_happened: bool) -> String:
     energy_market_index = clampf(energy_market_index * randf_range(0.94, 1.07), 0.72, 1.45)
     network_hashrate_th *= randf_range(0.985, 1.075)
     average_fees_btc = clampf(average_fees_btc * randf_range(0.72, 1.38), 0.04, 0.85)
-    var note: String = "Fed %.2f%% • BTC $%d • land $%d/acre." % [federal_rate * 100.0, int(btc_price), int(land_price_per_acre)]
+    var note: String = "Fed %.2f%% • BTC $%d • land $%d/%s." % [federal_rate * 100.0, int(btc_price), int(UNITS.per_land(land_price_per_acre)), UNITS.land_unit()]
     last_market_event = "Normal market"
     if halving_happened:
         halvings_since_crash += 1

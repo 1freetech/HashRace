@@ -7,10 +7,12 @@ extends RefCounted
 # standing on its base point so region_map.gd depth-sorts it with the
 # player. Flat pieces (lily pads, the court) sort under everything.
 
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
 
 const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "boat", "ducks",
-	"reeds", "lily", "bus_stop", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
+	"reeds", "lily", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
 	"trail_sign", "telescope"]
 const FLAT := -100000.0
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
@@ -107,11 +109,6 @@ static func footprint(d: Dictionary) -> Dictionary:
 		"lily":
 			vis = Rect2(p + Vector2(-44.0, -22.0), Vector2(88.0, 34.0))
 			sort = FLAT
-		"bus_stop":
-			vis = Rect2(p + Vector2(-80.0, -128.0), Vector2(160.0, 132.0))
-			solids.append(Rect2(p + Vector2(-66.0, -44.0), Vector2(132.0, 16.0)))
-			shadow = Rect2(p + Vector2(-64.0, -100.0), Vector2(128.0, 100.0))
-			avoid = vis.grow(14.0)
 		"bike_rack":
 			var n := int(d.get("n", 4))
 			vis = Rect2(p + Vector2(-14.0, -44.0), Vector2(float(n) * 28.0 + 30.0, 48.0))
@@ -143,8 +140,9 @@ static func footprint(d: Dictionary) -> Dictionary:
 			avoid = vis.grow(12.0)
 		"parked":
 			var l := GridScenery.vehicle_len(String(d.get("vehicle", "car")))
-			vis = Rect2(p + Vector2(-l * 0.5 - 8.0, -84.0), Vector2(l + 16.0, 88.0))
-			solids.append(Rect2(p + Vector2(-l * 0.5, -26.0), Vector2(l, 24.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-l * 0.5 - 8.0 * ts, -84.0 * ts), Vector2(l + 16.0 * ts, 88.0 * ts))
+			solids.append(Rect2(p + Vector2(-l * 0.5, -26.0 * ts), Vector2(l, 24.0 * ts)))
 			avoid = vis.grow(12.0)
 		"trail_sign":
 			vis = Rect2(p + Vector2(-56.0, -96.0), Vector2(112.0, 100.0))
@@ -183,8 +181,6 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 			draw_reeds(canvas, p, t, sd)
 		"lily":
 			draw_lily(canvas, p, sd)
-		"bus_stop":
-			draw_bus_stop(canvas, p, String(d.get("name", "R2")), t, font)
 		"bike_rack":
 			draw_bike_rack(canvas, p, int(d.get("n", 4)), sd)
 		"food_truck":
@@ -260,11 +256,19 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 			while c1 < ncols and float(tops[c1]) <= y + 0.5:
 				c1 += 1
 			var run := Rect2(Vector2(roundf(x0 + float(c) * cw), y), Vector2(roundf(float(c1 - c) * cw), hh))
-			canvas.draw_rect(run, glass_col, true)
+			# Each run of glass catches more sky at the lit (left) end.
+			var rp := PackedVector2Array([run.position, Vector2(run.end.x, run.position.y), run.end, Vector2(run.position.x, run.end.y)])
+			canvas.draw_polygon(rp, PackedColorArray([glass_col.lightened(0.10), glass_col.darkened(0.10), glass_col.darkened(0.16), glass_col.lightened(0.04)]))
+			# Blinds drawn part way down in some offices.
+			for b in range(c, c1):
+				var hb := _hash(b, row, int(p.x) + 7)
+				if hb % 7 == 0 and hh > 8.0:
+					canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(b) * cw) + 1.0, y + 1.0), Vector2(roundf(cw) - 2.0, float(3 + hb % 5))), Color(0.86, 0.88, 0.86, 0.35), true)
 			# Two reflections sliding across the glass, one floor at a time.
 			for k in range(2):
 				var sx := x0 - w * 0.4 + fmod(float(row) * 6.0 + float(k) * w * 0.9 + t * 4.0 + p.x, w * 1.8)
-				var streak := Rect2(Vector2(roundf(sx), y), Vector2(14.0 + float(k) * 8.0, hh - 3.0)).intersection(run)
+				# A sliver of a last floor gets no streak (no negative height).
+				var streak := Rect2(Vector2(roundf(sx), y), Vector2(14.0 + float(k) * 8.0, maxf(0.0, hh - 3.0))).intersection(run)
 				if streak.size.x > 0.0:
 					canvas.draw_rect(streak, Color(1.0, 1.0, 1.0, 0.13), true)
 			canvas.draw_rect(Rect2(Vector2(run.position.x, y + hh - 3.0), Vector2(run.size.x, 3.0)), deep.darkened(0.45), true)
@@ -272,7 +276,7 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		# A few offices with the lights on.
 		for k in range(ncols):
 			if float(tops[k]) <= y + 0.5 and _hash(k, row, int(p.x)) % 19 == 0:
-				canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, hh - 6.0)), Color(1.0, 0.9, 0.62, 0.45), true)
+				canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, maxf(0.0, hh - 6.0))), Color(1.0, 0.9, 0.62, 0.45), true)
 		y += floor_h
 		row += 1
 	# Mullions, the shaded far edge, and the roof caps.
@@ -287,6 +291,19 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 	for c in range(ncols):
 		var ct: float = tops[c]
 		canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(c) * cw), ct - 4.0), Vector2(ceilf(cw), 4.0)), Color("d7dbdc"), true)
+	# v0.206 A window-cleaning cradle that creeps down the facade on its
+	# cables, from the roof davit.
+	var gcol := mini(1, ncols - 1)
+	var gx := roundf(x0 + cw * float(gcol))
+	var gtop: float = tops[gcol]
+	var gy := roundf(gtop + 20.0 + fmod(t * 3.0 + p.x, maxf(1.0, (bottom - gtop) * 0.6)))
+	canvas.draw_line(Vector2(gx + 2.0, gtop - 6.0), Vector2(gx + 2.0, gy), Color(0.2, 0.22, 0.24, 0.7), 1.0)
+	canvas.draw_line(Vector2(gx + 26.0, gtop - 6.0), Vector2(gx + 26.0, gy), Color(0.2, 0.22, 0.24, 0.7), 1.0)
+	canvas.draw_rect(Rect2(Vector2(gx - 2.0, gtop - 10.0), Vector2(32.0, 4.0)), Color("6a7378"), true)
+	canvas.draw_rect(Rect2(Vector2(gx, gy), Vector2(28.0, 7.0)), Color("e0b12a"), true)
+	canvas.draw_rect(Rect2(Vector2(gx, gy), Vector2(28.0, 2.0)), Color("f2d064"), true)
+	canvas.draw_rect(Rect2(Vector2(gx + 6.0, gy - 6.0), Vector2(4.0, 6.0)), Color("ff7a1a"), true)
+	canvas.draw_circle(Vector2(gx + 8.0, gy - 8.0), 2.0, Color("f2f2ec"))
 	# Crown details.
 	var peak: float = tops[ncols / 2]
 	match style:
@@ -335,6 +352,29 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		canvas.draw_circle(pl.get_center() + Vector2(0.0, -8.0), 10.0, Color("4f8a3a"))
 		canvas.draw_circle(pl.get_center() + Vector2(-3.0, -11.0), 5.0, Color("6aa84f"))
 	canvas.draw_rect(Rect2(Vector2(x0 - 22.0, p.y - 3.0), Vector2(w + 44.0, 4.0)), Color("9c978a"), true)
+	# v0.206 Stone joints, the podium's wash and shadow, the lit lobby
+	# glass, a revolving door and lamps either side.
+	var jx := pod.position.x + 12.0
+	while jx < pod.end.x - 10.0:
+		if jx < lobby.position.x - 2.0 or jx > lobby.end.x + 2.0:
+			canvas.draw_rect(Rect2(Vector2(jx, pod.position.y + 4.0), Vector2(1.0, pod_h - 8.0)), Color("b9b3a4"), true)
+		jx += 24.0
+	canvas.draw_rect(Rect2(Vector2(pod.position.x, pod.position.y + 20.0), Vector2(lobby.position.x - pod.position.x, 1.0)), Color("b9b3a4"), true)
+	canvas.draw_rect(Rect2(Vector2(lobby.end.x, pod.position.y + 20.0), Vector2(pod.end.x - lobby.end.x, 1.0)), Color("b9b3a4"), true)
+	BuildingParts.wall_wash(canvas, pod, 0.08, 0.14)
+	BuildingParts.eave_shadow(canvas, pod.position.x, pod.end.x, pod.position.y, 6.0)
+	var rv := Rect2(Vector2(p.x - 16.0, p.y - 30.0), Vector2(32.0, 30.0))
+	canvas.draw_rect(rv, Color("2b3a46"), true)
+	canvas.draw_rect(Rect2(rv.position, Vector2(rv.size.x, 3.0)), Color("c9d0d4"), true)
+	var turn := fmod(t * 0.6, 1.0)
+	for k in range(3):
+		var fx := fmod(turn + float(k) / 3.0, 1.0)
+		var vx := roundf(rv.position.x + 2.0 + (rv.size.x - 4.0) * (0.5 - 0.5 * cos(fx * PI)))
+		canvas.draw_rect(Rect2(Vector2(vx, rv.position.y + 3.0), Vector2(1.0, rv.size.y - 3.0)), Color(0.86, 0.9, 0.92, 0.7), true)
+	canvas.draw_rect(Rect2(Vector2(rv.position.x + 4.0, rv.position.y + 6.0), Vector2(rv.size.x - 8.0, 8.0)), Color(1.0, 0.88, 0.6, 0.18), true)
+	BuildingParts.wall_lamp(canvas, Vector2(p.x - 30.0, p.y - 30.0), t, 26.0, 0.0)
+	BuildingParts.wall_lamp(canvas, Vector2(p.x + 30.0, p.y - 30.0), t, 26.0, 1.0)
+	BuildingParts.contact_shadow(canvas, pod.position.x, pod.end.x, p.y, 8.0)
 
 # ---------------------------------------------------------------------------
 # Silicon Campus and the Cooling Lab
@@ -393,9 +433,14 @@ static func draw_fab_hall(canvas: CanvasItem, base: Vector2, w: float, wall_h: f
 	var px := wall.position.x + 22.0
 	while px < wall.end.x:
 		canvas.draw_rect(Rect2(Vector2(px, wall.position.y + 2.0), Vector2(1.0, wall_h - 14.0)), Color("d6dadb"), true)
+		canvas.draw_rect(Rect2(Vector2(px + 1.0, wall.position.y + 2.0), Vector2(1.0, wall_h - 14.0)), Color("f8f9f9"), true)
 		px += 22.0
+	BuildingParts.wall_wash(canvas, wall, 0.06, 0.16)
+	BuildingParts.grime(canvas, wall.position.x, wall.end.x, wall.position.y + 1.0, 22.0, int(p.x))
+	BuildingParts.eave_shadow(canvas, wall.position.x, wall.end.x, wall.position.y + 1.0, 7.0)
 	var hi := Rect2(Vector2(x0 + 10.0, wall.position.y + 8.0), Vector2(w - 20.0, 10.0))
-	canvas.draw_rect(hi, Color("3c5266"), true)
+	canvas.draw_rect(hi.grow(2.0), Color("8d969b"), true)
+	BuildingParts.pane(canvas, hi, 0.0, Color("a6c3d2"), Color("2e4558"))
 	var wx := hi.position.x + 30.0
 	while wx < hi.end.x:
 		canvas.draw_rect(Rect2(Vector2(wx, hi.position.y), Vector2(3.0, hi.size.y)), Color("eef0f0"), true)
@@ -414,8 +459,23 @@ static func draw_fab_hall(canvas: CanvasItem, base: Vector2, w: float, wall_h: f
 		canvas.draw_rect(Rect2(Vector2(door.position.x, ly), Vector2(door.size.x, 1.0)), Color("9aa2a6"), true)
 		ly += 5.0
 	var pd := Rect2(Vector2(x0 + w - 148.0, p.y - 50.0), Vector2(24.0, 38.0))
+	canvas.draw_rect(pd.grow(2.0), Color("8d969b"), true)
 	canvas.draw_rect(pd, Color("3d5d75"), true)
-	canvas.draw_rect(Rect2(pd.position, Vector2(pd.size.x, 6.0)), Color("6d8aa3"), true)
+	BuildingParts.pane(canvas, Rect2(pd.position + Vector2(4.0, 4.0), Vector2(pd.size.x - 8.0, 14.0)), 0.3)
+	canvas.draw_rect(Rect2(Vector2(pd.end.x - 6.0, pd.get_center().y), Vector2(3.0, 2.0)), Color("c9ced1"), true)
+	canvas.draw_rect(Rect2(Vector2(pd.position.x - 6.0, pd.position.y - 8.0), Vector2(pd.size.x + 12.0, 4.0)), Color("8d969b"), true)
+	BuildingParts.eave_shadow(canvas, pd.position.x - 6.0, pd.end.x + 6.0, pd.position.y - 4.0, 6.0)
+	BuildingParts.wall_lamp(canvas, Vector2(pd.get_center().x, pd.position.y - 16.0), t, 30.0, p.x)
+	# Dock: rubber bumpers, the dock light and the leveller plate.
+	BuildingParts.eave_shadow(canvas, door.position.x, door.end.x, door.position.y, 8.0)
+	for bpx: float in [door.position.x - 9.0, door.end.x + 3.0]:
+		canvas.draw_rect(Rect2(Vector2(bpx, door.end.y - 14.0), Vector2(6.0, 10.0)), Color("1e2124"), true)
+	canvas.draw_rect(Rect2(Vector2(door.position.x, door.end.y), Vector2(door.size.x, 4.0)), Color("6f777c"), true)
+	canvas.draw_rect(Rect2(Vector2(door.end.x + 12.0, door.position.y + 4.0), Vector2(4.0, 10.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(Vector2(door.end.x + 10.0, door.position.y + 4.0), Vector2(8.0, 3.0)), Color("e0b12a"), true)
+	BuildingParts.camera(canvas, Vector2(wall.end.x - 18.0, wall.position.y + 24.0), -1.0, t)
+	BuildingParts.downpipe(canvas, wall.position.x + 6.0, wall.position.y + 1.0, p.y - 12.0)
+	BuildingParts.vent(canvas, Rect2(Vector2(pd.position.x - 46.0, wall.position.y + 58.0), Vector2(26.0, 16.0)))
 	# Process gas lines along the base: nitrogen yellow, argon blue.
 	var run := minf(250.0, w - 200.0)
 	canvas.draw_rect(Rect2(Vector2(x0 + 30.0, p.y - 30.0), Vector2(run, 4.0)), Color("e0b12a"), true)
@@ -427,6 +487,9 @@ static func draw_fab_hall(canvas: CanvasItem, base: Vector2, w: float, wall_h: f
 	canvas.draw_rect(Rect2(Vector2(wall.end.x - 10.0, wall.position.y), Vector2(10.0, wall_h)), Color(0.0, 0.0, 0.0, 0.1), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 2.0, p.y - 12.0), Vector2(w + 4.0, 12.0)), Color("a9aba3"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 2.0, p.y - 12.0), Vector2(w + 4.0, 2.0)), Color("c4c6be"), true)
+	for blx: float in [pd.position.x - 10.0, pd.end.x + 8.0]:
+		BuildingParts.bollard(canvas, blx, p.y - 2.0, 14.0)
+	BuildingParts.contact_shadow(canvas, x0 - 2.0, x0 + w + 2.0, p.y, 10.0)
 
 ## Spherical water tower on four braced legs, with the campus name on a
 ## band round its middle and a blinking light on top.
@@ -615,37 +678,6 @@ static func draw_logo_sign(canvas: CanvasItem, base: Vector2, title: String, sec
 	canvas.draw_circle(lamp, 2.5, Color("64ff8c") if signed else Color("ffb347"))
 	canvas.draw_circle(p + Vector2(-66.0, -6.0), 8.0, Color("4f8a3a"))
 	canvas.draw_circle(p + Vector2(-68.0, -10.0), 4.0, Color("6aa84f"))
-
-## Bus shelter: roof, glass back panel, bench, a lit advert, and the stop
-## sign on its pole.
-static func draw_bus_stop(canvas: CanvasItem, base: Vector2, route: String, t: float, font: Font) -> void:
-	var p := base.round()
-	var x0 := p.x - 64.0
-	for px: float in [x0, x0 + 124.0]:
-		canvas.draw_rect(Rect2(Vector2(px, p.y - 96.0), Vector2(4.0, 96.0)), Color("3a4148"), true)
-	var back := Rect2(Vector2(x0 + 4.0, p.y - 88.0), Vector2(98.0, 60.0))
-	canvas.draw_rect(back, Color(0.62, 0.78, 0.86, 0.5), true)
-	canvas.draw_rect(back, Color("6f777c"), false, 1.0)
-	canvas.draw_line(back.position + Vector2(10.0, 6.0), back.position + Vector2(30.0, 30.0), Color(1.0, 1.0, 1.0, 0.4), 2.0)
-	var ad := Rect2(Vector2(x0 + 102.0, p.y - 88.0), Vector2(22.0, 60.0))
-	canvas.draw_rect(ad, Color("fff3c4") if fmod(t, 6.0) < 3.0 else Color("c4ecff"), true)
-	canvas.draw_rect(Rect2(ad.position + Vector2(4.0, 8.0), Vector2(14.0, 14.0)), Color("e8563a") if fmod(t, 6.0) < 3.0 else Color("2f7fd0"), true)
-	canvas.draw_rect(Rect2(ad.position + Vector2(4.0, 28.0), Vector2(14.0, 2.0)), Color("3a4148"), true)
-	canvas.draw_rect(Rect2(ad.position + Vector2(4.0, 33.0), Vector2(10.0, 2.0)), Color("3a4148"), true)
-	canvas.draw_rect(Rect2(Vector2(x0 + 12.0, p.y - 36.0), Vector2(80.0, 6.0)), Color("9a6a40"), true)
-	canvas.draw_rect(Rect2(Vector2(x0 + 12.0, p.y - 36.0), Vector2(80.0, 2.0)), Color("b98a5a"), true)
-	for lx: float in [x0 + 18.0, x0 + 82.0]:
-		canvas.draw_rect(Rect2(Vector2(lx, p.y - 30.0), Vector2(3.0, 18.0)), Color("3a4148"), true)
-	var roof := Rect2(Vector2(x0 - 8.0, p.y - 104.0), Vector2(144.0, 10.0))
-	canvas.draw_rect(roof, Color("2f363c"), true)
-	canvas.draw_rect(Rect2(roof.position, Vector2(roof.size.x, 3.0)), Color("6a7378"), true)
-	var pole := Vector2(x0 - 22.0, p.y)
-	canvas.draw_rect(Rect2(pole + Vector2(-2.0, -120.0), Vector2(4.0, 120.0)), Color("5a6066"), true)
-	canvas.draw_circle(pole + Vector2(0.0, -120.0), 13.0, Color("2f7fd0"))
-	canvas.draw_circle(pole + Vector2(0.0, -120.0), 10.0, Color("ffffff"))
-	canvas.draw_string(font, pole + Vector2(-12.0, -116.0), route, HORIZONTAL_ALIGNMENT_CENTER, 24.0, 10, Color("2f7fd0"))
-	canvas.draw_rect(Rect2(pole + Vector2(-12.0, -104.0), Vector2(24.0, 10.0)), Color("2f7fd0"), true)
-	canvas.draw_string(font, pole + Vector2(-12.0, -96.0), "BUS", HORIZONTAL_ALIGNMENT_CENTER, 24.0, 8, Color("ffffff"))
 
 ## Bike hoops with bicycles parked side on.
 static func draw_bike_rack(canvas: CanvasItem, base: Vector2, n: int, sd: int) -> void:

@@ -243,8 +243,13 @@ func _operations_rating() -> float:
     return clampf(float(personality.get("operations", 50)), 0.0, 100.0)
 
 func _monthly_fault_chance() -> float:
+    # Electrical and mechanical staff (franchise roster) make faults rarer.
+    var host := _world()
+    var staff_mult := 1.0
+    if host != null and host.has_method("franchise_fault_mult"):
+        staff_mult = float(host.call("franchise_fault_mult"))
     return clampf(
-        FAULT_BASE_MONTHLY_CHANCE - (_operations_rating() - 50.0) * 0.0014,
+        (FAULT_BASE_MONTHLY_CHANCE - (_operations_rating() - 50.0) * 0.0014) * staff_mult,
         FAULT_MIN_MONTHLY_CHANCE,
         FAULT_MAX_MONTHLY_CHANCE
     )

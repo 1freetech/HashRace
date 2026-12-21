@@ -130,6 +130,8 @@ const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const NightLights = preload("res://scripts/night_lights.gd")
+const TutorialBot = preload("res://scripts/tutorial_bot.gd")
+const NeonStyle = preload("res://autoloads/neon_ui.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
@@ -564,9 +566,9 @@ func _open_dry_cooler(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(DryCoolerArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(DryCoolerArt.ITEM_ID)
     dialog_title.text = "C-01 // INDUSTRIAL DRY COOLER"
-    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), DryCoolerArt.FACINGS[cooler_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), DryCoolerArt.FACINGS[cooler_facing]
     ]
     dialog_text.text += "The cooler reduces excess heat while deployed. It does not generate electricity.\n" + note
     var actions: Array = []
@@ -601,9 +603,9 @@ func _open_hydro_loop(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(HydroLoopArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(HydroLoopArt.ITEM_ID)
     dialog_title.text = "HYDRO COOLING LOOP // HEAT REJECTION"
-    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW heat removal\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.cooling_capacity_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), HydroLoopArt.FACINGS[hydro_loop_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), HydroLoopArt.FACINGS[hydro_loop_facing]
     ]
     dialog_text.text += "The loop reduces excess heat while deployed. It does not generate electricity or replace the miner cooling upgrade.\n" + note
     var actions: Array = []
@@ -676,9 +678,9 @@ func _open_ai_rack(note: String = "") -> void:
     var deployed := infrastructure_inventory.deployed_quantity(AiRackArt.ITEM_ID)
     var stored := infrastructure_inventory.stored_quantity(AiRackArt.ITEM_ID)
     dialog_title.text = "AI OPERATIONS RACK // AUTOMATION AND TELEMETRY"
-    dialog_text.text = "$%d per unit  |  %.0f kW load / %.0f kW heat\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %.1f C  |  Facing %s\n" % [
+    dialog_text.text = "$%d per unit  |  %.0f kW load / %.0f kW heat\nCash $%d  |  Deployed %d  |  Stored %d\nFacility temperature %s  |  Facing %s\n" % [
         int(item.price), item.power_draw_mw * 1000.0, item.heat_generated_mw * 1000.0, int(player["cash"]), deployed, stored,
-        _facility_temperature_c(), AiRackArt.FACINGS[ai_rack_facing]
+        UNITS.temperature(_facility_temperature_c(), 1), AiRackArt.FACINGS[ai_rack_facing]
     ]
     dialog_text.text += "Adds a small uptime bonus when deployed. The rack draws power and adds heat; it does not add miners or generate electricity.\n" + note
     var actions: Array = []
@@ -894,6 +896,7 @@ func _v165_on_deployment_changed() -> void:
     _sync_backup_pad()
     _sync_fuel_tank_pad()
     _sync_kva_transformer_pad()
+    _build_apply_saved()
     queue_redraw()
 
 func _v165_sync_diesel_state() -> void:
@@ -1205,7 +1208,7 @@ func _sync_geothermal_pad() -> void:
 
 func _draw_geothermal_plant() -> void:
     geothermal_rect = Rect2()
-    if geothermal_pad == Vector2.ZERO or rep_pos.distance_to(geothermal_pad) > 560.0:
+    if geothermal_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(geothermal_pad) > 560.0:
         return
     var frame := GeothermalPlant.texture(geothermal_facing)
     if frame == null:
@@ -1235,7 +1238,7 @@ func _sync_lpg_pad() -> void:
 
 func _draw_lpg_plant() -> void:
     lpg_rect = Rect2()
-    if lpg_pad == Vector2.ZERO or rep_pos.distance_to(lpg_pad) > 560.0:
+    if lpg_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(lpg_pad) > 560.0:
         return
     var frame := LpgGeneratorArt.texture(lpg_facing)
     if frame == null:
@@ -1265,7 +1268,7 @@ func _sync_methane_pad() -> void:
 
 func _draw_methane_plant() -> void:
     methane_rect = Rect2()
-    if methane_pad == Vector2.ZERO or rep_pos.distance_to(methane_pad) > 560.0:
+    if methane_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(methane_pad) > 560.0:
         return
     var frame := MethaneGeneratorArt.texture(methane_facing)
     if frame == null:
@@ -1295,7 +1298,7 @@ func _sync_coal_pad() -> void:
 
 func _draw_coal_plant() -> void:
     coal_rect = Rect2()
-    if coal_pad == Vector2.ZERO or rep_pos.distance_to(coal_pad) > 560.0:
+    if coal_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(coal_pad) > 560.0:
         return
     var frame := CoalPlantArt.texture(coal_facing)
     if frame == null:
@@ -1325,7 +1328,7 @@ func _sync_cooler_pad() -> void:
 
 func _draw_cooler_plant() -> void:
     cooler_rect = Rect2()
-    if cooler_pad == Vector2.ZERO or rep_pos.distance_to(cooler_pad) > 560.0:
+    if cooler_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(cooler_pad) > 560.0:
         return
     var foot := DryCoolerArt.ground(cooler_pad)
     var frame := DryCoolerArt.texture(cooler_facing)
@@ -1358,7 +1361,7 @@ func _sync_hydro_loop_pad() -> void:
 
 func _draw_hydro_loop_plant() -> void:
     hydro_loop_rect = Rect2()
-    if hydro_loop_pad == Vector2.ZERO or rep_pos.distance_to(hydro_loop_pad) > 560.0:
+    if hydro_loop_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(hydro_loop_pad) > 560.0:
         return
     var foot := HydroLoopArt.ground(hydro_loop_pad)
     var frame := HydroLoopArt.texture(hydro_loop_facing)
@@ -1391,7 +1394,7 @@ func _sync_substation_pad() -> void:
 
 func _draw_substation_equipment() -> void:
     substation_rect = Rect2()
-    if substation_pad == Vector2.ZERO or rep_pos.distance_to(substation_pad) > 560.0:
+    if substation_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(substation_pad) > 560.0:
         return
     var foot := SubstationArt.ground(substation_pad)
     var frame := SubstationArt.texture(substation_facing)
@@ -1424,7 +1427,7 @@ func _sync_backup_pad() -> void:
 
 func _draw_backup_equipment() -> void:
     backup_rect = Rect2()
-    if backup_pad == Vector2.ZERO or rep_pos.distance_to(backup_pad) > 560.0:
+    if backup_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(backup_pad) > 560.0:
         return
     var foot := BackupArt.ground(backup_pad)
     var frame := BackupArt.texture(backup_facing)
@@ -1457,7 +1460,7 @@ func _sync_fuel_tank_pad() -> void:
 
 func _draw_fuel_tank_equipment() -> void:
     fuel_tank_rect = Rect2()
-    if fuel_tank_pad == Vector2.ZERO or rep_pos.distance_to(fuel_tank_pad) > 560.0:
+    if fuel_tank_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(fuel_tank_pad) > 560.0:
         return
     var foot := FuelTankArt.ground(fuel_tank_pad)
     var frame := FuelTankArt.texture(fuel_tank_facing)
@@ -1490,7 +1493,7 @@ func _sync_kva_transformer_pad() -> void:
 
 func _draw_kva_transformer_equipment() -> void:
     kva_transformer_rect = Rect2()
-    if kva_transformer_pad == Vector2.ZERO or rep_pos.distance_to(kva_transformer_pad) > 560.0:
+    if kva_transformer_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(kva_transformer_pad) > 560.0:
         return
     var foot := TransformerArt.ground(kva_transformer_pad)
     var frame := TransformerArt.texture(kva_transformer_facing)
@@ -1523,7 +1526,7 @@ func _sync_ai_rack_pad() -> void:
 
 func _draw_ai_rack_plant() -> void:
     ai_rack_rect = Rect2()
-    if ai_rack_pad == Vector2.ZERO or rep_pos.distance_to(ai_rack_pad) > 560.0:
+    if ai_rack_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(ai_rack_pad) > 560.0:
         return
     var foot := AiRackArt.ground(ai_rack_pad)
     var frame := AiRackArt.texture(ai_rack_facing)
@@ -1556,7 +1559,7 @@ func _draw_world_props_pixel() -> void:
     _draw_fuel_tank_equipment()
     _draw_kva_transformer_equipment()
     pumpjack_rect = Rect2()
-    if pumpjack_pad == Vector2.ZERO or rep_pos.distance_to(pumpjack_pad) > 560.0:
+    if pumpjack_pad == Vector2.ZERO or (rep_pos + build_pan).distance_to(pumpjack_pad) > 560.0:
         return
     var frame := OilPumpjack.texture(pumpjack_facing)
     if frame == null:
@@ -1641,16 +1644,28 @@ func _draw_tech_rep(pos: Vector2, accent: Color, scanner: String, is_player: boo
 # anchoring as every cast member), grounded by a shadow under the feet.
 const PLAYER_DRAW_SCALE := 0.44
 
+## v0.205 On a vehicle the figure rides it (or sits inside the car).
 func _draw_player_figure(pos: Vector2) -> void:
+    var riding := vehicle_riding()
+    if riding == "":
+        _draw_player_body(pos)
+        return
     _refresh_v144_player_texture()
+    var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     var moving := not rep_animation_state.ends_with("_idle")
+    VEHICLE_ART.draw_ride(self, foot, riding, rep_facing, vehicle_color(riding), float(Time.get_ticks_msec()) / 1000.0, moving, v165_player_display, vehicle_driver_look())
+
+func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
+    _refresh_v144_player_texture()
+    var moving := not rep_animation_state.ends_with("_idle") and not seated
     var step := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
     # Sheet column for this walk phase (see CharacterVariants.WALK_POSES).
     var frame := CharacterVariants.walk_pose(rep_facing, step)
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
-    draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
+    if not seated:
+        draw_ellipse_shadow(foot - V157_SHADOW_OFFSET + Vector2(1.0, -2.0), 21.0, 6.0)
     if v165_player_display != null:
         var rect := _walker_rect(foot, frame)
         set_meta("hashrace_player_draw_rect", rect)
@@ -2142,6 +2157,9 @@ func _v165_start_rival_deal(rival_idx: int, deal_type: String) -> Node:
     return negotiation_manager.call("launch", self, context) as Node
 
 func _on_negotiation_resolved(result: Dictionary) -> void:
+    if String(result.get("deal_type", "")) == "franchise_contract":
+        _fr_resolve_contract(result)
+        return
     _v193_post_player_deal(result)
     var deal_type := String(result.get("deal_type", ""))
     if deal_type == "partner_contract":
@@ -2295,7 +2313,22 @@ func debug_v165_diesel_ready() -> bool:
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
     super._process(delta)
+    if run_ready and tutorial_bot == null:
+        _tutorial_setup()
+    if run_ready and not franchise_ui_ready:
+        franchise_ensure()
+        _fr_install_ui()
+    if run_ready and bool(franchise.get("ceremony_pending", false)) and not live_quarter_confirmation_pending \
+            and not _negotiation_is_active() and not tutorial_talking():
+        franchise["ceremony_pending"] = false
+        var cer: Dictionary = franchise.get("last_ceremony", {})
+        _open_message("%d HASH RACE AWARDS" % int(cer.get("year", 0)), "\n".join(cer.get("lines", [])) + "\n\nTrophies go in your HQ trophy case. F7 opens the franchise hub.")
+    if run_ready and not franchise.is_empty():
+        _fr_process_front_office()
     _clock_process(delta)
+    if run_ready:
+        _runs_hud_process(delta)
+    _build_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -2566,6 +2599,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
     preview["power_cost"] = float(preview["power_cost"]) - credit
     preview["profit"] = float(preview["profit"]) + credit
     preview["fuel_draw_mwh"] = fuel_draw
+    _franchise_apply_preview(preview, days)
     return preview
 
 func _end_quarter() -> void:
@@ -2589,6 +2623,13 @@ func _end_quarter() -> void:
             call("_apply_elapsed_life", advanced)
         _econ_after_settle(advanced)
         _clock_after_settle()
+        _franchise_after_settle(advanced)
+        _vehicle_after_settle(advanced)
+        _hp_after_settle(advanced)
+        _runs_after_settle(advanced)
+        _shop_after_settle(advanced)
+        val_sample()
+        _stock_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -3045,7 +3086,10 @@ func _run_rival_month(rival: Dictionary) -> void:
     if run_ready and run_top_rival >= 0 and not bool(rival.get("merged", false)):
         _asic_rival_sync(rival)
         var margin := RunEconomy.lots_margin(rival["asic_lots"], float(rival.get("mw", 0.0)) * 1000.0, float(rival.get("debt", 0.0)), btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(rival))
-        rival["cash"] = float(rival["cash"]) + margin * 30.0
+        # v0.217 Rival strength: strong rivals earn more in good months and
+        # lose less in bad ones.
+        var strength := _diff_mult("rivals")
+        rival["cash"] = float(rival["cash"]) + margin * 30.0 * (strength if margin > 0.0 else 1.0 / strength)
         if _run_phase() == "BUILDUP" and float(rival["cash"]) > 10000.0 and float(rival.get("debt", 0.0)) < float(rival["cash"]):
             # How much a founder borrows into the boom is their temper.
             var loan := float(rival["cash"]) * float(RivalFounders.archetype(_founder_kind(rival))["leverage"])
@@ -3192,8 +3236,11 @@ func _v193_post_player_deal(result: Dictionary) -> void:
     elif outcome == "walked_away":
         _v193_post("%s walks away from %s talks" % [you, them])
 
-func _v193_post(text: String) -> void:
-    v193_news.push_front({"text": text, "turn": turn})
+func _v193_post(text: String, cat: String = "") -> void:
+    var c := cat if cat != "" else BRAND.categorize(text)
+    var entry := {"text": text, "turn": turn, "day": elapsed_campaign_days, "cat": c}
+    v193_news.push_front(entry)
+    _wire_add(entry)
     while v193_news.size() > V193_NEWS_LIMIT:
         v193_news.pop_back()
     v193_ticker_dirty = true
@@ -3243,12 +3290,13 @@ func _v193_build_ticker() -> void:
     v193_ticker_clip.add_child(v193_ticker_label)
     v193_ticker_x = 1148.0
     if v193_news.is_empty():
-        _v193_post("Markets open: every company on the map is now dealing live")
+        _v193_post("Markets open: every company on the map is now dealing live", "MARKETS")
 
 func _v193_ticker_text() -> String:
     var parts: Array[String] = []
     for i in range(mini(8, v193_news.size())):
-        parts.append(String(Dictionary(v193_news[i])["text"]))
+        var e: Dictionary = v193_news[i]
+        parts.append(("[%s] " % String(e["cat"]) if e.has("cat") else "") + String(e["text"]))
     return "     ◆     ".join(parts)
 
 func _v193_update_ticker(delta: float) -> void:
@@ -3361,6 +3409,9 @@ func _v196_close(target: Node) -> void:
 
 ## Closes the screen on top. Returns false when nothing was open.
 func close_top_screen() -> bool:
+    if franchise_open():
+        franchise_panel.call("close")
+        return true
     for target in _v196_targets():
         if _v196_is_open(target):
             _v196_close(target)
@@ -3384,7 +3435,16 @@ func _input(event: InputEvent) -> void:
         _rgn_toast("Campaign saved." if _run_save() else "Save unavailable: finish the current action or check disk access.")
         get_viewport().set_input_as_handled()
         return
-    if key.keycode == KEY_F7 and run_ready and run_active and not live_quarter_confirmation_pending and not _negotiation_is_active():
+    if key.keycode == KEY_F7 and run_ready and not live_quarter_confirmation_pending and not _negotiation_is_active() and not tutorial_talking():
+        if franchise_open():
+            franchise_panel.call("close")
+        else:
+            franchise_request_open("leaders")
+        get_viewport().set_input_as_handled()
+        return
+    # Merged from main: the HASHWIRE campaign story journal (main put it on F7, which is the franchise hub here).
+    if key.keycode == KEY_Y and run_ready and run_active and not live_quarter_confirmation_pending and not _negotiation_is_active() \
+            and not tutorial_talking() and get_viewport().gui_get_focus_owner() == null:
         _story_open()
         get_viewport().set_input_as_handled()
         return
@@ -3393,6 +3453,10 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     if key.keycode != KEY_ESCAPE:
+        return
+    if build_active and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
+        _build_input(event)
+        get_viewport().set_input_as_handled()
         return
     if _negotiation_is_active() or live_quarter_confirmation_pending or pending_interaction_idx >= 0:
         return
@@ -3410,7 +3474,7 @@ const RUN_FIELDS := ["company_idx", "campaign_years", "campaign_complete", "turn
     "player_personality", "player_culture_days", "company_news", "rgn_sites", "rgn_orders",
     "rgn_dr_enrolled", "rgn_fixed_price", "rgn_fixed_until_day", "rgn_event_mode", "rgn_news",
     "rgn_deals", "rgn_tech", "rgn_leased_miners", "rgn_lots", "rgn_order_seq",
-    "v193_news", "v193_market", "v193_days", "rep_pos"]
+    "v193_news", "v193_market", "v193_days", "rep_pos", "franchise"]
 var run_goal := "survive"
 var run_market := "bull"
 var run_region := "center"
@@ -3462,6 +3526,9 @@ func _run_setup() -> void:
         run_market = String(tree.get_meta("hashrace_run_market", "bull"))
         run_region = String(tree.get_meta("hashrace_run_region", "center"))
         run_power = String(tree.get_meta("hashrace_run_power", "market"))
+        if tree.has_meta("hashrace_run_difficulty"):
+            _diff_start(tree.get_meta("hashrace_run_difficulty"))
+            tree.remove_meta("hashrace_run_difficulty")
         if tree.has_meta("hashrace_run_goal"):
             if run_market == "bear":
                 btc_price *= 0.75
@@ -3503,7 +3570,7 @@ func _run_save() -> bool:
         "inventory_deployed": infrastructure_inventory.deployed, "market_rng": v193_rng.state})
     for key in ["hashrace_character_skin_tone", "hashrace_character_suit_color", "hashrace_character_gender",
         "hashrace_character_outfit", "hashrace_character_scouter_color", "hashrace_character_scouter_eye",
-        "hashrace_character_hair_style", "hashrace_character_hair_color"]:
+        "hashrace_character_hair_style", "hashrace_character_hair_color", "hashrace_character_suit_secondary"]:
         if get_tree().has_meta(key):
             state[key] = get_tree().get_meta(key)
     state["campaign_story"] = campaign_story.state.duplicate(true)
@@ -3547,9 +3614,15 @@ func rgn_claim_cost(i: int) -> float:
     return super.rgn_claim_cost(i) * (RunEconomy.purchase_factor(_run_phase()) if run_ready and run_active else 1.0)
 
 func _advance_market_scaled(days: float, halving_happened: bool) -> String:
+    var btc_before := btc_price
     var note: String = super._advance_market_scaled(days, halving_happened)
     if run_ready and run_active:
         btc_price = maxf(8000.0, btc_price * RunEconomy.market_factor(run_market, _run_phase(), days, elapsed_campaign_days - days))
+    # v0.217 Market swings: the move this chunk, in log terms, scaled.
+    var vol := _diff_mult("volatility")
+    if absf(vol - 1.0) > 0.001 and btc_before > 0.0 and btc_price > 0.0:
+        btc_price = maxf(6000.0, btc_before * pow(btc_price / btc_before, vol))
+    if run_ready and run_active:
         var ratio := RunEconomy.network_margin_ratio(btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, 0.055 * energy_market_index, elapsed_campaign_days)
         var shrink := RunEconomy.capitulation_factor(ratio, days)
         network_hashrate_th *= RunEconomy.expansion_factor(ratio, days)
@@ -3580,7 +3653,7 @@ func _asic_frontier() -> float:
     return AsicCatalog.best_jth(_asic_models())
 
 func _asic_list_price(model: Dictionary) -> float:
-    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price")
+    return AsicCatalog.unit_price(model, _asic_frontier()) * _econ_effect("asic_price") * _diff_mult("hardware")
 
 func _asic_on_sale() -> Array:
     return AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0)))
@@ -3765,7 +3838,7 @@ func _asset_value() -> float:
         return super._asset_value()
     var legacy: Dictionary = MACHINES[int(player["machine_tier"])]
     var legacy_book := float(player.get("machines", 0)) * float(legacy["price"]) * 0.70
-    return super._asset_value() - legacy_book + float(_asic_totals()["value"]) * 0.70
+    return super._asset_value() - legacy_book + float(_asic_totals()["value"]) * 0.70 + stock_stakes_value()
 
 func rgn_asic_cycle(step: int) -> String:
     _asic_sync()
@@ -4461,6 +4534,8 @@ func _founder_comeback(entry: Dictionary) -> void:
     var old := String(rival["name"])
     var cash := float(entry["cash"])
     rival["name"] = String(founder["comeback"])
+    rival.erase("orig_name")
+    _name_log_add(old, String(rival["name"]), "r%d" % idx, "founder comeback")
     rival["merged"] = false
     rival["receivership"] = false
     rival["debt"] = 0.0
@@ -4690,6 +4765,8 @@ func _clock_can_run() -> bool:
         return false
     if campaign_complete or live_quarter_confirmation_pending or _negotiation_is_active():
         return false
+    if tutorial_talking() or franchise_open():
+        return false
     if is_instance_valid(dialog_panel) and dialog_panel.visible:
         return false
     return true
@@ -4866,7 +4943,7 @@ func _econ_after_settle(days: float) -> void:
             _rgn_news("%s is over." % String(WorldEvents.find(String(e["id"]))["name"]))
         else:
             still.append(e)
-    var started := WorldEvents.roll_starts(elapsed_campaign_days, days, still, _econ_roll)
+    var started := WorldEvents.roll_starts(elapsed_campaign_days, days * _diff_mult("events"), still, _econ_roll)
     for raw in started:
         var e: Dictionary = raw
         var def := WorldEvents.find(String(e["id"]))
@@ -5055,6 +5132,7 @@ func rgn_rival_takeover(buyer_idx: int, target_idx: int) -> void:
     var buyer: Dictionary = rivals[buyer_idx]
     var target: Dictionary = rivals[target_idx]
     var price := _v193_rival_sale_price(target)
+    _stock_cash_out(target_idx, price, String(buyer["name"]))
     _asic_rival_sync(buyer)
     _asic_rival_sync(target)
     buyer["cash"] = float(buyer["cash"]) - price + float(target.get("cash", 0.0))
@@ -5083,6 +5161,7 @@ func rgn_rival_takeover(buyer_idx: int, target_idx: int) -> void:
     if was_ally:
         _rgn_news("You lost an ally: %s is gone." % _founder_tag(target))
     _clock_alert(text + ("; you lost an ally." if was_ally else "."), "pause")
+    _brand_after_takeover(buyer_idx, target_idx)
 
 # -- the clock on screen ------------------------------------------------------------
 
@@ -5162,8 +5241,8 @@ func _clock_refresh_hud() -> void:
     var price_now := Intraday.price(hour) * cm
     var tag := "GRID CALL" if cm > 1.0 else ("PEAK" if Intraday.is_peak(hour) else "")
     var temp := Intraday.temperature(t, GameClock.hour_of(t), _econ_effect("heat", 0.0))
-    var power_line := "POWER $%.3f/kWh %s  •  %d C  •  SUN %d%%  WIND %d%%" % [
-        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, int(round(temp)),
+    var power_line := "POWER $%.3f/kWh %s  •  %s  •  SUN %d%%  WIND %d%%" % [
+        _effective_power_cost() * (1.0 if rgn_fixed_price > 0.0 else price_now), tag, UNITS.temperature(temp),
         int(round(Intraday.solar(GameClock.hour_of(t)) * 100.0)), int(round(Intraday.wind(GameClock.hour_of(t)) / 1.25 * 100.0))]
     var today := clock_day_rate * maxf(0.0, t - elapsed_campaign_days)
     var names: Array = []
@@ -5192,6 +5271,8 @@ func _clock_refresh_hud() -> void:
 ## clock; announce each with the time it happened.
 func _rgn_advance(days: float) -> Array:
     var notes: Array = super._rgn_advance(days)
+    if not franchise.is_empty():
+        _fr_sync_facility()
     if clock_quiet:
         for n in notes:
             _rgn_toast("%s  %s" % [GameClock.clock_text(elapsed_campaign_days), String(n)])
@@ -5347,6 +5428,6064 @@ func _night_props(out: Array) -> void:
         var c: Color = NIGHT_POWERED_PROPS[id]
         out.append({"shape": "glow", "pos": top + Vector2(0.0, h * 0.35), "radius": 8.0, "color": Color(c.r, c.g, c.b, 0.9), "kind": "prop"})
 
+# -- BOLT, the tutorial robot ---------------------------------------------------
+# A new campaign started with "Robot tutorial" ticked has BOLT walk up to the
+# player and talk them through the game (scripts/tutorial_bot.gd). While it
+# talks the clock and walking hold still. Afterwards it parks by the HQ, where
+# E replays the tutorial. player["tutorial_done"] keeps a loaded save from
+# starting it again.
+
+var tutorial_bot: Node2D
+var tutorial_delay := 0.0
+
+func _tutorial_setup() -> void:
+    tutorial_bot = TutorialBot.new()
+    tutorial_bot.call("setup", self)
+    add_child(tutorial_bot)
+    tutorial_bot.call("park", tutorial_park_spot())
+    var tree := get_tree()
+    var wanted := bool(tree.get_meta("hashrace_tutorial", false))
+    if tree.has_meta("hashrace_tutorial"):
+        tree.remove_meta("hashrace_tutorial")
+    if wanted and not bool(player.get("tutorial_done", false)):
+        tutorial_bot.set("state", 0)
+        tutorial_bot.visible = false
+        clock_set_speed(GameClock.PAUSE)
+        get_tree().create_timer(0.9).timeout.connect(func() -> void:
+            if is_instance_valid(tutorial_bot):
+                tutorial_bot.call("start"))
+
+## Beside the HQ entrance, on open ground.
+func tutorial_park_spot() -> Vector2:
+    var hq := Vector2(entities[0].get("pos", Vector2.ZERO)) if not entities.is_empty() else rep_pos
+    for e in entities:
+        if String((e as Dictionary).get("kind", "")) == "hq":
+            hq = Vector2((e as Dictionary)["pos"])
+            break
+    var footprint: Vector2 = WorldScale.size_for_kind("hq")
+    var want := hq + Vector2(-footprint.x * 0.5 - 30.0, footprint.y * 0.38 + 22.0)
+    if grid_nav != null:
+        var cell: Vector2i = grid_nav.nearest_open(grid_nav.world_to_cell(want))
+        if cell.x >= 0:
+            return grid_nav.cell_to_world(cell)
+    return want
+
+func tutorial_talking() -> bool:
+    return is_instance_valid(tutorial_bot) and bool(tutorial_bot.call("is_talking"))
+
+func tutorial_can_start() -> bool:
+    return run_ready and not campaign_complete and not live_quarter_confirmation_pending and not _negotiation_is_active() \
+        and not (is_instance_valid(dialog_panel) and dialog_panel.visible)
+
+func tutorial_finished(pages_seen: int) -> void:
+    player["tutorial_done"] = true
+    set_meta("hashrace_tutorial_pages_seen", pages_seen)
+    _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
+
+func _walk_input() -> Vector2:
+    if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
+            or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible) \
+            or (is_instance_valid(news_desk) and news_desk.visible):
+        return Vector2.ZERO
+    return super._walk_input()
+
+# World name plates (buildings, representatives) match the neon UI: black
+# pill, neon orange name, neon green rule. See autoloads/neon_ui.gd.
+func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_size: int = 12, max_width: float = 240.0) -> void:
+    var font := ThemeDB.fallback_font
+    var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+    var w := minf(ceilf(text_size.x) + 18.0, max_width)
+    var h := float(font_size) + 9.0
+    var plate := Rect2((anchor - Vector2(w * 0.5, h - 4.0)).round(), Vector2(w, h))
+    var bg := Color(0.0, 0.0, 0.0, 0.92)
+    draw_rect(Rect2(plate.position + Vector2(1.0, 0.0), plate.size - Vector2(2.0, 0.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(0.0, 1.0), plate.size - Vector2(0.0, 2.0)), bg, true)
+    draw_rect(Rect2(plate.position + Vector2(2.0, plate.size.y + 1.0), Vector2(plate.size.x - 2.0, 2.0)), Color(0.0, 0.0, 0.0, 0.25), true)
+    draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), NeonStyle.GREEN, true)
+    var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
+    draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, NeonStyle.ORANGE)
+    # v0.224 A company's logo hangs beside its name.
+    var who := logo_owner(text)
+    if who != -99:
+        var lg := company_logo(who)
+        var r := h * 0.95
+        var lc := Vector2(plate.position.x - r - 4.0, plate.position.y + h * 0.5)
+        draw_circle(lc, r + 2.0, Color(0.0, 0.0, 0.0, 0.92))
+        LOGO.draw(self, lc, r * 0.82, int(lg["id"]), lg["p"], lg["q"], text)
+
+# -- Franchise: league statistics, awards and staff development (v0.201) --------
+# One integrated loop: staff ratings drive company results, results drive the
+# statistics database, statistics decide the annual awards, and awards bring
+# prestige that attracts better prospects. Pure logic lives in
+# systems/franchise_league.gd and systems/franchise_staff.gd; the panel is
+# scripts/franchise_panel.gd. Every company (you and each rival) has a roster,
+# a training facility and a season line. Effects are bounded and physical:
+# staff never change machine specs or bypass power limits.
+const FStaff = preload("res://systems/franchise_staff.gd")
+const FLeague = preload("res://systems/franchise_league.gd")
+const FranchisePanel = preload("res://scripts/franchise_panel.gd")
+const FranchiseHQ = preload("res://scripts/franchise_hq.gd")
+const FRANCHISE_VERSION := 1
+const FRANCHISE_PROSPECTS := 6
+const FRANCHISE_TRAIN_COOLDOWN_DAYS := 60.0
+const FRANCHISE_RIVAL_DEBT_RATE := 0.08
+var franchise: Dictionary = {}
+var franchise_rng := RandomNumberGenerator.new()
+var franchise_panel: Node
+var franchise_hq: Node2D
+var franchise_fx: Dictionary = {}
+var franchise_ui_ready := false
+
+func franchise_year() -> int:
+    return int(rgn_date_dict(elapsed_campaign_days).get("year", RGN_START_YEAR))
+
+func _fr_rng() -> RandomNumberGenerator:
+    return franchise_rng
+
+func _fr_next_id() -> int:
+    var id := int(franchise.get("next_id", 1))
+    franchise["next_id"] = id + 1
+    return id
+
+func _fr_new_company(name: String) -> Dictionary:
+    return {"name": name, "staff": [], "facility": 0, "prestige": 0.0, "research_pts": 0.0, "patents": 0,
+        "trophies": [], "acc": FLeague.new_acc(), "career": {}, "active": true, "alumni": [], "rnd_pending": 0.0}
+
+## Build the franchise state on first use (new campaign or an older save).
+func franchise_ensure() -> void:
+    if player.is_empty():
+        return
+    if not franchise.is_empty() and int(franchise.get("version", 0)) == FRANCHISE_VERSION:
+        if franchise.has("rng_state"):
+            franchise_rng.state = int(franchise["rng_state"])
+        _fr_contracts_migrate()
+        _fr_sync_facility()
+        _fr_refresh_fx()
+        return
+    franchise_rng.seed = hash("hashrace-franchise-%d-%s" % [int(get_tree().get_meta("hashrace_company_idx", 0)), String(player.get("name", ""))])
+    var year := franchise_year()
+    franchise = {"version": FRANCHISE_VERSION, "year": year, "next_id": 1, "companies": {}, "history": [],
+        "records": {}, "hof": [], "prospects": [], "log": [], "last_repairs": int(player.get("equipment_faults_resolved", 0)),
+        "last_builds": _fr_build_count(), "scouted": 0}
+    var companies: Dictionary = franchise["companies"]
+    var me := _fr_new_company(String(player.get("name", "You")))
+    # The founding crew: works for equity, covers the essentials.
+    for spec in ["mining_ops", "electrical", ["network", "mechanical", "semiconductor"][franchise_rng.randi_range(0, 2)]]:
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), year, spec, -1, 0.45)
+        emp["founder"] = true
+        (me["staff"] as Array).append(emp)
+    companies["player"] = me
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        var c := _fr_new_company(String(rival["name"]))
+        var quality := clampf(0.35 + float(rival.get("tech_level", 0)) * 0.05 + float(rival.get("cash", 0.0)) / 4000000.0, 0.3, 0.7)
+        # v0.210 Sized to what the company can pay at real salaries.
+        var n := clampi(2 + int(float(rival.get("machines", 0)) / 200.0), 2, 9)
+        for k in range(n):
+            var spec: String = FStaff.SPECIALTY_ORDER[k % FStaff.SPECIALTY_ORDER.size()] if k < 4 else ""
+            (c["staff"] as Array).append(FStaff.generate(franchise_rng, _fr_next_id(), year, spec, -1, quality))
+        var cash := float(rival.get("cash", 0.0))
+        c["facility"] = 2 if cash > 1000000.0 else (1 if cash > 500000.0 else 0)
+        companies["r%d" % i] = c
+    _fr_refill_market()
+    _fr_refresh_fx()
+    for key in companies:
+        FLeague.sample(companies[key]["acc"], _fr_snapshot(key), 0.0, {})
+    _fr_contracts_migrate()
+    franchise["rng_state"] = franchise_rng.state
+
+func _fr_company(key: String) -> Dictionary:
+    return (franchise.get("companies", {}) as Dictionary).get(key, {})
+
+func _fr_rival_idx(key: String) -> int:
+    return int(key.substr(1)) if key.begins_with("r") else -1
+
+func _fr_rival_gone(rival: Dictionary) -> bool:
+    return bool(rival.get("merged", false)) or int(rival.get("acquired_by", -1)) >= 0
+
+func _fr_alumni_bonus(c: Dictionary) -> Dictionary:
+    var out := {}
+    for a in c.get("alumni", []):
+        if String((a as Dictionary)["role"]) == "Consultant":
+            var spec := String((a as Dictionary)["specialty"])
+            out[spec] = minf(6.0, float(out.get(spec, 0.0)) + 3.0)
+    return out
+
+func _fr_trainer_mult(c: Dictionary) -> float:
+    var n := 0
+    for a in c.get("alumni", []):
+        if String((a as Dictionary)["role"]) == "Trainer":
+            n += 1
+    return 1.0 + minf(0.15, 0.05 * float(n))
+
+func _fr_refresh_fx() -> void:
+    franchise_fx.clear()
+    for key in franchise.get("companies", {}):
+        var c: Dictionary = franchise["companies"][key]
+        franchise_fx[key] = FStaff.team_effects(c["staff"], int(c.get("patents", 0)), _fr_alumni_bonus(c))
+
+func franchise_effects(key: String = "player") -> Dictionary:
+    if franchise_fx.has(key):
+        return franchise_fx[key]
+    return FStaff.team_effects([], 0)
+
+## XP multiplier: training facility, leadership and alumni trainers.
+func franchise_xp_mult(key: String = "player") -> float:
+    var c := _fr_company(key)
+    if c.is_empty():
+        return 1.0
+    return float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects(key)["xp_mult"]) * _fr_trainer_mult(c)
+
+# -- the simulation hooks ---------------------------------------------------------
+
+func _uptime() -> float:
+    var base: float = super._uptime()
+    if not franchise.is_empty():
+        base = clampf(base + float(franchise_effects("player")["uptime_bonus"]), 0.5, 0.999)
+    # v0.217 Open faults switch off part of their site.
+    var loss := runs_uptime_loss() + shop_used_uptime_loss()
+    return base if loss <= 0.0 else clampf(base - loss, 0.2, 0.999)
+
+## Equipment fault chance multiplier (electrical + mechanical staff).
+func franchise_fault_mult() -> float:
+    return float(franchise_effects("player")["fault_mult"]) if not franchise.is_empty() else 1.0
+
+func rgn_module_quote(i: int, tier: int, style: String) -> Dictionary:
+    var q: Dictionary = super.rgn_module_quote(i, tier, style)
+    if not franchise.is_empty():
+        var m := float(franchise_effects("player")["build_mult"])
+        q["days"] = float(q["days"]) * m
+        q["cost"] = float(q["cost"]) * (1.0 - (1.0 - m) * 0.4)
+    return q
+
+## Settlement: payroll, firmware power tuning and finance staff, all bounded.
+func _franchise_apply_preview(p: Dictionary, days: float) -> void:
+    if franchise.is_empty() or days <= 0.0 or not p.has("profit"):
+        return
+    var fx := franchise_effects("player")
+    var power := float(p.get("power_cost", 0.0))
+    var saved := power * (1.0 - float(fx["power_mult"]))
+    var debt := float(p.get("debt_cost", 0.0))
+    var debt_saved := debt * (1.0 - float(fx["debt_mult"]))
+    var payroll := FStaff.payroll_per_day(_fr_company("player").get("staff", [])) * days
+    var tax := franchise_luxury_tax() / 365.0 * days
+    p["lux_tax"] = tax
+    payroll += tax
+    p["power_cost"] = power - saved
+    p["debt_cost"] = debt - debt_saved
+    p["payroll"] = payroll
+    p["ops_cost"] = float(p.get("ops_cost", 0.0)) + payroll
+    p["profit"] = float(p["profit"]) + saved + debt_saved - payroll
+
+func _fr_build_count() -> int:
+    var n := 0
+    for raw in rgn_sites:
+        var site: Dictionary = raw
+        if bool(site.get("claimed", false)):
+            n += 1
+        for m in site.get("modules", []):
+            if float((m as Dictionary).get("days_left", 0.0)) <= 0.0:
+                n += 1
+    return n
+
+# -- snapshots: one row of live statistics per company ----------------------------
+
+func _fr_lot_stats(lots: Array, year: int) -> Dictionary:
+    var th := 0.0
+    var kw := 0.0
+    var count := 0
+    var age := 0.0
+    var models := _asic_models()
+    for raw in lots:
+        var lot: Dictionary = raw
+        var n := int(lot.get("count", 0))
+        th += float(lot["th"]) * n
+        kw += float(lot["kw"]) * n
+        count += n
+        var model := AsicCatalog.find(models, String(lot["id"]))
+        var made := int(model.get("year", year)) if not model.is_empty() else year
+        age += float(maxi(0, year - made)) * n
+    return {"th": th, "kw": kw, "count": count, "age": age / float(count) if count > 0 else 0.0}
+
+func _fr_snapshot(key: String) -> Dictionary:
+    var c := _fr_company(key)
+    var staff: Array = c.get("staff", [])
+    var fx := franchise_effects(key)
+    var year := franchise_year()
+    var snap := {"employees": staff.size(), "avg_ovr": FStaff.average_ovr(staff),
+        "avg_exp": FStaff.average_experience(staff), "patents": int(c.get("patents", 0))}
+    var mech := FStaff.skill(float((fx["ratings"] as Dictionary)["mechanical"]))
+    if key == "player":
+        _asic_sync()
+        var lots: Array = player.get("asic_lots", [])
+        var ls := _fr_lot_stats(lots, year)
+        var up := _uptime()
+        snap.merge({"total_hash": float(ls["th"]) / 1000.0, "op_hash": float(ls["th"]) * up / 1000.0,
+            "net_share": float(ls["th"]) / maxf(1.0, network_hashrate_th), "fleet_jth": CompanyStanding.fleet_jth(lots),
+            "pue": clampf(1.12 - 0.025 * float(player.get("cooling_level", 0)) - 0.02 * maxf(0.0, mech), 1.03, 1.2),
+            "uptime": up, "installed_mw": float(player.get("mw", 0.0)),
+            "utilized_mw": minf(float(player.get("mw", 0.0)), float(ls["kw"]) / 1000.0 * up),
+            "power_cost": _effective_power_cost() * float(fx["power_mult"]), "asic_count": int(player.get("machines", 0)),
+            "avg_th": float(ls["th"]) / float(ls["count"]) if int(ls["count"]) > 0 else 0.0, "equip_age": float(ls["age"]),
+            "assets": _asset_value(), "debt": float(player.get("debt", 0.0)), "btc_reserve": float(player.get("sats", 0.0)) / SATS_PER_BTC,
+            "facilities": 1 + _fr_build_count(), "land": float(player.get("acres", 0.0)),
+            "rack_capacity": int(float(player.get("mw", 0.0)) * 1000.0 / 3.5)})
+        return snap
+    var idx := _fr_rival_idx(key)
+    if idx < 0 or idx >= rivals.size():
+        return snap
+    var rival: Dictionary = rivals[idx]
+    _asic_rival_sync(rival)
+    var rl := _fr_lot_stats(rival.get("asic_lots", []), year)
+    var tech := float(rival.get("tech_level", 0))
+    var rup := clampf(0.95 + 0.004 * tech + float(fx["uptime_bonus"]), 0.85, 0.995)
+    snap.merge({"total_hash": float(rl["th"]) / 1000.0, "op_hash": float(rl["th"]) * rup / 1000.0,
+        "net_share": float(rl["th"]) / maxf(1.0, network_hashrate_th), "fleet_jth": CompanyStanding.fleet_jth(rival.get("asic_lots", [])),
+        "pue": clampf(1.11 - 0.01 * tech - 0.02 * maxf(0.0, mech), 1.03, 1.2), "uptime": rup,
+        "installed_mw": float(rival.get("mw", 0.0)), "utilized_mw": minf(float(rival.get("mw", 0.0)), float(rl["kw"]) / 1000.0 * rup),
+        "power_cost": _asic_rival_power() * float(fx["power_mult"]), "asic_count": int(rival.get("machines", 0)),
+        "avg_th": float(rl["th"]) / float(rl["count"]) if int(rl["count"]) > 0 else 0.0, "equip_age": float(rl["age"]),
+        "assets": _rival_asset_value(rival), "debt": float(rival.get("debt", 0.0)), "btc_reserve": float(rival.get("sats", 0.0)) / SATS_PER_BTC,
+        "facilities": 1 + int(float(rival.get("mw", 0.0)) / 2.5), "land": float(rival.get("acres", 0.0)),
+        "rack_capacity": int(float(rival.get("mw", 0.0)) * 1000.0 / 3.5)})
+    return snap
+
+## A rival's money for `days`: mining revenue at its uptime, power, opex,
+## payroll and interest. Staff results reach the rival's real cash.
+const FRANCHISE_RIVAL_CREW_BOOKED := 120000.0
+
+## v0.213 The crew a rival's mining model already pays for grows with its
+## fleet: $120K plus $300 a machine.
+func _fr_crew_booked(key: String) -> float:
+    return FRANCHISE_RIVAL_CREW_BOOKED + float(_fr_machines(key)) * 300.0
+
+func _fr_rival_flows(key: String, snap: Dictionary, days: float) -> Dictionary:
+    var rival: Dictionary = rivals[_fr_rival_idx(key)]
+    var revenue := float(snap["total_hash"]) * 1000.0 * float(snap["uptime"]) * _asic_hashprice() * days
+    var power := float(snap["utilized_mw"]) * 1000.0 * 24.0 * float(snap["power_cost"]) * days
+    var payroll := FStaff.payroll_per_day(_fr_company(key)["staff"]) * days
+    var interest := float(rival.get("debt", 0.0)) * FRANCHISE_RIVAL_DEBT_RATE * float(franchise_effects(key)["debt_mult"]) / 365.0 * days
+    var net := revenue - power - float(snap["asic_count"]) * 0.38 * days - payroll - interest
+    # The existing rival model books mining at a flat uptime; staff move it.
+    # v0.210 That flat model already books a basic site crew
+    # (FRANCHISE_RIVAL_CREW_BOOKED a year), so only pay above it costs extra.
+    var extra_pay := maxf(0.0, payroll - _fr_crew_booked(key) / 365.0 * days)
+    var staff_edge := revenue * float(franchise_effects(key)["uptime_bonus"]) - extra_pay
+    rival["cash"] = float(rival.get("cash", 0.0)) + staff_edge
+    return {"revenue": revenue, "net_income": net}
+
+# -- daily tick ---------------------------------------------------------------------
+
+func _franchise_after_settle(days: float) -> void:
+    if not run_ready or days <= 0.0:
+        return
+    franchise_ensure()
+    if franchise.is_empty():
+        return
+    var companies: Dictionary = franchise["companies"]
+    _fr_check_mergers()
+    var p1 := _scaled_financial_preview(1.0)
+    for key in companies:
+        var c: Dictionary = companies[key]
+        if not bool(c.get("active", true)):
+            continue
+        var staff: Array = c["staff"]
+        var fx := franchise_effects(key)
+        var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"])
+        FStaff.daily_xp(staff, days, fac, float(fx["xp_mult"]) * _fr_trainer_mult(c))
+        # Research: semiconductor staff push chip development toward patents.
+        var pts := float(fx["research_per_day"]) * days * fac
+        c["research_pts"] = float(c.get("research_pts", 0.0)) + pts
+        for emp in staff:
+            if String((emp as Dictionary)["specialty"]) == "semiconductor":
+                var st: Dictionary = emp["stats"]
+                st["research"] = float(st.get("research", 0.0)) + pts
+        var rnd := float(c.get("rnd_pending", 0.0))
+        c["rnd_pending"] = 0.0
+        for emp in staff:
+            if String((emp as Dictionary)["specialty"]) == "semiconductor":
+                rnd += FStaff.salary(emp) / 365.0 * days
+        while float(c["research_pts"]) >= FLeague.PATENT_POINTS:
+            c["research_pts"] = float(c["research_pts"]) - FLeague.PATENT_POINTS
+            c["patents"] = int(c.get("patents", 0)) + 1
+            if key == "player":
+                _fr_log("PATENT GRANTED: your silicon team's firmware work (%d patents)." % int(c["patents"]))
+        var snap := _fr_snapshot(key)
+        var flows := {}
+        if key == "player":
+            flows = {"revenue": (float(p1.get("mining_revenue", 0.0)) + float(p1.get("partner_income", 0.0)) + float(p1.get("deal_income", 0.0)) + float(p1.get("biz_revenue", 0.0))) * days,
+                "net_income": float(p1.get("profit", 0.0)) * days}
+        else:
+            flows = _fr_rival_flows(key, snap, days)
+            # Rivals develop their people on their own.
+            for emp in staff:
+                if int((emp as Dictionary)["xp"]) >= 300:
+                    FStaff.auto_develop(emp)
+        flows["research"] = pts
+        flows["rnd_spend"] = rnd
+        FLeague.sample(c["acc"], snap, days, flows)
+    _fr_player_events(days, p1)
+    _fr_refresh_budgets()
+    if franchise_year() == int(franchise["year"]):
+        _fr_market_tick(days)
+        _fr_draft_tick()
+        _fr_poach_tick(days)
+        _fr_bid_tick()
+        var month := int(Time.get_datetime_dict_from_unix_time(rgn_start_unix + int(elapsed_campaign_days * 86400.0))["month"])
+        # Once a year, at mid-season, over-budget rivals cut one deal.
+        if month != int(franchise.get("trim_month", -1)):
+            franchise["trim_month"] = month
+            _fr_morale_tick()
+            if month == 7:
+                _fr_rival_payroll_trim()
+    _fr_refresh_fx()
+    if franchise_year() > int(franchise["year"]):
+        _franchise_close_season()
+    franchise["rng_state"] = franchise_rng.state
+    if is_instance_valid(franchise_hq):
+        franchise_hq.queue_redraw()
+    if is_instance_valid(franchise_panel) and franchise_panel.visible:
+        franchise_panel.call("refresh")
+
+func _fr_log(line: String) -> void:
+    var log: Array = franchise.get("log", [])
+    log.append("%s  %s" % [rgn_date_text(elapsed_campaign_days), line])
+    while log.size() > 40:
+        log.remove_at(0)
+    franchise["log"] = log
+    _rgn_news(line)
+
+## Repairs, finished builds and security incidents earn XP for the people
+## who handled them.
+func _fr_player_events(days: float, p1: Dictionary) -> void:
+    var c := _fr_company("player")
+    var staff: Array = c["staff"]
+    var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects("player")["xp_mult"])
+    var repairs := int(player.get("equipment_faults_resolved", 0))
+    for i in range(maxi(0, repairs - int(franchise.get("last_repairs", 0)))):
+        var who := FStaff.event_xp(staff, ["diagnostics", "electrical", "mechanical"], 40.0, "repairs", fac)
+        if who != "":
+            _fr_log("%s logged the repair (+XP)." % who)
+    franchise["last_repairs"] = repairs
+    var builds := _fr_build_count()
+    for i in range(maxi(0, builds - int(franchise.get("last_builds", 0)))):
+        var who := FStaff.event_xp(staff, ["construction", "electrical"], 80.0, "projects", fac)
+        if who != "":
+            _fr_log("%s completed a construction project (+XP)." % who)
+    franchise["last_builds"] = builds
+    # Security incidents: the cyber team makes them rarer; an incident costs
+    # a day of mining revenue and gives the responders experience.
+    var chance := float(franchise_effects("player")["incident_chance"]) / 30.0 * days
+    if int(player.get("machines", 0)) > 0 and franchise_rng.randf() < chance:
+        var loss := maxf(0.0, float(p1.get("mining_revenue", 0.0)))
+        player["cash"] = float(player.get("cash", 0.0)) - loss
+        var who := FStaff.event_xp(staff, ["security", "networking"], 60.0, "outages", fac)
+        _fr_log("SECURITY INCIDENT: pool credentials attacked; %s of mining lost.%s" % [_rgn_money(loss), (" %s led the response (+XP)." % who) if who != "" else ""])
+        c["incidents"] = int(c.get("incidents", 0)) + 1
+
+## A rival that is merged or bought out stops competing; its best people come
+## onto the market.
+func _fr_check_mergers() -> void:
+    for i in range(rivals.size()):
+        var c := _fr_company("r%d" % i)
+        if c.is_empty() or not bool(c.get("active", true)) or not _fr_rival_gone(rivals[i]):
+            continue
+        c["active"] = false
+        var staff: Array = c["staff"]
+        staff.sort_custom(func(a, b) -> bool: return FStaff.overall(a) > FStaff.overall(b))
+        for k in range(mini(4, staff.size())):
+            _fr_to_market(staff[k], "company folded", String(c["name"]), "r%d" % i)
+        c["staff"] = []
+        _fr_log("TALENT MARKET: %s's top engineers are looking for work." % String(c["name"]))
+
+# -- seasons, awards and careers ------------------------------------------------------
+
+func _franchise_close_season() -> void:
+    _fr_pay_incentives(int(franchise["year"]))
+    # A draft still waiting on your pick at the new year: the scouts finish it.
+    if String((franchise.get("draft", {}) as Dictionary).get("state", "")) == "live":
+        _fr_draft_run(true)
+    var year := int(franchise["year"])
+    var companies: Dictionary = franchise["companies"]
+    var table := {}
+    for key in companies:
+        var c: Dictionary = companies[key]
+        if not bool(c.get("active", true)):
+            continue
+        var values := FLeague.season_values(c["acc"], _fr_snapshot(key))
+        values["name"] = String(c["name"])
+        table[key] = values
+        FLeague.add_career(c["career"], values, float((c["acc"] as Dictionary).get("days", 0.0)))
+    var awards := FLeague.decide_awards(table)
+    var lines: Array = []
+    for a in awards:
+        var c: Dictionary = companies[String(a["key"])]
+        (c["trophies"] as Array).append({"year": year, "id": String(a["id"]), "name": String(a["name"])})
+        c["prestige"] = float(c.get("prestige", 0.0)) + FLeague.award_prestige(String(a["id"]))
+        lines.append("%s: %s (%s)" % [String(a["name"]), String(a["company"]), FLeague.award_value_text(a)])
+        if String(a["key"]) == "player":
+            _fr_award_rewards(String(a["id"]))
+    var staff_awards := _fr_staff_awards(year)
+    for sa in staff_awards:
+        lines.append("%s: %s, %s" % [String(sa["award"]), String(sa["name"]), String(sa["company"])])
+    var broken := FLeague.update_records(franchise["records"], table, year)
+    (franchise["history"] as Array).append({"year": year, "table": table, "awards": awards, "staff_awards": staff_awards})
+    # New year: ages, potential, decline, retirements, Hall of Fame.
+    var next_year := franchise_year()
+    for key in companies:
+        var c: Dictionary = companies[key]
+        for emp in c["staff"]:
+            for attr in FStaff.ATTRIBUTES:
+                if int((emp["attrs"] as Dictionary)[attr]) >= 80:
+                    var cert := "Certified: %s" % String(FStaff.ATTRIBUTE_NAMES[attr])
+                    if not (emp["certs"] as Array).has(cert):
+                        (emp["certs"] as Array).append(cert)
+        var retired := FStaff.new_year(c["staff"], franchise_rng, next_year, int(c.get("facility", 0)))
+        for emp in retired:
+            if FStaff.hall_of_fame(emp):
+                var role := FStaff.alumni_role(emp)
+                (franchise["hof"] as Array).append({"name": String(emp["name"]), "company": String(c["name"]),
+                    "specialty": String(emp["specialty"]), "peak": int(emp.get("peak_ovr", 0)), "title": String(emp["title"]),
+                    "awards": (emp["awards"] as Array).size(), "year": next_year, "role": role})
+                (c["alumni"] as Array).append({"name": String(emp["name"]), "role": role, "specialty": String(emp["specialty"])})
+                if role == "Board member":
+                    c["prestige"] = float(c.get("prestige", 0.0)) + 1.0
+                if key == "player":
+                    _fr_log("HALL OF FAME: %s retires (peak %d OVR) and stays on as %s." % [String(emp["name"]), int(emp.get("peak_ovr", 0)), role.to_lower()])
+            elif key == "player":
+                _fr_log("RETIREMENT: %s retires after %d years." % [String(emp["name"]), int(emp["experience"])])
+        _fr_expire_contracts(key, next_year)
+        if key != "player" and bool(c.get("active", true)):
+            _fr_rival_offseason(key)
+        c["acc"] = FLeague.new_acc()
+    franchise["year"] = next_year
+    _fr_refill_market()
+    _fr_contract_year_notice(next_year)
+    _fr_refresh_fx()
+    for key in companies:
+        if bool(companies[key].get("active", true)):
+            FLeague.sample(companies[key]["acc"], _fr_snapshot(key), 0.0, {})
+    for b in broken:
+        lines.append("RECORD: %s, %s %s" % [String(b["name"]), String(FLeague.stat(String(b["stat"]))["name"]), FLeague.fmt(String(b["stat"]), float(b["value"]))])
+    franchise["last_ceremony"] = {"year": year, "lines": lines}
+    _fr_log("%d HASH RACE AWARDS announced. Open FRANCHISE (F7) for the full results." % year)
+    # Settlement closes its own dialogs: hold the ceremony for the next frame.
+    franchise["ceremony_pending"] = true
+
+## Winning brings reputation, recruiting pull and investor interest.
+func _fr_award_rewards(id: String) -> void:
+    if player_personality.has("reputation"):
+        player_personality["reputation"] = clampi(int(player_personality["reputation"]) + (3 if id == "coty" else 1), 0, 99)
+    player["lender_spread_discount"] = minf(0.01, float(player.get("lender_spread_discount", 0.0)) + 0.0005)
+
+func _fr_staff_awards(year: int) -> Array:
+    var out: Array = []
+    var best: Dictionary = {}
+    var rookie: Dictionary = {}
+    var improved: Dictionary = {}
+    var best_gain := 0
+    var owner := {}
+    for key in franchise["companies"]:
+        var c: Dictionary = franchise["companies"][key]
+        if not bool(c.get("active", true)):
+            continue
+        for emp in c["staff"]:
+            owner[int(emp["id"])] = String(c["name"])
+            var o := FStaff.overall(emp)
+            if best.is_empty() or o > FStaff.overall(best):
+                best = emp
+            if int(emp.get("hired_year", 0)) == year and int(emp["age"]) <= 27 and (rookie.is_empty() or o > FStaff.overall(rookie)):
+                rookie = emp
+            var start := o
+            for h in emp.get("history", []):
+                if int((h as Dictionary)["year"]) == year:
+                    start = int(h["ovr"])
+                    break
+            if o - start > best_gain:
+                best_gain = o - start
+                improved = emp
+    for pair in [["Engineer of the Year", best], ["Rookie of the Year", rookie], ["Most Improved", improved]]:
+        var emp: Dictionary = pair[1]
+        if emp.is_empty():
+            continue
+        (emp["awards"] as Array).append({"year": year, "name": String(pair[0])})
+        out.append({"award": String(pair[0]), "name": String(emp["name"]), "company": String(owner.get(int(emp["id"]), "")),
+            "ovr": FStaff.overall(emp)})
+    return out
+
+## Rival AI between seasons: upgrade the training facility, hire to fill the
+## roster from its own scouting.
+func _fr_rival_offseason(key: String) -> void:
+    var idx := _fr_rival_idx(key)
+    if idx < 0 or idx >= rivals.size():
+        return
+    var rival: Dictionary = rivals[idx]
+    var c: Dictionary = _fr_company(key)
+    var level := int(c.get("facility", 0))
+    if level < 5:
+        var cost := float(FStaff.facility(level + 1)["cost"])
+        if float(rival.get("cash", 0.0)) > cost * 4.0:
+            rival["cash"] = float(rival["cash"]) - cost
+            c["facility"] = level + 1
+    var cap := FStaff.roster_cap(int(rival.get("machines", 0)))
+    var quality := clampf(0.35 + float(c.get("prestige", 0.0)) * 0.03, 0.3, 0.8)
+    var guard := 0
+    while (c["staff"] as Array).size() < mini(cap, 12) and guard < 4:
+        guard += 1
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(21, 30), quality)
+        FContracts.ensure_profile(emp, franchise_rng)
+        var r := FContracts.term_range(emp)
+        var yrs := franchise_rng.randi_range(r.x, r.y)
+        var pay := FContracts.market_salary(emp, yrs)
+        # v0.210 Only hire what the payroll budget carries (a skeleton crew
+        # of three is always kept).
+        if (c["staff"] as Array).size() >= 3 and not _fr_can_afford(key, pay):
+            break
+        emp["contract"] = FContracts.make_contract(pay, yrs, franchise_year(), "signed")
+        (c["staff"] as Array).append(emp)
+
+## Keep the free-agent market stocked with people between jobs. Quality
+## follows your prestige; potential shows as a range whose width shrinks with
+## your training facility and prestige (better evaluators).
+func _fr_refill_market(quality_boost: float = 0.0, extra: int = 0) -> void:
+    var c := _fr_company("player")
+    var prestige := float(c.get("prestige", 0.0)) if not c.is_empty() else 0.0
+    var quality := clampf(0.35 + prestige * 0.04 + quality_boost, 0.3, 0.9)
+    var pool: Array = franchise.get("prospects", [])
+    franchise["prospects"] = pool
+    var target := maxi(pool.size() + extra, FContracts.FA_POOL_MIN) if extra > 0 else FContracts.FA_POOL_MIN
+    var guard := 0
+    while pool.size() < target and guard < 30:
+        guard += 1
+        var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(22, 48), quality)
+        _fr_to_market(emp, "between jobs", "", "", 10.0, 50.0)
+
+# -- player actions (the panel calls these) -----------------------------------------
+
+func _fr_find(emp_id: int) -> Dictionary:
+    for emp in _fr_company("player").get("staff", []):
+        if int((emp as Dictionary)["id"]) == emp_id:
+            return emp
+    return {}
+
+func franchise_roster_cap() -> int:
+    return FStaff.roster_cap(int(player.get("machines", 0)))
+
+## SIGN AT ASK: take a free agent's asking terms for `years` (default: the
+## middle of what they want) without sitting down to negotiate.
+func franchise_hire(prospect_idx: int, years: int = -1) -> String:
+    franchise_ensure()
+    var pool: Array = franchise["prospects"]
+    if prospect_idx < 0 or prospect_idx >= pool.size():
+        return "No such free agent."
+    var emp: Dictionary = pool[prospect_idx]
+    if years <= 0:
+        years = franchise_default_years(emp)
+    var why := _fr_sign_blocker(emp)
+    if why != "":
+        return why
+    var ask := franchise_ask(int(emp["id"]), years)
+    return _fr_sign_player(emp, float(ask["salary"]), years, "free agent")
+
+func franchise_release(emp_id: int) -> String:
+    var staff: Array = _fr_company("player")["staff"]
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if staff.size() <= 1:
+        return "Keep at least one employee."
+    # v0.210 Cutting someone under contract pays a buyout of half what is
+    # still owed (dead money); they go to the open market.
+    var buyout := FContracts.buyout(emp, franchise_year())
+    if float(player.get("cash", 0.0)) < buyout:
+        return "Releasing %s costs a %s buyout." % [String(emp["name"]), _rgn_money(buyout)]
+    player["cash"] = float(player.get("cash", 0.0)) - buyout
+    var me := _fr_company("player")
+    me["dead_money"] = float(me.get("dead_money", 0.0)) + buyout
+    staff.erase(emp)
+    _fr_poach_clear(emp_id)
+    _fr_team_morale(-3.0, "%s was cut" % String(emp["name"]))
+    _fr_to_market(emp, "released", String(me.get("name", "You")), "player", 10.0, 40.0)
+    _fr_refresh_fx()
+    _refresh_ui()
+    if buyout > 0.0:
+        _fr_log("RELEASED: %s, with a %s buyout (dead money). They are on the market." % [String(emp["name"]), _rgn_money(buyout)])
+        return "%s released. Buyout paid: %s." % [String(emp["name"]), _rgn_money(buyout)]
+    return "%s released." % String(emp["name"])
+
+func franchise_upgrade(emp_id: int, attr: String) -> bool:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty() or not FStaff.upgrade(emp, attr):
+        return false
+    FStaff.update_title(emp)
+    _fr_refresh_fx()
+    return true
+
+func franchise_auto(emp_id: int) -> int:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return 0
+    var n := FStaff.auto_develop(emp)
+    FStaff.update_title(emp)
+    _fr_refresh_fx()
+    return n
+
+func franchise_training_cost() -> float:
+    return 6000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+## Formal training: costs cash, earns 100 XP times the XP multiplier, once a month.
+func franchise_train(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if elapsed_campaign_days < float(emp.get("train_ready_day", 0.0)):
+        return "%s is still applying the last course (ready %s)." % [String(emp["name"]), rgn_date_text(float(emp["train_ready_day"]))]
+    var cost := franchise_training_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "Training costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var gained := FStaff.add_xp(emp, 100.0 * franchise_xp_mult("player"))
+    emp["train_ready_day"] = elapsed_campaign_days + FRANCHISE_TRAIN_COOLDOWN_DAYS
+    var st: Dictionary = emp["stats"]
+    st["trainings"] = int(st.get("trainings", 0)) + 1
+    FStaff.shift_morale(emp, 3.0, "sent on a course")
+    if String(emp["specialty"]) == "semiconductor":
+        _fr_company("player")["rnd_pending"] = float(_fr_company("player").get("rnd_pending", 0.0)) + cost
+    _refresh_ui()
+    return "%s completed training: +%d XP for %s." % [String(emp["name"]), gained, _rgn_money(cost)]
+
+## The TRAINING tab's BUILD/UPGRADE button: the next level on the lot that
+## already holds your facility, or on the roomiest empty lot you own.
+func franchise_upgrade_facility() -> String:
+    var at := franchise_facility_lot()
+    if at != "":
+        return franchise_build_facility(at)
+    var best := ""
+    var best_level := 0
+    for id in rgn_lots.keys():
+        var l: Dictionary = rgn_lots[id]
+        var lv := RGN_LOT_CATALOG.training_max_level(RGN_LOT_CATALOG.lot(String(id)))
+        if String(l.get("biz", "")) == "" and lv > best_level:
+            best = String(id)
+            best_level = lv
+    if best == "":
+        return "A training facility needs a lot you own. Press G for the world map, walk onto a lot and press E to buy it."
+    return franchise_build_facility(best)
+
+func franchise_scout_cost() -> float:
+    return 20000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+## SCOUT THE MARKET: your scouts bring three better-than-usual agents in.
+func franchise_scout() -> String:
+    var cost := franchise_scout_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "Scouting costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    franchise["scouted"] = int(franchise.get("scouted", 0)) + 1
+    _fr_refill_market(0.1, 3)
+    _refresh_ui()
+    return "Scouts brought in 3 new free agents."
+
+# -- league tables for the panel -------------------------------------------------------
+
+## Rows for one stat and scope, best first: {key, name, value, player}.
+func franchise_leaders(stat_id: String, scope: String) -> Array:
+    franchise_ensure()
+    var rows: Array = []
+    var companies: Dictionary = franchise.get("companies", {})
+    match scope:
+        "season":
+            for key in companies:
+                var c: Dictionary = companies[key]
+                if bool(c.get("active", true)):
+                    var v := FLeague.season_values(c["acc"], _fr_snapshot(key))
+                    rows.append({"key": key, "name": String(c["name"]), "value": float(v.get(stat_id, 0.0))})
+        "last":
+            var hist: Array = franchise.get("history", [])
+            if not hist.is_empty():
+                var table: Dictionary = (hist[-1] as Dictionary)["table"]
+                for key in table:
+                    rows.append({"key": key, "name": String(table[key]["name"]), "value": float(table[key].get(stat_id, 0.0))})
+        "career":
+            for key in companies:
+                var career: Dictionary = companies[key]["career"]
+                if career.has(stat_id):
+                    rows.append({"key": key, "name": String(companies[key]["name"]), "value": float(career[stat_id])})
+        "records":
+            for h in franchise.get("history", []):
+                var table: Dictionary = (h as Dictionary)["table"]
+                for key in table:
+                    rows.append({"key": key, "name": "%s (%d)" % [String(table[key]["name"]), int(h["year"])], "value": float(table[key].get(stat_id, 0.0))})
+    rows.sort_custom(func(a, b) -> bool: return FLeague.better(stat_id, float(a["value"]), float(b["value"])))
+    for r in rows:
+        r["player"] = String(r["key"]) == "player"
+    return rows.slice(0, 12) if scope == "records" else rows
+
+func _open_league_standings() -> void:
+    franchise_request_open("leaders")
+
+func open_franchise(tab: String = "leaders") -> void:
+    if not run_ready:
+        return
+    franchise_ensure()
+    _fr_install_ui()
+    if is_instance_valid(franchise_panel):
+        franchise_panel.call("open", tab)
+
+func _fr_install_ui() -> void:
+    if franchise_ui_ready:
+        return
+    franchise_ui_ready = true
+    franchise_panel = FranchisePanel.new()
+    add_child(franchise_panel)
+    franchise_panel.call("setup", self)
+    franchise_hq = FranchiseHQ.new()
+    add_child(franchise_hq)
+    franchise_hq.call("setup", self)
+    for b in find_children("*", "Button", true, false):
+        if String((b as Button).text) == "LEAGUE STANDINGS":
+            (b as Button).text = "FRANCHISE + LEAGUE  [F7]"
+
+func franchise_hq_anchor() -> Vector2:
+    var hq := rep_pos
+    for e in entities:
+        if String((e as Dictionary).get("kind", "")) == "hq":
+            hq = Vector2((e as Dictionary)["pos"])
+            break
+    var footprint: Vector2 = WorldScale.size_for_kind("hq")
+    # Upper-left lawn of the HQ: clear of the road, the reps and BOLT's spot.
+    return hq + Vector2(-footprint.x * 0.5 - 62.0, -footprint.y * 0.05)
+
+func franchise_open() -> bool:
+    return is_instance_valid(franchise_panel) and bool(franchise_panel.get("visible"))
+
+# ===================================================================# v0.202 Front office: contracts, free agency and the draft.
+# Everyone signs a 1-20 year contract shaped by talent and their own story.
+# Free agency runs all year (rivals bid; each agent signs where the offer fits
+# them best), contract talks use the negotiation screen, and the draft runs
+# every 1 June with the class announced on 1 March. Rules live in
+# systems/franchise_contracts.gd.
+# ==========================================================================
+
+const FContracts = preload("res://systems/franchise_contracts.gd")
+const FRANCHISE_CONTRACTS_REV := 1
+const FRANCHISE_SCRIPT_INTRO := [
+    "Beep! Before you walk into the front office, boss, a quick tour. This is where companies turn into dynasties.",
+    "LEAGUE LEADERS ranks every company on 27 stats. When the season closes on 31 December, nine awards go out, and our trophies go in the case by the HQ.",
+    "Your people have OVR, POT and a story. They earn XP from real work, and on the ROSTER tab you spend 100 XP per attribute point.",
+    "Everyone signs a contract of 1 to 20 years. Stars want long deals; others want a short one to prove themselves. You can extend anyone in their last two years.",
+    "FREE AGENCY runs all year. Rivals bid on the same people, and each agent signs the offer that suits them best on their decision day. Read the scouting report: it says what they want.",
+    "NEGOTIATE sits you down with them face to face, the same way you deal with companies. SIGN AT ASK takes their number if you just want them now.",
+    "Every 1 March a graduating class is announced, and the DRAFT is held on 1 June. The worst record picks first. Scout the class to see past the hype.",
+    "That's the front office! Press F7 any time. Now go build a dynasty.",
+]
+
+func _fr_day_of(year: int, month: int, day: int) -> float:
+    var unix := int(Time.get_unix_time_from_datetime_dict({"year": year, "month": month, "day": day, "hour": 0, "minute": 0, "second": 0}))
+    return float(unix - rgn_start_unix) / 86400.0
+
+## Older saves and new campaigns: profiles and contracts for everybody.
+func _fr_contracts_migrate() -> void:
+    if int(franchise.get("contracts_rev", 0)) >= FRANCHISE_CONTRACTS_REV:
+        return
+    var year := franchise_year()
+    for key in franchise.get("companies", {}):
+        for emp in franchise["companies"][key]["staff"]:
+            FContracts.ensure_profile(emp, franchise_rng)
+            if not (emp as Dictionary).has("contract"):
+                emp["contract"] = FContracts.initial_contract(emp, franchise_rng, year)
+    var pool: Array = franchise.get("prospects", [])
+    for emp in pool:
+        FContracts.ensure_profile(emp, franchise_rng)
+        if not (emp as Dictionary).has("fa"):
+            emp["fa"] = {"since": elapsed_campaign_days, "decide": elapsed_campaign_days + franchise_rng.randf_range(14.0, 50.0),
+                "offers": [], "origin": "between jobs", "desperation": 0.0}
+    franchise["prospects"] = pool
+    if not franchise.has("draft"):
+        franchise["draft"] = {}
+    franchise["contracts_rev"] = FRANCHISE_CONTRACTS_REV
+
+## Put someone on the open market.
+func _fr_to_market(emp: Dictionary, origin: String, from_name: String, from_key: String, decide_min: float = 14.0, decide_max: float = 60.0) -> void:
+    if emp.has("contract"):
+        emp["last_contract"] = emp["contract"]
+        emp.erase("contract")
+    FContracts.ensure_profile(emp, franchise_rng)
+    emp["fa"] = {"since": elapsed_campaign_days, "decide": elapsed_campaign_days + franchise_rng.randf_range(decide_min, decide_max),
+        "offers": [], "origin": origin, "desperation": 0.0}
+    if from_name != "":
+        emp["from"] = from_name
+        emp["from_key"] = from_key
+    if from_key == "player":
+        emp["pot_lo"] = int(emp["pot"])
+        emp["pot_hi"] = int(emp["pot"])
+    elif not emp.has("pot_lo"):
+        var c := _fr_company("player")
+        var spread := maxi(1, 7 - int(c.get("facility", 0)) - int(float(c.get("prestige", 0.0)) * 0.3))
+        FContracts.scout_range(emp, franchise_rng, spread)
+    var pool: Array = franchise.get("prospects", [])
+    pool.append(emp)
+    franchise["prospects"] = pool
+
+func _fr_machines(key: String) -> int:
+    if key == "player":
+        return int(player.get("machines", 0))
+    var idx := _fr_rival_idx(key)
+    return int(rivals[idx].get("machines", 0)) if idx >= 0 and idx < rivals.size() else 0
+
+func _fr_cash(key: String) -> float:
+    if key == "player":
+        return float(player.get("cash", 0.0))
+    var idx := _fr_rival_idx(key)
+    return float(rivals[idx].get("cash", 0.0)) if idx >= 0 and idx < rivals.size() else 0.0
+
+## What a company looks like to one particular person (see FContracts.appeal).
+func _fr_ctx(emp: Dictionary, key: String) -> Dictionary:
+    var c := _fr_company(key)
+    var recent := 0
+    for t in c.get("trophies", []):
+        if int((t as Dictionary)["year"]) >= int(franchise.get("year", 0)) - 1:
+            recent += 1
+    var loyal := String(emp.get("from_key", "")) == key
+    if key == "player" and not _fr_find(int(emp["id"])).is_empty():
+        loyal = true
+    return {"name": String(c.get("name", key)), "prestige": float(c.get("prestige", 0.0)), "trophies_recent": recent,
+        "facility": int(c.get("facility", 0)), "staff": c.get("staff", []), "loyal": loyal,
+        "small": 1.0 - clampf(float(_fr_machines(key)) / 600.0, 0.0, 1.0)}
+
+func _fr_ctx_all(emp: Dictionary) -> Dictionary:
+    var out := {}
+    for key in franchise.get("companies", {}):
+        if bool(franchise["companies"][key].get("active", true)):
+            out[key] = _fr_ctx(emp, key)
+    return out
+
+## Room on a rival's roster; the draft allows two rookies over the usual cap.
+func _fr_rival_room(key: String, slack: int = 0) -> bool:
+    return (_fr_company(key).get("staff", []) as Array).size() < mini(FStaff.roster_cap(_fr_machines(key)), 14) + slack
+
+## v0.210 A rival's yearly payroll budget: a share of its mining margin
+## (refreshed once a settlement, _fr_refresh_budgets).
+const FRANCHISE_PAYROLL_SHARE := 0.45
+const FRANCHISE_PAYROLL_FLOOR := 80000.0
+var _fr_budget: Dictionary = {}
+
+func _fr_refresh_budgets() -> void:
+    _fr_budget.clear()
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        if _fr_company(key).is_empty():
+            continue
+        var snap := _fr_snapshot(key)
+        var rival: Dictionary = rivals[i]
+        var revenue := float(snap["total_hash"]) * 1000.0 * float(snap["uptime"]) * _asic_hashprice() * 365.0
+        var costs := float(snap["utilized_mw"]) * 1000.0 * 24.0 * float(snap["power_cost"]) * 365.0 + float(snap["asic_count"]) * 0.38 * 365.0 \
+            + float(rival.get("debt", 0.0)) * FRANCHISE_RIVAL_DEBT_RATE
+        # What is left after power, equipment and interest: a share of that
+        # (and a little of the cash pile) pays the people.
+        var margin := maxf(0.0, revenue - costs)
+        _fr_budget[key] = maxf(FRANCHISE_PAYROLL_FLOOR, _fr_crew_booked(key) + margin * FRANCHISE_PAYROLL_SHARE + maxf(0.0, _fr_cash(key)) * 0.03)
+
+func _fr_payroll_budget(key: String) -> float:
+    if not _fr_budget.has(key):
+        _fr_refresh_budgets()
+    return float(_fr_budget.get(key, FRANCHISE_PAYROLL_FLOOR))
+
+## Whether a rival can carry another `salary` a year.
+func _fr_can_afford(key: String, salary: float) -> bool:
+    if key == "player":
+        return true
+    var payroll := FStaff.payroll_per_day(_fr_company(key).get("staff", [])) * 365.0
+    return payroll + salary <= _fr_payroll_budget(key) and _fr_cash(key) > salary * 1.5
+
+## Rivals over budget let their worst-value deal go, paying its buyout.
+func _fr_rival_payroll_trim() -> void:
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        var staff: Array = c["staff"]
+        var payroll := FStaff.payroll_per_day(staff) * 365.0
+        if staff.size() <= 3 or payroll <= _fr_payroll_budget(key) * 1.6:
+            continue
+        var worst: Dictionary = {}
+        var worst_v := INF
+        for raw in staff:
+            var e: Dictionary = raw
+            if bool(e.get("founder", false)):
+                continue
+            var v := float(FStaff.overall(e)) * 2000.0 / maxf(1.0, FStaff.salary(e))
+            if v < worst_v:
+                worst_v = v
+                worst = e
+        if worst.is_empty():
+            continue
+        # A company short of cash settles for what it can pay.
+        var buyout := minf(FContracts.buyout(worst, franchise_year()), maxf(0.0, _fr_cash(key)) * 0.15)
+        rivals[i]["cash"] = float(rivals[i].get("cash", 0.0)) - buyout
+        c["dead_money"] = float(c.get("dead_money", 0.0)) + buyout
+        staff.erase(worst)
+        _fr_to_market(worst, "released", String(c["name"]), key, 10.0, 40.0)
+        if FStaff.overall(worst) >= 62:
+            _v193_post("%s releases %s to cut payroll (%s buyout)" % [String(c["name"]), String(worst["name"]), _v193_short(buyout)])
+
+## Anyone the front office can talk to: a free agent, a draft prospect or
+## someone on your roster. {emp, where: market|draft|roster, idx}.
+func franchise_person(emp_id: int) -> Dictionary:
+    var pool: Array = franchise.get("prospects", [])
+    for i in range(pool.size()):
+        if int(pool[i]["id"]) == emp_id:
+            return {"emp": pool[i], "where": "market", "idx": i}
+    var d: Dictionary = franchise.get("draft", {})
+    for e in d.get("class", []):
+        if int(e["id"]) == emp_id:
+            return {"emp": e, "where": "draft", "idx": -1}
+    var me := _fr_find(emp_id)
+    if not me.is_empty():
+        return {"emp": me, "where": "roster", "idx": -1}
+    var theirs := _fr_find_rival(emp_id)
+    if not theirs.is_empty():
+        return {"emp": theirs["emp"], "where": "rival", "key": String(theirs["key"]), "idx": -1}
+    return {}
+
+func franchise_default_years(emp: Dictionary) -> int:
+    var r := FContracts.term_range(emp)
+    @warning_ignore("integer_division")
+    return clampi((r.x + r.y) / 2, 1, FContracts.MAX_YEARS)
+
+## Their best alternative to you, by their own measure.
+func _fr_best_alternative(emp: Dictionary, extension: bool) -> Dictionary:
+    var poach := franchise_poach_for(int(emp["id"]))
+    if extension and not poach.is_empty():
+        var offer: Dictionary = poach["offer"]
+        return FContracts.best_offer(emp, [offer], _fr_ctx_all(emp))
+    if not extension:
+        var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
+        return FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+    # An employee weighing an extension knows roughly what the market would pay.
+    var rng := RandomNumberGenerator.new()
+    rng.seed = hash("ext-%d-%d" % [int(emp["id"]), franchise_year()])
+    var offers: Array = []
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        var ctx := _fr_ctx(emp, key)
+        if FContracts.rival_interest(emp, ctx, _fr_cash(key)):
+            offers.append(FContracts.rival_offer(emp, ctx, key, rng, elapsed_campaign_days))
+    return FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+
+## Asking salary for a deal of `years`, with the bonus and what drives it.
+func franchise_ask(emp_id: int, years: int) -> Dictionary:
+    var who := franchise_person(emp_id)
+    if who.is_empty():
+        return {}
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    # v0.209 Any term from 1 to 20 years can be put on the table; terms
+    # outside what they want cost more (term_fit).
+    years = clampi(years, 1, FContracts.MAX_YEARS)
+    var best := _fr_best_alternative(emp, extension)
+    var desperation := float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0))
+    if String(who["where"]) == "rival":
+        # v0.211 Someone under contract elsewhere weighs staying put.
+        best = _fr_stay_option(emp, String(who["key"]))
+        desperation = 0.0
+    var salary := FContracts.asking_salary(emp, years, _fr_ctx(emp, "player"), float(best.get("utility", 0.0)), desperation)
+    if String(who["where"]) != "roster" and String(who["where"]) != "draft":
+        # v0.224 A well-known brand hires for less.
+        salary = roundf(salary * brand_hire_mult() / 100.0) * 100.0
+    if String(who["where"]) == "rival":
+        salary = maxf(salary, roundf(FStaff.salary(emp) * POACH_MIN_RAISE / 100.0) * 100.0)
+    elif extension:
+        # v0.212 Unhappy people want more to stay.
+        salary = roundf(salary * (1.0 + maxf(0.0, 60.0 - float(FStaff.morale(emp))) / 200.0) / 100.0) * 100.0
+    # v0.213 Clauses on the table move the number.
+    var clauses := franchise_clause_draft()
+    if String(who["where"]) != "draft":
+        salary = roundf(salary * FContracts.clause_mult(clauses) / 100.0) * 100.0
+    var bonus := FContracts.signing_bonus(salary, years)
+    return {"salary": salary, "bonus": bonus, "total": FContracts.contract_total(salary, years, bonus), "years": years, "best": best, "clauses": clauses,
+        "fit": FContracts.term_fit(emp, years), "range": FContracts.term_range(emp), "market": FContracts.market_salary(emp, years),
+        "max_years": FContracts.market_max_years(emp)}
+
+func _fr_sign_blocker(emp: Dictionary) -> String:
+    var staff: Array = _fr_company("player")["staff"]
+    if staff.size() >= franchise_roster_cap():
+        return "Roster full (%d). Grow the fleet to carry more staff, or release someone." % franchise_roster_cap()
+    var fa: Dictionary = emp.get("fa", {})
+    if elapsed_campaign_days < float(fa.get("cool_until", 0.0)):
+        return "%s isn't taking your calls until %s." % [String(emp["name"]), rgn_date_text(float(fa["cool_until"]))]
+    return ""
+
+## Sign a free agent (or extend your own) at `salary` for `years`.
+func _fr_sign_player(emp: Dictionary, salary: float, years: int, kind: String) -> String:
+    var year := franchise_year()
+    years = clampi(years, 1, FContracts.MAX_YEARS)
+    var bonus := FContracts.signing_bonus(salary, years)
+    if float(player.get("cash", 0.0)) < bonus:
+        return "Need %s for the signing bonus." % _rgn_money(bonus)
+    player["cash"] = float(player["cash"]) - bonus
+    var staff: Array = _fr_company("player")["staff"]
+    if kind == "extension":
+        FStaff.shift_morale(emp, 12.0, "new deal")
+        emp["contract"] = FContracts.make_contract(salary, years, year, "extension", bonus)
+        _fr_apply_clauses(emp)
+        _fr_log("EXTENDED: %s, %s." % [String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money)])
+        _v193_post("%s extends %s: %s" % [String(player.get("name", "You")), String(emp["name"]), FContracts.deal_text(salary, years, bonus, _v193_short)])
+    else:
+        (franchise["prospects"] as Array).erase(emp)
+        emp.erase("fa")
+        emp.erase("pot_lo")
+        emp.erase("pot_hi")
+        emp["hired_year"] = year
+        FStaff.set_morale(emp, 78.0, "just signed")
+        emp["contract"] = FContracts.make_contract(salary, years, year, kind, bonus)
+        _fr_apply_clauses(emp)
+        staff.append(emp)
+        _fr_log("SIGNED: %s, %s (%d OVR): %s." % [String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FStaff.overall(emp), FContracts.deal_text(salary, years, bonus, _rgn_money)])
+        _v193_post("%s signs %s (%d OVR): %s" % [String(player.get("name", "You")), String(emp["name"]), FStaff.overall(emp), FContracts.deal_text(salary, years, bonus, _v193_short)])
+    _fr_refresh_fx()
+    _refresh_ui()
+    return "%s signed: %s." % [String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money)]
+
+## Sit down face to face on the negotiation screen.
+func franchise_negotiate(emp_id: int, years: int) -> String:
+    franchise_ensure()
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) == "draft":
+        return "You can only negotiate with free agents and your own staff."
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    var raid := String(who["where"]) == "rival"
+    if raid:
+        var block := _fr_bid_blocker(emp, String(who["key"]))
+        if block != "":
+            return block
+    elif extension:
+        if bool(emp.get("founder", false)):
+            return "Founders work for equity."
+        # v0.212 Unhappy people will reopen their deal any time.
+        var poached := not franchise_poach_for(emp_id).is_empty() or FStaff.morale(emp) < 52
+        if FContracts.years_left(emp, franchise_year()) > 2 and not poached:
+            return "%s still has %d years left. Extensions open in the last two." % [String(emp["name"]), FContracts.years_left(emp, franchise_year())]
+        if elapsed_campaign_days < float(emp.get("ext_cool_until", 0.0)) and franchise_poach_for(emp_id).is_empty():
+            return "%s wants some space before talking again (from %s)." % [String(emp["name"]), rgn_date_text(float(emp["ext_cool_until"]))]
+        years = maxi(years, FContracts.years_left(emp, franchise_year()))
+    elif not raid:
+        var why := _fr_sign_blocker(emp)
+        if why != "":
+            return why
+    if not is_instance_valid(negotiation_manager):
+        _install_negotiation_manager()
+    if not is_instance_valid(negotiation_manager) or _negotiation_is_active():
+        return "Finish the current negotiation first."
+    var ask := franchise_ask(emp_id, years)
+    years = int(ask["years"])
+    var p := FContracts.persona(emp)
+    var best: Dictionary = ask["best"]
+    var offers: Array = (emp.get("fa", {}) as Dictionary).get("offers", [])
+    var notes: Array = []
+    if raid:
+        notes.append("I've got %d year%s left at %s, %s a year. Make it worth the move." % [FContracts.years_left(emp, franchise_year()),
+            "" if FContracts.years_left(emp, franchise_year()) == 1 else "s", String(best["company"]), _rgn_money(FStaff.salary(emp))])
+    elif not best.is_empty():
+        notes.append("For the record, %s offered %d years, %s in all." % [String(best["company"]), int(best["years"]), _rgn_money(FContracts.contract_total(float(best["salary"]), int(best["years"]), FContracts.signing_bonus(float(best["salary"]), int(best["years"]))))])
+    var r: Vector2i = ask["range"]
+    if float(ask["fit"]) < 1.0:
+        notes.append("And %d years isn't what I had in mind. I'm looking at %d to %d. That costs you." % [years, r.x, r.y])
+    var band := "STABLE"
+    var reason := "open market"
+    if raid:
+        band = "STRONG"
+        reason = "under contract at %s" % String(best.get("company", "a rival"))
+    elif offers.size() >= 2 or (extension and not best.is_empty()):
+        band = "STRONG"
+        reason = "%d competing offers" % maxi(1, offers.size())
+    elif float((emp.get("fa", {}) as Dictionary).get("desperation", 0.0)) >= 0.15:
+        band = "STRETCHED"
+        reason = "unsigned for a while"
+    var lines := FContracts.negotiation_lines(emp, extension)
+    var yrs_text := "%d year%s" % [years, "" if years == 1 else "s"]
+    for k in lines:
+        var bank: Array = []
+        for line in lines[k]:
+            bank.append(String(line).replace("{years}", yrs_text))
+        lines[k] = bank
+    var ovr := FStaff.overall(emp)
+    var context := {
+        "deal_type": "franchise_contract",
+        "source_kind": "free_agent",
+        "fr_emp_id": emp_id,
+        "fr_years": years,
+        "fr_mode": "poach" if raid else (("retain" if not franchise_poach_for(emp_id).is_empty() else "extend") if extension else "sign"),
+        "opponent_name": String(emp["name"]),
+        "opponent_company": ("%s at %s" % [String(emp["title"]), String(best.get("company", "a rival"))]) if raid else (("Your %s" % String(emp["title"])) if extension else ("Free agent • %s" % String(p["name"]))),
+        "counterparty_role": "%s  %d OVR" % ["RIVAL EMPLOYEE" if raid else ("YOUR EMPLOYEE" if extension else "FREE AGENT"), ovr],
+        "player_company": String(player.get("name", "You")),
+        "opponent_power": clampi(30 + offers.size() * 8 + int(float(ovr - 50) * 0.8), 5, 90),
+        "opponent_greed": clampi(int(p["greed"]) + offers.size() * 3, 5, 90),
+        "player_reputation": int(_player_offer_profile()["reputation"]),
+        "player_leverage": clampi(40 + int(float(_fr_company("player").get("prestige", 0.0)) * 3.0) + int(_fr_company("player").get("facility", 0)) * 4, 0, 100),
+        "player_cash_usd": maxf(0.0, float(player.get("cash", 0.0))),
+        "deal_value_usd": float(ask["salary"]),
+        "reward_mw": 0.0,
+        "reward_machines": 0,
+        "deal_label": ("POACH: LURE THEM FROM %s" % String(best.get("company", "A RIVAL")).to_upper()) if raid else ("KEEP THEM: %s IS BIDDING" % String((franchise_poach_for(emp_id).get("offer", {}) as Dictionary).get("company", "A RIVAL")).to_upper()) if (extension and not franchise_poach_for(emp_id).is_empty()) else ("CONTRACT EXTENSION" if extension else "FREE AGENT CONTRACT"),
+        "target_asset_label": "%d-YEAR DEAL, SALARY PER YEAR" % years,
+        "contract_years": years,
+        "contract_bonus_rate": FContracts.signing_bonus(10000.0, years) / 10000.0,
+        "contract_min_years": FContracts.years_left(emp, franchise_year()) if extension else 1,
+        "contract_max_years": FContracts.MAX_YEARS,
+        "contract_ask": func(y: int) -> Dictionary: return franchise_ask(emp_id, y),
+        "position_score": 0.35 if band == "STRONG" else (-0.25 if band == "STRETCHED" else 0.0),
+        "position_band": band,
+        "position_reason": reason,
+        "lines": lines,
+        "opening_notes": notes,
+    }
+    franchise["talks"] = {"id": emp_id, "tab": "rivals" if raid else ("roster" if extension else "free_agency")}
+    if is_instance_valid(franchise_panel):
+        franchise_panel.call("close")
+    negotiation_manager.call("launch", self, context)
+    return "Talks with %s started." % String(emp["name"])
+
+func _fr_resolve_contract(result: Dictionary) -> void:
+    var who := franchise_person(int((franchise.get("talks", {}) as Dictionary).get("id", -1)))
+    var ctx: Dictionary = negotiation_manager.get("active_context") if is_instance_valid(negotiation_manager) else {}
+    var years := int(result.get("contract_years", ctx.get("fr_years", 1)))
+    if who.is_empty():
+        return
+    var emp: Dictionary = who["emp"]
+    var extension := String(who["where"]) == "roster"
+    var poach := franchise_poach_for(int(emp["id"])) if extension else {}
+    var message := ""
+    if String(who["where"]) == "rival":
+        if bool(result.get("success", false)):
+            message = _fr_place_bid(emp, String(who["key"]), float(result.get("final_cost_usd", 0.0)), years)
+        else:
+            var walked_out := String(result.get("outcome", "")) == "they_walked"
+            emp["raid_cool_until"] = elapsed_campaign_days + (45.0 if walked_out else 10.0)
+            message = ("%s walked out. They won't hear from you until %s." % [String(emp["name"]), rgn_date_text(float(emp["raid_cool_until"]))]) if walked_out else "You left the table."
+        franchise["talks"]["message"] = message
+        return
+    if bool(result.get("success", false)):
+        var salary := float(result.get("final_cost_usd", 0.0))
+        var before: Variant = emp.get("contract", {})
+        message = _fr_sign_player(emp, salary, years, "extension" if extension else "free agent")
+        if not poach.is_empty() and not is_same(emp.get("contract", {}), before):
+            (emp["contract"] as Dictionary)["kind"] = "retention"
+            _fr_poach_clear(int(emp["id"]))
+            _fr_log("KEPT: %s turned down %s and stays: %s." % [String(emp["name"]), String((poach["offer"] as Dictionary)["company"]), FContracts.deal_text(salary, years, FContracts.signing_bonus(salary, years), _rgn_money)])
+            message = "%s stays. %s" % [String(emp["name"]), message]
+    elif not poach.is_empty():
+        # Walking out of retention talks: they take the rival's offer now.
+        if String(result.get("outcome", "")) == "they_walked":
+            message = _fr_poach_leave(emp, poach)
+        else:
+            message = "No deal yet. %s still decides by %s." % [String(emp["name"]), rgn_date_text(float(poach["decide"]))]
+    else:
+        var walked := String(result.get("outcome", "")) == "they_walked"
+        if extension:
+            emp["ext_cool_until"] = elapsed_campaign_days + (45.0 if walked else 14.0)
+            message = "%s will test free agency if nothing changes." % String(emp["name"]) if walked else "No extension yet."
+        else:
+            var fa: Dictionary = emp.get("fa", {})
+            fa["cool_until"] = elapsed_campaign_days + (30.0 if walked else 7.0)
+            if walked and not (fa.get("offers", []) as Array).is_empty():
+                fa["decide"] = minf(float(fa.get("decide", 0.0)), elapsed_campaign_days + 3.0)
+            message = ("%s walked out and is weighing other offers." % String(emp["name"])) if walked else "You left the table."
+        _v193_post("Talks between %s and %s end without a deal" % [String(player.get("name", "You")), String(emp["name"])])
+    franchise["talks"]["message"] = message
+
+## Rivals bid on free agents; agents sign on their decision day.
+func _fr_market_tick(days: float) -> void:
+    var pool: Array = franchise.get("prospects", [])
+    var year := franchise_year()
+    for emp in pool.duplicate():
+        var fa: Dictionary = emp["fa"]
+        var offers: Array = []
+        for o in fa.get("offers", []):
+            if elapsed_campaign_days - float(o["day"]) <= 45.0 and _fr_rival_room(String(o["key"])):
+                offers.append(o)
+        if offers.size() < 4:
+            for i in range(rivals.size()):
+                var key := "r%d" % i
+                var c := _fr_company(key)
+                if offers.size() >= 4 or c.is_empty() or not bool(c.get("active", true)) or not _fr_rival_room(key):
+                    continue
+                var has := false
+                for o in offers:
+                    has = has or String(o["key"]) == key
+                if has or franchise_rng.randf() >= minf(0.9, 0.03 * days):
+                    continue
+                var ctx := _fr_ctx(emp, key)
+                if FContracts.rival_interest(emp, ctx, _fr_cash(key)) and _fr_can_afford(key, FContracts.market_salary(emp, 3)):
+                    offers.append(FContracts.rival_offer(emp, ctx, key, franchise_rng, elapsed_campaign_days))
+        fa["offers"] = offers
+        if elapsed_campaign_days < float(fa["decide"]):
+            continue
+        if offers.is_empty():
+            fa["decide"] = elapsed_campaign_days + 30.0
+            fa["desperation"] = minf(0.3, float(fa.get("desperation", 0.0)) + 0.08)
+            continue
+        var best := FContracts.best_offer(emp, offers, _fr_ctx_all(emp))
+        _fr_sign_rival(emp, best, year)
+    if pool.size() < FContracts.FA_POOL_MIN:
+        _fr_refill_market()
+
+func _fr_sign_rival(emp: Dictionary, offer: Dictionary, year: int) -> void:
+    var key := String(offer["key"])
+    var c := _fr_company(key)
+    (franchise["prospects"] as Array).erase(emp)
+    var talked := int((franchise.get("talks", {}) as Dictionary).get("id", -1)) == int(emp["id"])
+    emp.erase("fa")
+    emp.erase("pot_lo")
+    emp.erase("pot_hi")
+    var years := int(offer["years"])
+    var salary := float(offer["salary"])
+    var bonus := FContracts.signing_bonus(salary, years)
+    emp["contract"] = FContracts.make_contract(salary, years, year, "free agent", bonus)
+    emp["hired_year"] = year
+    (c["staff"] as Array).append(emp)
+    var idx := _fr_rival_idx(key)
+    if idx >= 0 and idx < rivals.size():
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - bonus
+    var line := "%s signs %d OVR %s (%s): %s" % [String(c["name"]), FStaff.overall(emp), String(emp["name"]),
+        String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), FContracts.deal_text(salary, years, bonus, _v193_short)]
+    _v193_post(line)
+    if talked or FStaff.overall(emp) >= 66 or String(emp.get("from_key", "")) == "player":
+        _fr_log("SIGNING: " + line + ".")
+
+# -- poaching (v0.210) ------------------------------------------------------------------
+
+## Rivals go after talented people on your roster with a bigger offer. The
+## employee weighs it until the decision day; you can always counter first
+## (ROSTER: COUNTER face to face, or MATCH at their ask). If you do nothing
+## and the offer suits them better than staying, they leave, and the rival
+## pays you a transfer fee of a quarter of what was left on the deal.
+const POACH_DECIDE_DAYS := 10.0
+const POACH_CHANCE_PER_DAY := 0.009
+const POACH_FEE_SHARE := 0.25
+
+func franchise_poaches() -> Array:
+    return franchise.get("poach", [])
+
+func franchise_poach_for(emp_id: int) -> Dictionary:
+    for raw in franchise.get("poach", []):
+        if int((raw as Dictionary)["emp_id"]) == emp_id:
+            return raw
+    return {}
+
+func _fr_poach_clear(emp_id: int) -> void:
+    var list: Array = franchise.get("poach", [])
+    for raw in list.duplicate():
+        if int((raw as Dictionary)["emp_id"]) == emp_id:
+            list.erase(raw)
+    franchise["poach"] = list
+
+## Who a rival would try to take from you, if anyone.
+func _fr_poach_target(key: String) -> Dictionary:
+    var year := franchise_year()
+    var best: Dictionary = {}
+    var best_v := 0.0
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        if bool(e.get("founder", false)) or not franchise_poach_for(int(e["id"])).is_empty() or FContracts.has_clause(e, "no_poach"):
+            continue
+        var c: Dictionary = e.get("contract", {})
+        if c.is_empty() or int(c.get("start", year)) >= year:
+            continue
+        var ovr := FStaff.overall(e)
+        if ovr < 58 and int(e.get("pot", 0)) < 74:
+            continue
+        var ctx := _fr_ctx(e, key)
+        if not FContracts.rival_interest(e, ctx, _fr_cash(key)):
+            continue
+        var v := float(ovr) + float(int(e.get("pot", 0)) - ovr) * 0.4 + float(FStaff.MORALE_NEUTRAL - FStaff.morale(e)) * 0.15
+        if v > best_v:
+            best_v = v
+            best = e
+    return best
+
+func _fr_poach_tick(days: float) -> void:
+    var list: Array = franchise.get("poach", [])
+    # Decisions due.
+    for raw in list.duplicate():
+        var pc: Dictionary = raw
+        var emp := _fr_find(int(pc["emp_id"]))
+        if emp.is_empty():
+            list.erase(pc)
+            continue
+        if elapsed_campaign_days < float(pc["decide"]) or _negotiation_is_active():
+            continue
+        var offer: Dictionary = pc["offer"]
+        var key := String(offer["key"])
+        var stay := FContracts.utility(emp, FStaff.salary(emp), maxi(1, FContracts.years_left(emp, franchise_year())), _fr_ctx(emp, "player")) + 0.08 \
+            + float(FStaff.morale(emp) - FStaff.MORALE_NEUTRAL) / 250.0
+        var go := FContracts.utility(emp, float(offer["salary"]), int(offer["years"]), _fr_ctx(emp, key))
+        if go > stay and not _fr_company(key).is_empty() and bool(_fr_company(key).get("active", true)):
+            _fr_poach_leave(emp, pc)
+        else:
+            list.erase(pc)
+            FStaff.shift_morale(emp, -10.0, "you didn't fight for them")
+            _fr_log("STAYS: %s turned down %s and is staying with you, but noticed you didn't counter." % [String(emp["name"]), String(offer["company"])])
+    franchise["poach"] = list
+    # New attempts.
+    if list.size() >= 2 or franchise_rng.randf() >= minf(0.5, POACH_CHANCE_PER_DAY * days):
+        return
+    var keys: Array = []
+    for i in range(rivals.size()):
+        var k := "r%d" % i
+        var c := _fr_company(k)
+        if not c.is_empty() and bool(c.get("active", true)) and _fr_rival_room(k):
+            keys.append(k)
+    if keys.is_empty():
+        return
+    var key2 := String(keys[franchise_rng.randi_range(0, keys.size() - 1)])
+    var target := _fr_poach_target(key2)
+    if target.is_empty():
+        return
+    var offer2 := FContracts.poach_offer(target, _fr_ctx(target, key2), key2, franchise_rng, elapsed_campaign_days)
+    if not _fr_can_afford(key2, float(offer2["salary"])):
+        return
+    var decide := elapsed_campaign_days + POACH_DECIDE_DAYS
+    list.append({"emp_id": int(target["id"]), "offer": offer2, "day": elapsed_campaign_days, "decide": decide})
+    franchise["poach"] = list
+    var bonus := FContracts.signing_bonus(float(offer2["salary"]), int(offer2["years"]))
+    _fr_log("POACH ATTEMPT: %s offers %s %s. They decide by %s. ROSTER: COUNTER or MATCH to keep them." % [String(offer2["company"]), String(target["name"]),
+        FContracts.deal_text(float(offer2["salary"]), int(offer2["years"]), bonus, _rgn_money), rgn_date_text(decide)])
+    _v193_post("%s is trying to poach %s from %s" % [String(offer2["company"]), String(target["name"]), String(player.get("name", "You"))])
+    _show_toast("%s wants %s! Counter from the ROSTER tab (F7)." % [String(offer2["company"]), String(target["name"])])
+
+## They take the rival's offer: off your roster, onto theirs, with a fee.
+func _fr_poach_leave(emp: Dictionary, pc: Dictionary) -> String:
+    var offer: Dictionary = pc["offer"]
+    var key := String(offer["key"])
+    var c := _fr_company(key)
+    var year := franchise_year()
+    var fee := roundf(FContracts.remaining_value(emp, year) * POACH_FEE_SHARE / 500.0) * 500.0
+    _fr_poach_clear(int(emp["id"]))
+    (_fr_company("player")["staff"] as Array).erase(emp)
+    _fr_team_morale(-8.0, "lost %s to %s" % [String(emp["name"]), String(offer["company"])])
+    if c.is_empty():
+        return ""
+    var years := int(offer["years"])
+    var salary := float(offer["salary"])
+    var bonus := FContracts.signing_bonus(salary, years)
+    emp["from_key"] = "player"
+    emp["contract"] = FContracts.make_contract(salary, years, year, "poached", bonus)
+    emp["hired_year"] = year
+    (c["staff"] as Array).append(emp)
+    var idx := _fr_rival_idx(key)
+    if idx >= 0 and idx < rivals.size():
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - bonus - fee
+    player["cash"] = float(player.get("cash", 0.0)) + fee
+    _fr_refresh_fx()
+    _refresh_ui()
+    var line := "%s poached %s: %s. You receive a %s transfer fee." % [String(c["name"]), String(emp["name"]), FContracts.deal_text(salary, years, bonus, _rgn_money), _rgn_money(fee)]
+    _fr_log("POACHED: " + line)
+    _v193_post("%s poaches %s from %s: %s" % [String(c["name"]), String(emp["name"]), String(player.get("name", "You")), FContracts.deal_text(salary, years, bonus, _v193_short)])
+    return line
+
+## MATCH: keep them at their asking terms for `years`, no table talk.
+func franchise_match(emp_id: int, years: int) -> String:
+    var emp := _fr_find(emp_id)
+    var pc := franchise_poach_for(emp_id)
+    if emp.is_empty() or pc.is_empty():
+        return "Nobody is trying to poach them."
+    var ask := franchise_ask(emp_id, years)
+    var before: Variant = emp.get("contract", {})
+    var msg := _fr_sign_player(emp, float(ask["salary"]), int(ask["years"]), "extension")
+    if not is_same(emp.get("contract", {}), before):
+        (emp["contract"] as Dictionary)["kind"] = "retention"
+        _fr_poach_clear(emp_id)
+        _fr_log("KEPT: %s matched %s's bid and stays: %s." % [String(emp["name"]), String((pc["offer"] as Dictionary)["company"]), FContracts.deal_text(float(ask["salary"]), int(ask["years"]), float(ask["bonus"]), _rgn_money)])
+        return "%s stays. %s" % [String(emp["name"]), msg]
+    return msg
+
+# -- your bids for rival staff (v0.211) -----------------------------------------------------
+
+## You can lure people away from rivals too. Agree terms (face to face, or
+## BID AT ASK); the rival then has BID_MATCH_DAYS to match. If they don't,
+## the employee joins you and you pay the rival a transfer fee of a quarter of
+## what was left on their deal, plus the signing bonus.
+const BID_MATCH_DAYS := 7.0
+const BID_MAX_ACTIVE := 2
+const POACH_MIN_RAISE := 1.1
+
+func franchise_bids() -> Array:
+    return franchise.get("bids", [])
+
+func franchise_bid_for(emp_id: int) -> Dictionary:
+    for raw in franchise.get("bids", []):
+        if int((raw as Dictionary)["emp_id"]) == emp_id:
+            return raw
+    return {}
+
+func _fr_find_rival(emp_id: int) -> Dictionary:
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        for raw in c.get("staff", []):
+            if int((raw as Dictionary)["id"]) == emp_id:
+                return {"emp": raw, "key": key}
+    return {}
+
+## Staying where they are, as an offer to beat: today's salary for the
+## years left, with a small edge for the devil they know.
+func _fr_stay_option(emp: Dictionary, key: String) -> Dictionary:
+    var left := maxi(1, FContracts.years_left(emp, franchise_year()))
+    var salary := FStaff.salary(emp)
+    return {"key": key, "company": String(_fr_company(key).get("name", key)), "salary": salary, "years": left, "stay": true,
+        "utility": FContracts.utility(emp, salary, left, _fr_ctx(emp, key)) + 0.08 + float(FStaff.morale(emp) - FStaff.MORALE_NEUTRAL) / 250.0}
+
+## The transfer fee for taking someone mid-contract.
+func franchise_transfer_fee(emp: Dictionary) -> float:
+    return roundf(FContracts.remaining_value(emp, franchise_year()) * POACH_FEE_SHARE / 500.0) * 500.0
+
+## How likely their company is to match a bid of `salary`.
+func franchise_match_chance(emp: Dictionary, key: String, salary: float) -> float:
+    var c := _fr_company(key)
+    if c.is_empty() or not _fr_can_afford(key, salary - FStaff.salary(emp)) or _fr_cash(key) < salary * 2.0:
+        return 0.0
+    var avg := FStaff.average_ovr(c.get("staff", []))
+    var chance := 0.2 + clampf((float(FStaff.overall(emp)) - avg) / 20.0, -0.15, 0.35)
+    # Unhappy people are hard to keep, whatever the money.
+    chance -= maxf(0.0, float(FStaff.MORALE_NEUTRAL - FStaff.morale(emp))) / 150.0
+    # Every bit over their market value makes matching harder to justify.
+    var over := salary / maxf(1.0, FContracts.market_salary(emp, 3)) - 1.0
+    return clampf(chance - maxf(0.0, over) * 0.6, 0.0, 0.7)
+
+func _fr_bid_blocker(emp: Dictionary, key: String) -> String:
+    if bool(emp.get("founder", false)):
+        return "%s is a founder at %s. Founders don't leave." % [String(emp["name"]), String(_fr_company(key).get("name", key))]
+    if elapsed_campaign_days < float(emp.get("raid_cool_until", 0.0)):
+        return "%s isn't taking your calls until %s." % [String(emp["name"]), rgn_date_text(float(emp["raid_cool_until"]))]
+    var c: Dictionary = emp.get("contract", {})
+    if int(c.get("start", 0)) >= franchise_year():
+        return "%s only just signed with %s. Try again next season." % [String(emp["name"]), String(_fr_company(key).get("name", key))]
+    if not franchise_bid_for(int(emp["id"])).is_empty():
+        return "Your bid for %s is already on the table." % String(emp["name"])
+    if (franchise.get("bids", []) as Array).size() >= BID_MAX_ACTIVE:
+        return "You already have %d bids out. Wait for an answer." % BID_MAX_ACTIVE
+    var staff: Array = _fr_company("player")["staff"]
+    if staff.size() + (franchise.get("bids", []) as Array).size() >= franchise_roster_cap():
+        return "No room: roster %d / %d (bids out count too). Grow the fleet or release someone." % [staff.size(), franchise_roster_cap()]
+    return ""
+
+## Put a bid in at their ask (BID AT ASK).
+func franchise_bid(emp_id: int, years: int) -> String:
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) != "rival":
+        return "They don't work for a rival."
+    var emp: Dictionary = who["emp"]
+    var block := _fr_bid_blocker(emp, String(who["key"]))
+    if block != "":
+        return block
+    var ask := franchise_ask(emp_id, years)
+    return _fr_place_bid(emp, String(who["key"]), float(ask["salary"]), int(ask["years"]))
+
+func _fr_place_bid(emp: Dictionary, key: String, salary: float, years: int) -> String:
+    years = clampi(years, 1, FContracts.MAX_YEARS)
+    var bonus := FContracts.signing_bonus(salary, years)
+    var fee := franchise_transfer_fee(emp)
+    if float(player.get("cash", 0.0)) < bonus + fee:
+        return "You need %s on hand (bonus %s + transfer fee %s)." % [_rgn_money(bonus + fee), _rgn_money(bonus), _rgn_money(fee)]
+    var decide := elapsed_campaign_days + BID_MATCH_DAYS
+    var list: Array = franchise.get("bids", [])
+    var company := String(_fr_company(key).get("name", key))
+    list.append({"emp_id": int(emp["id"]), "key": key, "company": company, "salary": salary, "years": years, "day": elapsed_campaign_days,
+        "decide": decide, "clauses": franchise_clause_draft().duplicate()})
+    franchise["clause_draft"] = {}
+    franchise["bids"] = list
+    var deal := FContracts.deal_text(salary, years, bonus, _rgn_money)
+    _fr_log("BID: %s agrees to join you, %s. %s has until %s to match." % [String(emp["name"]), deal, company, rgn_date_text(decide)])
+    _v193_post("%s makes a play for %s's %s" % [String(player.get("name", "You")), company, String(emp["name"])])
+    _refresh_ui()
+    return "%s is in: %s. %s can match until %s." % [String(emp["name"]), deal, company, rgn_date_text(decide)]
+
+func _fr_bid_tick() -> void:
+    var list: Array = franchise.get("bids", [])
+    if list.is_empty():
+        return
+    for raw in list.duplicate():
+        var bid: Dictionary = raw
+        if elapsed_campaign_days < float(bid["decide"]) or _negotiation_is_active():
+            continue
+        list.erase(bid)
+        franchise["bids"] = list
+        var found := _fr_find_rival(int(bid["emp_id"]))
+        if found.is_empty() or String(found["key"]) != String(bid["key"]):
+            continue
+        _fr_bid_decide(found["emp"], bid)
+    franchise["bids"] = list
+
+## The rival matches or lets them go.
+func _fr_bid_decide(emp: Dictionary, bid: Dictionary, force_match: int = -1) -> String:
+    var key := String(bid["key"])
+    var salary := float(bid["salary"])
+    var years := int(bid["years"])
+    var year := franchise_year()
+    var company := String(bid["company"])
+    var matched := franchise_rng.randf() < franchise_match_chance(emp, key, salary)
+    if force_match >= 0:
+        matched = force_match == 1
+    if matched:
+        var rbonus := FContracts.signing_bonus(salary, years)
+        emp["contract"] = FContracts.make_contract(salary, years, year, "retention", rbonus)
+        var idx := _fr_rival_idx(key)
+        if idx >= 0 and idx < rivals.size():
+            rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) - rbonus
+        emp["raid_cool_until"] = elapsed_campaign_days + 60.0
+        var mline := "%s matched your bid for %s and keeps them: %s." % [company, String(emp["name"]), FContracts.deal_text(salary, years, rbonus, _rgn_money)]
+        _fr_log("MATCHED: " + mline)
+        _v193_post("%s matches %s's bid and keeps %s" % [company, String(player.get("name", "You")), String(emp["name"])])
+        _show_toast("%s matched. %s stays there." % [company, String(emp["name"])])
+        return mline
+    var bonus := FContracts.signing_bonus(salary, years)
+    var fee := franchise_transfer_fee(emp)
+    var staff: Array = _fr_company("player")["staff"]
+    if float(player.get("cash", 0.0)) < bonus + fee or staff.size() >= franchise_roster_cap():
+        var why := "you couldn't cover %s" % _rgn_money(bonus + fee) if staff.size() < franchise_roster_cap() else "your roster was full"
+        var fline := "The move for %s fell through: %s. They stay at %s." % [String(emp["name"]), why, company]
+        _fr_log("BID FAILED: " + fline)
+        return fline
+    var c := _fr_company(key)
+    (c["staff"] as Array).erase(emp)
+    player["cash"] = float(player["cash"]) - bonus - fee
+    var idx2 := _fr_rival_idx(key)
+    if idx2 >= 0 and idx2 < rivals.size():
+        rivals[idx2]["cash"] = float(rivals[idx2].get("cash", 0.0)) + fee
+    emp["from_key"] = key
+    emp["hired_year"] = year
+    FStaff.set_morale(emp, 80.0, "fresh start")
+    emp["contract"] = FContracts.make_contract(salary, years, year, "poached", bonus)
+    var bc: Dictionary = bid.get("clauses", {})
+    if not bc.is_empty():
+        emp["contract"]["clauses"] = bc.duplicate()
+    staff.append(emp)
+    _fr_refresh_fx()
+    _refresh_ui()
+    var line := "%s joins you from %s: %s. Transfer fee paid: %s." % [String(emp["name"]), company, FContracts.deal_text(salary, years, bonus, _rgn_money), _rgn_money(fee)]
+    _fr_log("POACHED: " + line)
+    _v193_post("%s poaches %s from %s: %s" % [String(player.get("name", "You")), String(emp["name"]), company, FContracts.deal_text(salary, years, bonus, _v193_short)])
+    _show_toast("%s didn't match. %s is yours!" % [company, String(emp["name"])])
+    return line
+
+# -- morale (v0.212) ----------------------------------------------------------------------
+
+## Everyone on your roster takes the same hit (or lift).
+func _fr_team_morale(delta: float, why: String) -> void:
+    for raw in _fr_company("player").get("staff", []):
+        FStaff.shift_morale(raw, delta, why)
+
+## Where someone's mood is heading, and the biggest reason.
+func franchise_morale_target(emp: Dictionary) -> Dictionary:
+    var c := _fr_company("player")
+    var target := float(FStaff.MORALE_NEUTRAL)
+    var why := ""
+    var biggest := 0.0
+    var parts: Array = []
+    if not bool(emp.get("founder", false)):
+        var ratio := FStaff.salary(emp) / maxf(1.0, FContracts.market_salary(emp, 3))
+        parts.append([clampf((ratio - 1.0) * 60.0, -25.0, 10.0), "underpaid" if ratio < 1.0 else "well paid"])
+    else:
+        parts.append([8.0, "founder"])
+    parts.append([clampf(float(c.get("prestige", 0.0)) * 1.5, 0.0, 10.0), "a winning company"])
+    parts.append([float(int(c.get("facility", 0))) * 1.0, "the training facility"])
+    if float(franchise_salary_cap()) < FStaff.payroll_per_day(c.get("staff", [])) * 365.0:
+        parts.append([-4.0, "the luxury tax talk"])
+    for part in parts:
+        target += float(part[0])
+        if absf(float(part[0])) > biggest:
+            biggest = absf(float(part[0]))
+            why = String(part[1])
+    return {"target": clampf(target, 5.0, 100.0), "why": why}
+
+## Once a month moods drift a quarter of the way to where they're heading.
+func _fr_morale_tick() -> void:
+    for raw in _fr_company("player").get("staff", []):
+        var emp: Dictionary = raw
+        var t := franchise_morale_target(emp)
+        var m := float(FStaff.morale(emp))
+        var next := m + (float(t["target"]) - m) * 0.25
+        FStaff.set_morale(emp, next, String(t["why"]) if absf(next - m) >= 1.0 else "")
+        if int(next) < 35 and int(m) >= 35:
+            _fr_log("MORALE: %s is miserable (%s). Rivals will notice." % [String(emp["name"]), String(emp.get("morale_why", "unhappy"))])
+    # v0.213 Rival staff have moods too: pay, prestige and a strained budget.
+    for i in range(rivals.size()):
+        var key := "r%d" % i
+        var c := _fr_company(key)
+        if c.is_empty() or not bool(c.get("active", true)):
+            continue
+        var strained := FStaff.payroll_per_day(c.get("staff", [])) * 365.0 > _fr_payroll_budget(key)
+        for raw in c.get("staff", []):
+            var e: Dictionary = raw
+            var target := float(FStaff.MORALE_NEUTRAL) + clampf(float(c.get("prestige", 0.0)) * 1.0, 0.0, 8.0) - (5.0 if strained else 0.0)
+            var why := "a winning company" if float(c.get("prestige", 0.0)) >= 4.0 else ""
+            if bool(e.get("founder", false)):
+                target += 8.0
+            else:
+                var pay := clampf((FStaff.salary(e) / maxf(1.0, FContracts.market_salary(e, 3)) - 1.0) * 60.0, -25.0, 10.0)
+                target += pay
+                if pay < -6.0:
+                    why = "underpaid"
+            if strained and why == "":
+                why = "budget cuts"
+            var em := float(FStaff.morale(e))
+            FStaff.set_morale(e, em + (clampf(target, 5.0, 100.0) - em) * 0.25, why)
+
+# -- lifting morale and clauses (v0.213) ------------------------------------------------------
+
+const BONUS_COOLDOWN_DAYS := 120.0
+const TEAM_EVENT_COOLDOWN_DAYS := 90.0
+
+func franchise_bonus_cost(emp: Dictionary) -> float:
+    return maxf(5000.0, roundf(FStaff.salary(emp) * 0.08 / 500.0) * 500.0)
+
+## A one-off retention bonus: cash now, +10 morale, once every four months.
+func franchise_retention_bonus(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    if elapsed_campaign_days < float(emp.get("bonus_ready_day", 0.0)):
+        return "%s had a bonus recently (again from %s)." % [String(emp["name"]), rgn_date_text(float(emp["bonus_ready_day"]))]
+    var cost := franchise_bonus_cost(emp)
+    if float(player.get("cash", 0.0)) < cost:
+        return "A retention bonus costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    emp["bonus_ready_day"] = elapsed_campaign_days + BONUS_COOLDOWN_DAYS
+    FStaff.shift_morale(emp, 10.0, "retention bonus")
+    _refresh_ui()
+    return "%s got a %s retention bonus: morale %d." % [String(emp["name"]), _rgn_money(cost), FStaff.morale(emp)]
+
+func franchise_team_event_cost() -> float:
+    return 3000.0 * float(maxi(1, (_fr_company("player").get("staff", []) as Array).size()))
+
+func franchise_team_event_ready() -> float:
+    return float(franchise.get("event_ready_day", 0.0))
+
+## A team offsite: everyone +5 morale, once a quarter.
+func franchise_team_event() -> String:
+    if elapsed_campaign_days < franchise_team_event_ready():
+        return "The last offsite was recent (next from %s)." % rgn_date_text(franchise_team_event_ready())
+    var cost := franchise_team_event_cost()
+    if float(player.get("cash", 0.0)) < cost:
+        return "A team offsite costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    franchise["event_ready_day"] = elapsed_campaign_days + TEAM_EVENT_COOLDOWN_DAYS
+    _fr_team_morale(5.0, "team offsite")
+    _fr_log("TEAM OFFSITE: %s spent on the team; everyone's morale is up." % _rgn_money(cost))
+    _refresh_ui()
+    return "Team offsite for %s: everyone +5 morale." % _rgn_money(cost)
+
+## The clauses you're putting on the table (FRONT OFFICE toggles).
+func franchise_clause_draft() -> Dictionary:
+    return franchise.get("clause_draft", {})
+
+func franchise_toggle_clause(key: String) -> void:
+    if not FContracts.CLAUSES.has(key):
+        return
+    var d: Dictionary = franchise.get("clause_draft", {})
+    d[key] = not bool(d.get(key, false))
+    if not bool(d[key]):
+        d.erase(key)
+    franchise["clause_draft"] = d
+
+func _fr_apply_clauses(emp: Dictionary) -> void:
+    var d := franchise_clause_draft()
+    if d.is_empty():
+        return
+    (emp["contract"] as Dictionary)["clauses"] = d.duplicate()
+    franchise["clause_draft"] = {}
+
+## Exercise a team option: one more year at the same salary.
+func franchise_exercise_option(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "Not on the roster."
+    var c: Dictionary = emp.get("contract", {})
+    var cl: Dictionary = c.get("clauses", {})
+    if not (cl.get("team_option", false) is bool and bool(cl.get("team_option", false))):
+        return "No team option on that deal."
+    if FContracts.years_left(emp, franchise_year()) > 1:
+        return "The option opens in the last year of the deal."
+    c["end"] = int(c["end"]) + 1
+    c["years"] = int(c["years"]) + 1
+    c["total"] = FContracts.total_of({"salary": c["salary"], "years": c["years"], "bonus": c.get("bonus", 0.0)})
+    cl["team_option"] = "used"
+    FStaff.shift_morale(emp, -2.0, "kept on the option")
+    _fr_log("OPTION: you exercised %s's team option: one more year at %s, through %d." % [String(emp["name"]), _rgn_money(float(c["salary"])), int(c["end"])])
+    _refresh_ui()
+    return "%s stays through %d on the option." % [String(emp["name"]), int(c["end"])]
+
+## Uptime bonuses at season end.
+func _fr_pay_incentives(year: int) -> void:
+    var up := float(_fr_snapshot("player").get("uptime", 0.0))
+    for raw in _fr_company("player").get("staff", []):
+        var emp: Dictionary = raw
+        var cl: Dictionary = (emp.get("contract", {}) as Dictionary).get("clauses", {})
+        if not bool(cl.get("incentive", false)):
+            continue
+        if up >= FContracts.INCENTIVE_UPTIME:
+            var pay := roundf(FStaff.salary(emp) * FContracts.INCENTIVE_SHARE / 100.0) * 100.0
+            player["cash"] = float(player.get("cash", 0.0)) - pay
+            FStaff.shift_morale(emp, 3.0, "hit the uptime bonus")
+            _fr_log("BONUS: %s earned the %d uptime bonus: %s (uptime %.1f%%)." % [String(emp["name"]), year, _rgn_money(pay), up * 100.0])
+        else:
+            FStaff.shift_morale(emp, -2.0, "missed the uptime bonus")
+
+# -- the inbox (v0.213) -------------------------------------------------------------------------
+
+## Everything waiting on you, most urgent first: {text, tab, emp (id or -1), key (rival), urgent}.
+func franchise_inbox() -> Array:
+    var out: Array = []
+    var now := elapsed_campaign_days
+    var year := franchise_year()
+    for raw in franchise.get("poach", []):
+        var pc: Dictionary = raw
+        var emp := _fr_find(int(pc["emp_id"]))
+        if not emp.is_empty():
+            out.append({"text": "%s is trying to poach %s. They decide by %s." % [String((pc["offer"] as Dictionary)["company"]), String(emp["name"]), rgn_date_text(float(pc["decide"]))],
+                "tab": "roster", "emp": int(emp["id"]), "urgent": true, "kind": "POACH"})
+    for raw in franchise.get("bids", []):
+        var bid: Dictionary = raw
+        var who := franchise_person(int(bid["emp_id"]))
+        if not who.is_empty():
+            out.append({"text": "Your bid for %s: %s can match until %s." % [String(who["emp"]["name"]), String(bid["company"]), rgn_date_text(float(bid["decide"]))],
+                "tab": "rivals", "emp": int(bid["emp_id"]), "key": String(bid["key"]), "urgent": false, "kind": "BID"})
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        if bool(e.get("founder", false)):
+            continue
+        var m := FStaff.morale(e)
+        if m < 52:
+            out.append({"text": "%s is %s (%d): %s." % [String(e["name"]), FStaff.mood(m).to_lower(), m, String(e.get("morale_why", "unhappy"))],
+                "tab": "roster", "emp": int(e["id"]), "urgent": m < 35, "kind": "MORALE"})
+        var left := FContracts.years_left(e, year)
+        if left <= 1:
+            var opt := FContracts.has_clause(e, "team_option")
+            out.append({"text": "%s's deal ends this season.%s" % [String(e["name"]), " You hold a team option." if opt else " Extend or they hit free agency."],
+                "tab": "roster", "emp": int(e["id"]), "urgent": false, "kind": "CONTRACT"})
+    var tax := franchise_luxury_tax()
+    if tax > 0.0:
+        out.append({"text": "Payroll is over the soft cap: %s a year in luxury tax." % _rgn_money(tax), "tab": "payroll", "emp": -1, "urgent": true, "kind": "CAP"})
+    var dates := franchise_draft_dates(-1)
+    var d: Dictionary = franchise.get("draft", {})
+    var state := String(d.get("state", ""))
+    if state == "live" and franchise_draft_on_clock() == "player":
+        out.append({"text": "Draft day: you're on the clock.", "tab": "draft", "emp": -1, "urgent": true, "kind": "DRAFT"})
+    elif float(dates["draft"]) > now and float(dates["draft"]) - now <= 45.0:
+        out.append({"text": "Draft day is %s. Scout the class." % rgn_date_text(float(dates["draft"])), "tab": "draft", "emp": -1, "urgent": false, "kind": "DRAFT"})
+    elif float(dates["announce"]) > now and float(dates["announce"]) - now <= 30.0:
+        out.append({"text": "The draft class is announced %s." % rgn_date_text(float(dates["announce"])), "tab": "draft", "emp": -1, "urgent": false, "kind": "DRAFT"})
+    if now >= franchise_team_event_ready() and FStaff.average_morale(_fr_company("player").get("staff", [])) < 60.0:
+        out.append({"text": "Team morale is low. A team offsite would help.", "tab": "payroll", "emp": -1, "urgent": false, "kind": "MORALE"})
+    out.append_array(corp_inbox())
+    for raw in out:
+        var it: Dictionary = raw
+        if not it.has("cat"):
+            it["cat"] = INBOX_CATS.get(String(it["kind"]), "STAFF")
+    out.sort_custom(func(a, b) -> bool: return bool(a["urgent"]) and not bool(b["urgent"]))
+    return out
+
+## Recent front-office news, newest first.
+func franchise_recent_log(n: int = 14) -> Array:
+    var log: Array = franchise.get("log", [])
+    var out: Array = log.slice(maxi(0, log.size() - n))
+    out.reverse()
+    return out
+
+## Next season's payroll before you sign anyone: deals still running, what
+## it would take to re-sign the people whose deals end, and the tax on that.
+func franchise_payroll_forecast() -> Dictionary:
+    var next_year := franchise_year() + 1
+    var committed := 0.0
+    var resign := 0.0
+    var expiring: Array = []
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        var c: Dictionary = e.get("contract", {})
+        if bool(e.get("founder", false)) or c.is_empty():
+            continue
+        if int(c.get("end", 0)) >= next_year:
+            committed += float(c.get("salary", 0.0))
+        else:
+            # A year older and better: what the market would ask for them.
+            var ask := FContracts.market_salary(e, 3) * (1.0 + maxf(0.0, 60.0 - float(FStaff.morale(e))) / 200.0)
+            resign += ask
+            expiring.append({"name": String(e["name"]), "now": FStaff.salary(e), "ask": roundf(ask / 500.0) * 500.0, "option": FContracts.has_clause(e, "team_option")})
+    var cap := franchise_salary_cap()
+    var projected := committed + resign
+    return {"year": next_year, "committed": committed, "resign": resign, "projected": projected, "cap": cap,
+        "tax": maxf(0.0, projected - cap) * LUXURY_TAX_RATE, "expiring": expiring}
+
+# -- the salary cap (v0.212) --------------------------------------------------------------
+
+## A soft cap that grows with your fleet. Payroll above it pays a luxury tax.
+const LUXURY_TAX_RATE := 0.5
+
+func franchise_salary_cap() -> float:
+    return 300000.0 + float(int(player.get("machines", 0))) * 1000.0
+
+## The yearly luxury tax at today's payroll.
+func franchise_luxury_tax() -> float:
+    var payroll := FStaff.payroll_per_day(_fr_company("player").get("staff", [])) * 365.0
+    return maxf(0.0, payroll - franchise_salary_cap()) * LUXURY_TAX_RATE
+
+## Salary already promised for each of the next `n` seasons.
+func franchise_commitments(n: int = 6) -> Array:
+    var year := franchise_year()
+    var out: Array = []
+    for i in range(n):
+        var y := year + i
+        var total := 0.0
+        var people := 0
+        for raw in _fr_company("player").get("staff", []):
+            var emp: Dictionary = raw
+            var c: Dictionary = emp.get("contract", {})
+            if bool(emp.get("founder", false)) or c.is_empty():
+                continue
+            if int(c.get("start", year)) <= y and int(c.get("end", year)) >= y:
+                total += float(c.get("salary", 0.0))
+                people += 1
+        out.append({"year": y, "salary": total, "people": people})
+    return out
+
+## Contracts that ran out at the end of the season.
+func _fr_expire_contracts(key: String, next_year: int) -> void:
+    var c := _fr_company(key)
+    var staff: Array = c["staff"]
+    var avg := FStaff.average_ovr(staff)
+    for emp in staff.duplicate():
+        if bool(emp.get("founder", false)) or FContracts.years_left(emp, next_year) > 0:
+            continue
+        if key != "player" and bool(c.get("active", true)) and float(FStaff.overall(emp)) >= avg - 3.0 \
+                and franchise_rng.randf() < 0.6 and _fr_cash(key) > FContracts.market_salary(emp, 3) * 4.0 \
+                and _fr_can_afford(key, FContracts.market_salary(emp, 3) - FStaff.salary(emp)):
+            var offer := FContracts.rival_offer(emp, _fr_ctx(emp, key), key, franchise_rng, elapsed_campaign_days)
+            emp["contract"] = FContracts.make_contract(float(offer["salary"]), int(offer["years"]), next_year, "re-signed")
+            continue
+        staff.erase(emp)
+        _fr_to_market(emp, "contract expired", String(c["name"]), key, 10.0, 45.0)
+        if key == "player":
+            _fr_log("FREE AGENT: %s's contract ran out. They are on the market (FREE AGENCY tab) and remember you." % String(emp["name"]))
+
+func _fr_contract_year_notice(year: int) -> void:
+    var names: Array = []
+    for emp in _fr_company("player").get("staff", []):
+        if FContracts.expiring(emp, year):
+            names.append(String(emp["name"]))
+    if not names.is_empty():
+        _fr_log("CONTRACT YEAR: %s enter%s the last year of their deal%s. Extend from ROSTER before 31 Dec." % [", ".join(names), "s" if names.size() == 1 else "", "" if names.size() == 1 else "s"])
+
+# -- the draft ---------------------------------------------------------------------------
+
+func franchise_draft_dates(year: int = -1) -> Dictionary:
+    var y := franchise_year() if year < 0 else year
+    return {"announce": _fr_day_of(y, FContracts.DRAFT_ANNOUNCE.x, FContracts.DRAFT_ANNOUNCE.y),
+        "draft": _fr_day_of(y, FContracts.DRAFT_DAY.x, FContracts.DRAFT_DAY.y), "year": y}
+
+## Worst first: last season's Company of the Year scores, or this season's so far.
+func _fr_draft_order() -> Array:
+    var hist: Array = franchise.get("history", [])
+    var table := {}
+    if not hist.is_empty():
+        table = (hist[-1] as Dictionary)["table"]
+    else:
+        for key in franchise["companies"]:
+            var c: Dictionary = franchise["companies"][key]
+            if bool(c.get("active", true)):
+                table[key] = FLeague.season_values(c["acc"], _fr_snapshot(key))
+    var scores := FLeague.coty_scores(table)
+    var keys: Array = []
+    for k in scores:
+        if bool(_fr_company(String(k)).get("active", true)):
+            keys.append(String(k))
+    keys.sort_custom(func(a, b) -> bool: return float(scores[a]) < float(scores[b]))
+    return keys
+
+func _fr_draft_tick() -> void:
+    var dates := franchise_draft_dates()
+    var d: Dictionary = franchise.get("draft", {})
+    var year := int(dates["year"])
+    if int(d.get("year", 0)) != year and elapsed_campaign_days >= float(dates["announce"]) and elapsed_campaign_days < float(dates["draft"]) + 30.0:
+        _fr_draft_announce(year)
+        d = franchise["draft"]
+    if String(d.get("state", "")) == "scouting" and elapsed_campaign_days >= float(dates["draft"]):
+        d["state"] = "live"
+        _fr_log("DRAFT DAY: the %d Hash Race Draft is under way." % year)
+        _fr_draft_run(false)
+
+func _fr_draft_announce(year: int) -> void:
+    var base := _fr_draft_order()
+    var order: Array = []
+    for r in range(FContracts.DRAFT_ROUNDS):
+        order += base
+    var c := _fr_company("player")
+    var quality := clampf(0.42 + float(year - RGN_START_YEAR) * 0.005, 0.4, 0.55)
+    var klass := FContracts.draft_class(franchise_rng, _fr_next_id, year, order.size() + 8, quality)
+    var spread := maxi(2, 9 - int(c.get("facility", 0)) - int(float(c.get("prestige", 0.0)) * 0.3))
+    for emp in klass:
+        FContracts.scout_range(emp, franchise_rng, spread)
+    klass.sort_custom(func(a, b) -> bool: return _fr_board_value(a) > _fr_board_value(b))
+    franchise["draft"] = {"year": year, "state": "scouting", "class": klass, "order": order, "pick": 0, "picks": [], "waiting": false}
+    var mine: Array = []
+    for i in range(order.size()):
+        if String(order[i]) == "player":
+            mine.append(i + 1)
+    _fr_log("DRAFT CLASS: %d graduates declared for the %d draft (1 June). You pick %s. Scout them in FRANCHISE ▸ DRAFT." % [klass.size(), year,
+        ", ".join(mine.map(func(n) -> String: return "#%d" % n))])
+    var top: Dictionary = klass[0]
+    franchise["bolt_pending"] = {"id": "draft_class", "pages": [
+        "Boss! The %d draft class just graduated: %d engineers and analysts. The headliner is %s, a %s out of %s." % [year, klass.size(), String(top["name"]), String(FStaff.SPECIALTIES[String(top["specialty"])]["name"]).to_lower(), String(top["school"])],
+        "Draft day is 1 June, and we pick %s. The worst record picks first, so losing this season has one silver lining." % ", ".join(mine.map(func(n) -> String: return "#%d" % n)),
+        "Open FRANCHISE (F7) and go to DRAFT. A scouting visit narrows a prospect's ceiling and tells you how hard they work. Potential on paper isn't everything!",
+    ]}
+
+## Mock-draft board value as your scouts see it.
+func _fr_board_value(emp: Dictionary) -> float:
+    return float(int(emp.get("pot_lo", emp["pot"])) + int(emp.get("pot_hi", emp["pot"]))) * 0.5 * 0.65 + float(FStaff.overall(emp)) * 0.35
+
+func franchise_draft_available() -> Array:
+    var out: Array = []
+    for e in (franchise.get("draft", {}) as Dictionary).get("class", []):
+        if not (e as Dictionary).has("drafted_by"):
+            out.append(e)
+    return out
+
+func franchise_draft_on_clock() -> String:
+    var d: Dictionary = franchise.get("draft", {})
+    if String(d.get("state", "")) != "live" or int(d.get("pick", 0)) >= (d.get("order", []) as Array).size():
+        return ""
+    return String(d["order"][int(d["pick"])])
+
+## Run picks until it's your turn (or to the end with `auto_player`).
+func _fr_draft_run(auto_player: bool) -> void:
+    var d: Dictionary = franchise["draft"]
+    var order: Array = d["order"]
+    while int(d["pick"]) < order.size():
+        var key := String(order[int(d["pick"])])
+        if franchise_draft_available().is_empty():
+            break
+        if key == "player":
+            if not auto_player:
+                d["waiting"] = true
+                franchise["draft_open_pending"] = true
+                return
+            # v0.210 Your scouts only pick for you if you can fund a year of it.
+            var mine := _fr_draft_best("player")
+            var rc := FContracts.rookie_contract(mine, int(d["pick"]) + 1, int(d["year"])) if not mine.is_empty() else {}
+            if not mine.is_empty() and float(player.get("cash", 0.0)) < float(rc["salary"]) + float(rc["bonus"]):
+                _fr_log("DRAFT: your scouts passed at #%d. A rookie deal (%s) is more than the cash on hand." % [int(d["pick"]) + 1,
+                    FContracts.deal_text(float(rc["salary"]), int(rc["years"]), float(rc["bonus"]), _rgn_money)])
+                _fr_draft_record_pass("player")
+                continue
+            _fr_draft_take("player", mine, true)
+            continue
+        var best_r := _fr_draft_best(key)
+        var afford := best_r.is_empty() or _fr_can_afford(key, float(FContracts.rookie_contract(best_r, int(d["pick"]) + 1, int(d["year"]))["salary"]))
+        if not bool(_fr_company(key).get("active", true)) or not _fr_rival_room(key, 2) or not afford:
+            _fr_draft_record_pass(key)
+            continue
+        _fr_draft_take(key, _fr_draft_best(key), false)
+    _fr_draft_finish()
+
+func _fr_draft_best(key: String) -> Dictionary:
+    var best: Dictionary = {}
+    var best_v := -1.0
+    var staff: Array = _fr_company(key).get("staff", [])
+    for e in franchise_draft_available():
+        var v := FContracts.draft_value(e, staff, franchise_rng) if key != "player" else _fr_board_value(e)
+        if v > best_v:
+            best_v = v
+            best = e
+    return best
+
+func _fr_draft_take(key: String, emp: Dictionary, auto: bool) -> void:
+    var d: Dictionary = franchise["draft"]
+    var pick := int(d["pick"]) + 1
+    d["pick"] = pick
+    if emp.is_empty():
+        return
+    var c := _fr_company(key)
+    var year := int(d["year"])
+    var contract := FContracts.rookie_contract(emp, pick, year)
+    emp["drafted_by"] = key
+    var per_round := maxi(1, int(float((d["order"] as Array).size()) / float(FContracts.DRAFT_ROUNDS)))
+    var rnd := 1 + int(float(pick - 1) / float(per_round))
+    (d["picks"] as Array).append({"pick": pick, "round": rnd, "key": key, "company": String(c["name"]), "name": String(emp["name"]),
+        "ovr": FStaff.overall(emp), "pot": int(emp["pot"]), "specialty": String(emp["specialty"]), "auto": auto, "school": String(emp.get("school", ""))})
+    var rookie := emp.duplicate(true)
+    rookie.erase("drafted_by")
+    rookie.erase("pot_lo")
+    rookie.erase("pot_hi")
+    rookie["contract"] = contract
+    rookie["hired_year"] = year
+    rookie["drafted"] = {"year": year, "pick": pick, "round": rnd}
+    (c["staff"] as Array).append(rookie)
+    if key == "player":
+        player["cash"] = float(player.get("cash", 0.0)) - float(contract["bonus"])
+        _fr_log("DRAFTED #%d: %s, %s from %s (%d OVR). Rookie deal: %s.%s" % [pick, String(emp["name"]),
+            String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"]), FStaff.overall(emp),
+            FContracts.deal_text(float(contract["salary"]), int(contract["years"]), float(contract["bonus"]), _rgn_money), "  (your scouts made the pick)" if auto else ""])
+    _v193_post("DRAFT #%d: %s selects %s (%s, %s)" % [pick, String(c["name"]), String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]), String(emp["school"])])
+    _fr_refresh_fx()
+
+func _fr_draft_finish() -> void:
+    var d: Dictionary = franchise["draft"]
+    if String(d.get("state", "")) == "done":
+        return
+    d["state"] = "done"
+    d["waiting"] = false
+    franchise["draft_open_pending"] = false
+    var undrafted := franchise_draft_available()
+    for e in undrafted:
+        e["drafted_by"] = "undrafted"
+        var free := (e as Dictionary).duplicate(true)
+        free.erase("drafted_by")
+        _fr_to_market(free, "undrafted graduate", "", "", 5.0, 35.0)
+    var lines: Array = []
+    for p in d["picks"]:
+        if int(p["round"]) == 1 or String(p["key"]) == "player":
+            lines.append("#%d %s%s: %s, %s (%d OVR)" % [int(p["pick"]), String(p["company"]), " (YOU)" if String(p["key"]) == "player" else "",
+                String(p["name"]), String(FStaff.SPECIALTIES[String(p["specialty"])]["name"]), int(p["ovr"])])
+    lines.append("%d undrafted graduates are now free agents." % undrafted.size())
+    franchise["draft_summary"] = {"year": int(d["year"]), "lines": lines}
+    franchise["draft_summary_pending"] = true
+    _fr_log("DRAFT COMPLETE: %d picks. Undrafted graduates join free agency." % (d["picks"] as Array).size())
+
+## Your pick. Returns a status line.
+func franchise_draft_pick(emp_id: int) -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    var target: Dictionary = {}
+    for e in franchise_draft_available():
+        if int(e["id"]) == emp_id:
+            target = e
+    if target.is_empty():
+        return "That prospect is gone."
+    if (_fr_company("player")["staff"] as Array).size() >= franchise_roster_cap():
+        return "Roster full (%d). Release someone or PASS." % franchise_roster_cap()
+    var bonus := float(FContracts.rookie_contract(target, int(franchise["draft"]["pick"]) + 1, int(franchise["draft"]["year"]))["bonus"])
+    if float(player.get("cash", 0.0)) < bonus:
+        return "The rookie signing bonus is %s. PASS if you can't cover it." % _rgn_money(bonus)
+    franchise["draft"]["waiting"] = false
+    var name := String(target["name"])
+    _fr_draft_take("player", target, false)
+    _fr_draft_run(false)
+    return "You drafted %s." % name
+
+func franchise_draft_pass() -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    franchise["draft"]["waiting"] = false
+    _fr_draft_record_pass("player")
+    _fr_draft_run(false)
+    return "You passed."
+
+func _fr_draft_record_pass(key: String) -> void:
+    var d: Dictionary = franchise["draft"]
+    (d["picks"] as Array).append({"pick": int(d["pick"]) + 1, "round": 0, "key": key, "company": String(_fr_company(key).get("name", key)),
+        "name": "(pass)", "ovr": 0, "pot": 0, "specialty": "mining_ops", "auto": false, "school": ""})
+    d["pick"] = int(d["pick"]) + 1
+
+func franchise_draft_auto() -> String:
+    if franchise_draft_on_clock() != "player":
+        return "You're not on the clock."
+    var best := _fr_draft_best("player")
+    return franchise_draft_pick(int(best["id"])) if not best.is_empty() else franchise_draft_pass()
+
+## A scouting visit: the real ceiling (within a point) and work ethic.
+func franchise_scout_person(emp_id: int) -> String:
+    var who := franchise_person(emp_id)
+    if who.is_empty() or String(who["where"]) == "roster":
+        return "Nobody to scout."
+    var emp: Dictionary = who["emp"]
+    if bool(emp.get("scouted", false)):
+        return "Already scouted."
+    var cost := 2500.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+    if float(player.get("cash", 0.0)) < cost:
+        return "A scouting visit costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    emp["scouted"] = true
+    var pot := int(emp["pot"])
+    emp["pot_lo"] = maxi(FStaff.overall(emp), pot - 1)
+    emp["pot_hi"] = mini(FStaff.MAX_RATING, pot + 1)
+    _refresh_ui()
+    return "Scouted %s: POT %d-%d. %s." % [String(emp["name"]), int(emp["pot_lo"]), int(emp["pot_hi"]), FContracts.ethic_text(emp)]
+
+func franchise_scout_person_cost() -> float:
+    return 6000.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+
+func franchise_report(emp_id: int) -> Array:
+    var who := franchise_person(emp_id)
+    if who.is_empty():
+        return []
+    var hof: Array = []
+    for h in franchise.get("hof", []):
+        hof.append(String(h["name"]))
+    var emp: Dictionary = who["emp"]
+    return FContracts.report(emp, franchise_year(), bool(emp.get("scouted", false)) or String(who["where"]) == "roster", hof)
+
+# -- the front office: BOLT's scripts, draft day, talks closing ------------------------------
+
+## F7 and the drawer: BOLT gives the tour the first time.
+func franchise_request_open(tab: String = "leaders") -> void:
+    if not bool(player.get("franchise_intro_done", false)) and _fr_bolt_say("franchise_intro", FRANCHISE_SCRIPT_INTRO):
+        franchise["after_script_tab"] = tab
+        return
+    open_franchise(tab)
+
+func _fr_bolt_say(id: String, pages: Array) -> bool:
+    if not is_instance_valid(tutorial_bot) or not tutorial_bot.has_method("start_script") or not tutorial_can_start() or tutorial_talking():
+        return false
+    if DisplayServer.get_name() == "headless":
+        return false
+    tutorial_bot.call("start_script", id, pages)
+    return true
+
+## BOLT finished (or was skipped) on a franchise script.
+func tutorial_script_finished(id: String) -> void:
+    if id == "franchise_intro":
+        player["franchise_intro_done"] = true
+        open_franchise(String(franchise.get("after_script_tab", "leaders")))
+
+func _fr_process_front_office() -> void:
+    if live_quarter_confirmation_pending or _negotiation_is_active() or tutorial_talking():
+        return
+    var talks: Dictionary = franchise.get("talks", {})
+    if not talks.is_empty():
+        franchise["talks"] = {}
+        open_franchise(String(talks.get("tab", "free_agency")))
+        if is_instance_valid(franchise_panel) and String(talks.get("message", "")) != "":
+            franchise_panel.call("show_status", String(talks["message"]))
+        return
+    var d: Dictionary = franchise.get("draft", {})
+    if bool(franchise.get("draft_open_pending", false)):
+        franchise["draft_open_pending"] = false
+        open_franchise("draft")
+        return
+    # Left the draft while on the clock: the scouts make the pick.
+    if bool(d.get("waiting", false)) and not franchise_open():
+        d["waiting"] = false
+        _fr_draft_take("player", _fr_draft_best("player"), true)
+        _fr_draft_run(false)
+        return
+    if bool(franchise.get("draft_summary_pending", false)) and not franchise_open():
+        franchise["draft_summary_pending"] = false
+        var sm: Dictionary = franchise.get("draft_summary", {})
+        _open_message("%d HASH RACE DRAFT" % int(sm.get("year", 0)), "\n".join(sm.get("lines", [])) + "\n\nRookies are on your ROSTER. F7 ▸ DRAFT for every pick.")
+        return
+    var bolt: Dictionary = franchise.get("bolt_pending", {})
+    if not bolt.is_empty() and not franchise_open() and not (is_instance_valid(dialog_panel) and dialog_panel.visible):
+        if _fr_bolt_say(String(bolt["id"]), bolt["pages"]) or DisplayServer.get_name() == "headless":
+            franchise["bolt_pending"] = {}
+
+# ==========================================================================
+# v0.203 The training facility stands on a lot you own. It is a lot business
+# ("training" in lot_catalog.gd) that grows in place one level at a time, as
+# far as the lot has room for. Staff train at the last finished level while
+# an upgrade is under construction. One facility per company.
+# ==========================================================================
+
+## The lot your training facility stands on ("" if none).
+func franchise_facility_lot() -> String:
+    for id in rgn_lots.keys():
+        if String((rgn_lots[id] as Dictionary).get("biz", "")) == "training":
+            return String(id)
+    return ""
+
+## Build Lv1 on an empty lot, or the next level where it stands.
+func franchise_build_facility(lot_id: String) -> String:
+    var lot_def := RGN_LOT_CATALOG.lot(lot_id)
+    if lot_def.is_empty():
+        return "No such lot."
+    if not rgn_lots.has(lot_id):
+        return "Buy %s first: walk onto it and press E." % String(lot_def["name"])
+    var l: Dictionary = rgn_lots[lot_id]
+    var here := String(l.get("biz", ""))
+    var at := franchise_facility_lot()
+    if at != "" and at != lot_id:
+        return "Your training facility is at %s. Upgrade it there, or demolish it first." % String(RGN_LOT_CATALOG.lot(at)["name"])
+    if here != "" and here != "training":
+        return "%s already has a %s." % [String(lot_def["name"]), String(RGN_LOT_CATALOG.business(here)["name"])]
+    if here == "training" and float(l.get("days_left", 0.0)) > 0.0:
+        return "The %s is still under construction (%d days)." % [String(RGN_LOT_CATALOG.training_spec(int(l.get("level", 1)))["name"]), int(ceil(float(l["days_left"])))]
+    var level := (int(l.get("level", 1)) + 1) if here == "training" else 1
+    if level > 5:
+        return "Your Advanced Technology Institute is the best there is."
+    if not RGN_LOT_CATALOG.training_fits(lot_def, level):
+        var spec0 := RGN_LOT_CATALOG.training_spec(level)
+        return "%s (%s) has no room for a %s: it needs %s+ and a wider plot. Lots that fit: %s." % [String(lot_def["name"]), UNITS.land(rgn_lot_acres(lot_id)),
+            String(spec0["name"]), UNITS.land(float(spec0["min_acres"])), ", ".join(franchise_lots_for_level(level))]
+    var q := franchise_facility_quote(level)
+    if float(player.get("cash", 0.0)) < float(q["cost"]):
+        return "The %s costs %s." % [String(q["name"]), _rgn_money(float(q["cost"]))]
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    l["biz"] = "training"
+    l["level"] = level
+    l["days_left"] = float(q["days"])
+    l["built"] = float(l.get("built", 0.0)) + float(q["cost"])
+    rgn_lots[lot_id] = l
+    _fr_sync_facility()
+    _fr_log("BUILDING: %s on %s for %s, open in %d days.%s" % [String(q["name"]), String(lot_def["name"]), _rgn_money(float(q["cost"])), int(ceil(float(q["days"]))),
+        "  Staff keep training at Lv%d meanwhile." % (level - 1) if level > 1 else ""])
+    _refresh_ui()
+    return "Building a %s on %s: %s, open in %d days (XP x%.2f)." % [String(q["name"]), String(lot_def["name"]), _rgn_money(float(q["cost"])), int(ceil(float(q["days"]))), float(q["mult"])]
+
+## Cost and build days (your construction staff cut both), upkeep and power.
+func franchise_facility_quote(level: int) -> Dictionary:
+    var spec := RGN_LOT_CATALOG.training_spec(level)
+    var bm := float(franchise_effects("player").get("build_mult", 1.0)) if not franchise.is_empty() else 1.0
+    spec["cost"] = roundf(float(spec["cost"]) * bm / 100.0) * 100.0
+    spec["days"] = float(spec["days"]) * bm
+    return spec
+
+## Names of the lots with room for a facility of `level`.
+func franchise_lots_for_level(level: int) -> Array:
+    var out: Array = []
+    for l in RGN_LOT_CATALOG.all_lots():
+        if RGN_LOT_CATALOG.training_fits(l, level):
+            out.append("%s (%s)" % [String(l["name"]), String(l["region"])])
+    return out
+
+## Every lot with what it could hold, for the TRAINING tab.
+func franchise_facility_sites() -> Array:
+    var out: Array = []
+    for l in RGN_LOT_CATALOG.all_lots():
+        var id := String(l["id"])
+        var st := rgn_lot_state(id)
+        out.append({"id": id, "name": String(l["name"]), "region": String(l["region"]), "acres": rgn_lot_acres(id), "max": RGN_LOT_CATALOG.training_max_level(l),
+            "owned": bool(st["owned"]), "biz": String(st["biz"]), "price": rgn_lot_price(id)})
+    out.sort_custom(func(a, b) -> bool: return int(a["max"]) > int(b["max"]) or (int(a["max"]) == int(b["max"]) and float(a["price"]) < float(b["price"])))
+    return out
+
+## The franchise level is whatever has finished building on the lot. Old
+## saves with a facility but no lot get its cost back: it has to stand
+## somewhere you own now.
+func _fr_sync_facility() -> void:
+    var c := _fr_company("player")
+    if c.is_empty():
+        return
+    var at := franchise_facility_lot()
+    var level := 0
+    if at != "":
+        var l: Dictionary = rgn_lots[at]
+        level = int(l.get("level", 1))
+        if float(l.get("days_left", 0.0)) > 0.0:
+            level -= 1
+    elif int(c.get("facility", 0)) > 0 and not bool(franchise.get("facility_on_lot", false)):
+        var refund := 0.0
+        for lv in range(1, int(c["facility"]) + 1):
+            refund += float(FStaff.facility(lv)["cost"])
+        player["cash"] = float(player.get("cash", 0.0)) + refund
+        _fr_log("TRAINING FACILITY: it now has to stand on a lot you own. %s refunded; build it on a lot from FRANCHISE > TRAINING." % _rgn_money(refund))
+    franchise["facility_on_lot"] = true
+    if int(c.get("facility", 0)) != level:
+        if level > int(c.get("facility", 0)) and at != "":
+            var spec := RGN_LOT_CATALOG.training_spec(level)
+            _fr_log("OPEN: %s Lv%d at %s. Staff XP x%.2f." % [String(spec["name"]), level, String(RGN_LOT_CATALOG.lot(at)["name"]), float(spec["mult"])])
+        c["facility"] = level
+        _fr_refresh_fx()
+        if is_instance_valid(franchise_hq):
+            franchise_hq.queue_redraw()
+
+## Levels, upkeep and power come from the generic lot levels (v0.204);
+## your construction staff cut the training facility's cost and build time.
+func rgn_biz_quote(id: String, biz_id: String, level: int = 0) -> Dictionary:
+    var q: Dictionary = super.rgn_biz_quote(id, biz_id, level)
+    if biz_id != "training" or q.is_empty():
+        return q
+    var spec := franchise_facility_quote(int(q["level"]))
+    q["cost"] = float(spec["cost"])
+    q["days"] = float(spec["days"])
+    q["payback"] = -1.0
+    return q
+
+func rgn_build_business(id: String, biz_id: String) -> String:
+    if biz_id == "training":
+        return franchise_build_facility(id)
+    return super.rgn_build_business(id, biz_id)
+
+func rgn_demolish_business(id: String) -> String:
+    var out: String = super.rgn_demolish_business(id)
+    _fr_sync_facility()
+    return out
+
+func rgn_sell_lot(id: String) -> String:
+    var out: String = super.rgn_sell_lot(id)
+    _fr_sync_facility()
+    return out
+
+func rgn_lot_sign(id: String) -> Dictionary:
+    var sign: Dictionary = super.rgn_lot_sign(id)
+    var st := rgn_lot_state(id)
+    if String(st.get("biz", "")) != "training":
+        return sign
+    var spec := RGN_LOT_CATALOG.training_spec(int(st["level"]))
+    if bool(st["open"]) and not bool(st["upgrading"]):
+        sign["line"] = "open • staff XP x%.2f • press E" % float(spec["mult"])
+    return sign
+
+
+# ==========================================================================
+# v0.205 Personal vehicles (systems/vehicles.gd). Bought once, kept in the
+# player's garage (player["vehicles"]); the one being ridden is
+# player["riding"]. You steer them yourself, in HQ City and on every region
+# map, at a multiple of walking speed. V gets on and off; with nothing to
+# ride (or SHIFT+V) it opens the dealer (vehicle_shop.gd).
+# ==========================================================================
+
+const VEHICLES = preload("res://systems/vehicles.gd")
+## v0.214 Display units (metric or imperial), a saved preference; UNITS
+## is declared in world_overworld.gd.
+var units_installed := false
+
+func units_imperial() -> bool:
+    return UNITS.imperial()
+
+## save=false is for tests: it changes the display for this run only.
+func units_set_imperial(on: bool, save: bool = true) -> void:
+    UNITS.set_imperial(on, save)
+    _units_refresh()
+
+func units_toggle() -> void:
+    units_set_imperial(not UNITS.imperial())
+
+func _units_refresh() -> void:
+    if is_instance_valid(drawer_panel):
+        for child in drawer_panel.get_children():
+            if child is Button and String((child as Button).text).begins_with("UNITS"):
+                (child as Button).text = "UNITS: %s" % UNITS.system_name()
+
+## Adds a UNITS slot to the MENU drawer, under WARDROBE.
+func _try_install_wardrobe() -> void:
+    super._try_install_wardrobe()
+    if units_installed or not wardrobe_installed or not is_instance_valid(drawer_panel):
+        return
+    units_installed = true
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("UNITS: %s" % UNITS.system_name(), 494.0, Callable(self, "units_toggle"))
+    # v0.217 Difficulty sliders and the market and service desk.
+    drawer_panel.size.y += 88.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 88.0
+    _add_menu_button("DIFFICULTY: %s" % diff_label(), 538.0, Callable(self, "open_difficulty"))
+    _add_menu_button("MARKET & SERVICE DESK  [K / J]", 582.0, Callable(self, "open_ops_desk").bind("market"))
+    # v0.218 The picture shop catalog.
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("SHOP CATALOG  [B]", 626.0, Callable(self, "open_shop_catalog").bind("ALL"))
+    # v0.220 Build mode.
+    drawer_panel.size.y += 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            (child as Button).position.y += 44.0
+    _add_menu_button("BUILD MODE  [U]", 670.0, Callable(self, "_build_from_menu"))
+    # v0.223 Your company name and the HASHWIRE archive share rows with the
+    # shop and build mode (half width), so the drawer stays on screen.
+    for child in drawer_panel.get_children():
+        if child is Button and (String((child as Button).text).begins_with("SHOP CATALOG") or String((child as Button).text).begins_with("BUILD MODE")):
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var rn := _add_menu_button("BRAND & NAME", 626.0, Callable(self, "open_news_desk").bind("brand", ""))
+    var hw := _add_menu_button("HASHWIRE  [I]", 670.0, Callable(self, "open_news_desk").bind("news", ""))
+    for b in [rn, hw]:
+        (b as Button).position.x = 137.0
+        (b as Button).size.x = 119.0
+        (b as Button).add_theme_font_size_override("font_size", 11)
+const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
+const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
+var vehicle_shop: CanvasLayer
+
+## Owned vehicles still in the catalog (an old save's e-bike is dropped).
+func vehicle_owned() -> Array:
+    var out: Array = []
+    for k in (player.get("vehicles", []) as Array):
+        if not VEHICLES.info(String(k)).is_empty():
+            out.append(String(k))
+    return out
+
+func vehicle_riding() -> String:
+    var r := String(player.get("riding", ""))
+    return r if not VEHICLES.info(r).is_empty() else ""
+
+func vehicle_color(kind: String) -> Color:
+    return VEHICLES.paint_color(kind, int((player.get("vehicle_paint", {}) as Dictionary).get(kind, 0)))
+
+## v0.213 Respray: the next colour in the list, for a flat fee.
+func vehicle_repaint(kind: String) -> String:
+    if not vehicle_owned().has(kind):
+        return "You don't own that."
+    if float(player.get("cash", 0.0)) < VEHICLES.RESPRAY_COST:
+        return "A respray costs %s." % _rgn_money(VEHICLES.RESPRAY_COST)
+    var paints: Dictionary = player.get("vehicle_paint", {})
+    var idx := (int(paints.get(kind, 0)) + 1) % VEHICLES.PAINTS.size()
+    paints[kind] = idx
+    player["vehicle_paint"] = paints
+    player["cash"] = float(player["cash"]) - VEHICLES.RESPRAY_COST
+    _refresh_ui()
+    return "Resprayed the %s: %s (%s)." % [String(VEHICLES.info(kind)["name"]), String(VEHICLES.PAINTS[idx]["name"]), _rgn_money(VEHICLES.RESPRAY_COST)]
+
+func vehicle_paint_name(kind: String) -> String:
+    return String(VEHICLES.PAINTS[clampi(int((player.get("vehicle_paint", {}) as Dictionary).get(kind, 0)), 0, VEHICLES.PAINTS.size() - 1)]["name"])
+
+## Sell one back to the dealer at RESALE of the price.
+func vehicle_sell(kind: String) -> String:
+    var owned := vehicle_owned()
+    if not owned.has(kind):
+        return "You don't own that."
+    var refund := roundf(float(VEHICLES.info(kind)["price"]) * VEHICLES.RESALE / 100.0) * 100.0
+    owned.erase(kind)
+    player["vehicles"] = owned
+    if vehicle_riding() == kind:
+        player["riding"] = ""
+    if String(player.get("last_vehicle", "")) == kind:
+        player["last_vehicle"] = ""
+    player["cash"] = float(player.get("cash", 0.0)) + refund
+    _refresh_ui()
+    return "Sold the %s for %s." % [String(VEHICLES.info(kind)["name"]), _rgn_money(refund)]
+
+## What the garage costs a year in insurance and servicing.
+func vehicle_upkeep_per_year() -> float:
+    var t := 0.0
+    for k in vehicle_owned():
+        t += VEHICLES.upkeep(String(k))
+    return t
+
+## Running costs: upkeep for the days that passed plus fuel for the
+## kilometres ridden since the last settlement.
+func _vehicle_after_settle(days: float) -> void:
+    var upkeep := vehicle_upkeep_per_year() / 365.0 * days
+    var fuel := float(player.get("vehicle_fuel_due", 0.0))
+    var total := upkeep + fuel
+    if total <= 0.0:
+        return
+    player["cash"] = float(player.get("cash", 0.0)) - total
+    player["vehicle_fuel_due"] = 0.0
+    player["vehicle_costs_total"] = float(player.get("vehicle_costs_total", 0.0)) + total
+
+## The driver seen through the glass: the player's skin, hair and suit.
+func vehicle_driver_look() -> Dictionary:
+    var look := CharacterCustomization.look_for(player)
+    var hair: Array = Palettes.HAIR_RAMPS[clampi(int(look["hair_color"]), 0, Palettes.HAIR_RAMPS.size() - 1)]["ramp"]
+    return {"skin": Color(CharacterCustomization.skin_tone(int(look["skin"]))["skin"]), "hair": Color(hair[2]), "suit": Color(look["accent"]),
+        "lens": Color(look["lens"])}
+
+## Walking speed multiple right now.
+func vehicle_speed_scale() -> float:
+    var r := vehicle_riding()
+    return VEHICLES.speed(r) if r != "" else 1.0
+
+func vehicle_buy(kind: String) -> String:
+    var v := VEHICLES.info(kind)
+    if v.is_empty():
+        return "No such vehicle."
+    var owned := vehicle_owned()
+    if owned.has(kind):
+        return "You already own the %s." % String(v["name"])
+    var price := float(v["price"])
+    if float(player.get("cash", 0.0)) < price:
+        return "The %s costs %s." % [String(v["name"]), _rgn_money(price)]
+    player["cash"] = float(player["cash"]) - price
+    owned.append(kind)
+    player["vehicles"] = owned
+    player["riding"] = kind
+    _refresh_ui()
+    return "Bought the %s for %s. You're riding it: V to get off." % [String(v["name"]), _rgn_money(price)]
+
+func vehicle_ride(kind: String) -> String:
+    if not vehicle_owned().has(kind):
+        return "You don't own a %s." % String(VEHICLES.info(kind).get("name", kind))
+    player["riding"] = kind
+    player["last_vehicle"] = kind
+    return "On the %s: %.1fx walking speed." % [String(VEHICLES.info(kind)["name"]), VEHICLES.speed(kind)]
+
+func vehicle_dismount() -> String:
+    if vehicle_riding() == "":
+        return "You're on foot."
+    var was := String(VEHICLES.info(vehicle_riding())["name"])
+    player["riding"] = ""
+    return "Off the %s, on foot." % was
+
+## V: get off, or get on the last ridden (else the fastest) vehicle. "" =
+## nothing owned: the caller opens the dealer.
+func vehicle_toggle() -> String:
+    if vehicle_riding() != "":
+        return vehicle_dismount()
+    var owned := vehicle_owned()
+    if owned.is_empty():
+        return ""
+    var kind := String(player.get("last_vehicle", ""))
+    if not owned.has(kind):
+        kind = VEHICLES.best(owned)
+    player["last_vehicle"] = kind
+    return vehicle_ride(kind)
+
+func _walk(delta: float) -> void:
+    walker.speed_scale = vehicle_speed_scale()
+    var before := rep_pos
+    var speed_before: float = walker.velocity.length()
+    super._walk(delta)
+    if runs_motion(speed_before, walker.velocity.length()):
+        _show_toast("BUMP! Cargo at %d%%." % int(roundf(float(runs_cargo().get("condition", 1.0)) * 100.0)))
+    vehicle_add_distance((rep_pos - before).length())
+
+## Distance moved (map pixels): fuel is owed for it if you were riding.
+func vehicle_add_distance(px: float) -> void:
+    var r := vehicle_riding()
+    if r == "" or px <= 0.0:
+        return
+    var km := px / VEHICLES.KM_PX
+    player["vehicle_km"] = float(player.get("vehicle_km", 0.0)) + km
+    player["vehicle_fuel_due"] = float(player.get("vehicle_fuel_due", 0.0)) + km * VEHICLES.fuel_per_km(r)
+
+func open_vehicle_shop() -> void:
+    if not is_instance_valid(vehicle_shop):
+        vehicle_shop = VEHICLE_SHOP.new(self)
+        add_child(vehicle_shop)
+    vehicle_shop.open()
+
+func _unhandled_input(event: InputEvent) -> void:
+    if build_active:
+        if _build_input(event):
+            get_viewport().set_input_as_handled()
+            return
+        if event is InputEventMouseButton:
+            # No click-to-walk while building.
+            return
+    if event is InputEventKey:
+        var k := event as InputEventKey
+        if k.pressed and not k.echo and k.keycode == KEY_U and run_ready and get_viewport().gui_get_focus_owner() == null:
+            build_toggle()
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and (k.keycode == KEY_J or k.keycode == KEY_K) and get_viewport().gui_get_focus_owner() == null:
+            open_ops_desk("service" if k.keycode == KEY_J else "market")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_I and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(news_desk) and news_desk.visible:
+                news_desk.call("close")
+            else:
+                open_news_desk("news")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_O and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(stock_desk) and stock_desk.visible:
+                stock_desk.call("close")
+            else:
+                open_stock_desk()
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_L and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(leaderboard) and leaderboard.visible:
+                leaderboard.call("close")
+            else:
+                open_leaderboard()
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_B and get_viewport().gui_get_focus_owner() == null:
+            open_shop_catalog()
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_V and get_viewport().gui_get_focus_owner() == null:
+            var msg := "" if k.shift_pressed else vehicle_toggle()
+            if msg == "":
+                open_vehicle_shop()
+            else:
+                _show_toast(msg)
+            get_viewport().set_input_as_handled()
+            return
+    super._unhandled_input(event)
+
+# ==========================================================================
+# v0.217 Difficulty, the hashprice market desk and service runs
+# ==========================================================================
+
+const DIFFICULTY = preload("res://systems/difficulty.gd")
+const DIFFICULTY_PANEL = preload("res://scripts/difficulty_panel.gd")
+const HASH_MARKET = preload("res://systems/hash_market.gd")
+const SERVICE_RUNS = preload("res://systems/service_runs.gd")
+const OPS_DESK = preload("res://scripts/ops_desk.gd")
+var diff_cache: Dictionary = {}
+var diff_cache_src: Variant = null
+var difficulty_panel: CanvasLayer
+var ops_desk: CanvasLayer
+var runs_layer: CanvasLayer
+var runs_label: Label
+## Tests set this to a value in [0, 1) to make the dice predictable.
+var runs_roll_override := -1.0
+var runs_bump_cooldown := 0.0
+
+# -- difficulty -------------------------------------------------------------
+
+func diff_values() -> Dictionary:
+    var src: Variant = player.get("difficulty", null) if not player.is_empty() else null
+    if diff_cache.is_empty() or not is_same(src, diff_cache_src):
+        diff_cache = DIFFICULTY.normalize(src if src is Dictionary else {})
+        diff_cache_src = src
+    return diff_cache
+
+func _diff_mult(key: String) -> float:
+    if player.is_empty():
+        return 1.0
+    return float(diff_values().get(key, 1.0))
+
+func diff_label() -> String:
+    return DIFFICULTY.label(diff_values())
+
+## Mid-campaign change from MENU > DIFFICULTY. Starting cash stays as it was.
+func diff_set(values: Dictionary) -> void:
+    var v := DIFFICULTY.normalize(values)
+    v["cash"] = float(diff_values()["cash"])
+    player["difficulty"] = v
+    diff_cache = {}
+    _diff_refresh_menu()
+    _refresh_ui()
+
+## A new campaign: scale starting cash and the rivals' war chests.
+func _diff_start(values: Variant) -> void:
+    var v := DIFFICULTY.normalize(values if values is Dictionary else {})
+    player["difficulty"] = v
+    diff_cache = {}
+    player["cash"] = float(player.get("cash", 0.0)) * float(v["cash"])
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        rival["cash"] = float(rival.get("cash", 0.0)) * float(v["rivals"])
+        rivals[i] = rival
+
+func open_difficulty() -> void:
+    if not is_instance_valid(difficulty_panel):
+        difficulty_panel = DIFFICULTY_PANEL.new(diff_values(), Callable(self, "diff_set"), ["cash"])
+        add_child(difficulty_panel)
+    difficulty_panel.call("set_values", diff_values())
+    difficulty_panel.call("open")
+
+func _diff_refresh_menu() -> void:
+    if is_instance_valid(drawer_panel):
+        for child in drawer_panel.get_children():
+            if child is Button and String((child as Button).text).begins_with("DIFFICULTY"):
+                (child as Button).text = "DIFFICULTY: %s" % diff_label()
+
+# -- the hashprice desk -------------------------------------------------------
+
+func hp_spot() -> float:
+    return HASH_MARKET.hashprice_ph(block_subsidy_btc + average_fees_btc, btc_price, network_hashrate_th)
+
+func hp_days_to_halving() -> float:
+    var nh := rgn_next_halving_day()
+    return nh - elapsed_campaign_days if nh >= 0.0 else -1.0
+
+func hp_cut() -> float:
+    return HASH_MARKET.halving_cut(block_subsidy_btc, average_fees_btc)
+
+## Your hashrate in PH/s (machines running now).
+func hp_player_ph() -> float:
+    if player.is_empty():
+        return 0.0
+    return maxf(0.0, _hashrate_th()) / 1000.0
+
+func hp_hedges() -> Array:
+    return player.get("hedges", [])
+
+func hp_hedged_ph() -> float:
+    var t := 0.0
+    for raw in hp_hedges():
+        t += float((raw as Dictionary)["ph"])
+    return t
+
+func hp_room_ph() -> float:
+    return maxf(0.0, hp_player_ph() * HASH_MARKET.MAX_HEDGE_SHARE - hp_hedged_ph())
+
+func hp_history() -> Array:
+    return player.get("hp_history", [])
+
+## What the desk offers for a swap on `share` of your hashrate for `days`.
+func hp_quote_swap(share: float, days: float) -> Dictionary:
+    var spot := hp_spot()
+    var ph := minf(hp_player_ph() * share, hp_room_ph())
+    var k := HASH_MARKET.swap_strike(spot, days, hp_days_to_halving(), hp_cut())
+    return {"kind": "swap", "ph": ph, "strike": k, "days": days, "spot": spot,
+        "collateral": k * ph * days * HASH_MARKET.SWAP_COLLATERAL, "expected": HASH_MARKET.curve_average(spot, days, hp_days_to_halving(), hp_cut())}
+
+func hp_quote_floor(level: float, share: float, days: float) -> Dictionary:
+    var spot := hp_spot()
+    var ph := minf(hp_player_ph() * share, hp_room_ph())
+    var per := HASH_MARKET.floor_premium(spot, level, days, hp_days_to_halving(), hp_cut())
+    return {"kind": "floor", "ph": ph, "strike": spot * level, "days": days, "spot": spot, "level": level,
+        "premium": per * ph * days, "premium_per": per}
+
+func _hp_desk_name() -> String:
+    var seq := int(player.get("hedge_seq", 0))
+    return String(HASH_MARKET.DESKS[seq % HASH_MARKET.DESKS.size()])
+
+func _hp_add(q: Dictionary, paid: float) -> Dictionary:
+    var seq := int(player.get("hedge_seq", 0)) + 1
+    var h := {"id": "H%d" % seq, "kind": String(q["kind"]), "ph": float(q["ph"]), "strike": float(q["strike"]),
+        "start": elapsed_campaign_days, "end": elapsed_campaign_days + float(q["days"]), "desk": _hp_desk_name(),
+        "collateral": float(q.get("collateral", 0.0)), "premium": paid, "settled": 0.0}
+    player["hedge_seq"] = seq
+    var list := hp_hedges()
+    list.append(h)
+    player["hedges"] = list
+    return h
+
+func hp_sign_swap(share: float, days: float) -> String:
+    var q := hp_quote_swap(share, days)
+    if float(q["ph"]) < 0.001:
+        return "No hashrate left to hedge: the desk caps hedges at 90% of what you run."
+    if float(player.get("cash", 0.0)) < float(q["collateral"]):
+        return "The desk wants %s of collateral for that swap." % _rgn_money(float(q["collateral"]))
+    player["cash"] = float(player["cash"]) - float(q["collateral"])
+    var h := _hp_add(q, 0.0)
+    _refresh_ui()
+    _rgn_news("Hashprice swap with %s: %.2f PH/s at $%.2f/PH/day for %d days." % [String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days)])
+    return "SWAP SIGNED with %s: %.2f PH/s sold forward at $%.2f/PH/day for %d days (spot $%.2f). %s collateral held until it ends." % [
+        String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days), float(q["spot"]), _rgn_money(float(q["collateral"]))]
+
+func hp_sign_floor(level: float, share: float, days: float) -> String:
+    var q := hp_quote_floor(level, share, days)
+    if float(q["ph"]) < 0.001:
+        return "No hashrate left to hedge: the desk caps hedges at 90% of what you run."
+    if float(player.get("cash", 0.0)) < float(q["premium"]):
+        return "That floor costs %s up front." % _rgn_money(float(q["premium"]))
+    player["cash"] = float(player["cash"]) - float(q["premium"])
+    var h := _hp_add(q, float(q["premium"]))
+    _refresh_ui()
+    _rgn_news("Hashprice floor from %s: %.2f PH/s at $%.2f/PH/day for %d days." % [String(h["desk"]), float(q["ph"]), float(q["strike"]), int(days)])
+    return "FLOOR BOUGHT from %s for %s: if hashprice falls below $%.2f/PH/day in the next %d days, they pay you the difference on %.2f PH/s." % [
+        String(h["desk"]), _rgn_money(float(q["premium"])), float(q["strike"]), int(days), float(q["ph"])]
+
+func hp_close_value(id: String) -> float:
+    for raw in hp_hedges():
+        var h: Dictionary = raw
+        if String(h["id"]) == id:
+            var left := float(h["end"]) - elapsed_campaign_days
+            return HASH_MARKET.close_value(h, hp_spot(), left, hp_days_to_halving() if hp_days_to_halving() < left else -1.0, hp_cut())
+    return 0.0
+
+func hp_close(id: String) -> String:
+    var list := hp_hedges()
+    for i in range(list.size()):
+        var h: Dictionary = list[i]
+        if String(h["id"]) != id:
+            continue
+        var value := hp_close_value(id)
+        var back := float(h.get("collateral", 0.0))
+        if float(player.get("cash", 0.0)) + back + value < 0.0:
+            return "Closing costs %s: not enough cash." % _rgn_money(-value)
+        player["cash"] = float(player["cash"]) + back + value
+        list.remove_at(i)
+        player["hedges"] = list
+        _refresh_ui()
+        return "Closed %s %s with %s: %s %s%s." % [String(h["kind"]).to_upper(), id, String(h["desk"]),
+            "received" if value >= 0.0 else "paid", _rgn_money(absf(value)), (" and %s collateral back" % _rgn_money(back)) if back > 0.0 else ""]
+    return "No such hedge."
+
+func _hp_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var spot := hp_spot()
+    var last := float(player.get("hp_last", spot))
+    # Over a long turn, settle on the average of the start and the end.
+    var hp := (spot + last) * 0.5
+    player["hp_last"] = spot
+    var hist: Array = player.get("hp_history", [])
+    if hist.is_empty() or elapsed_campaign_days - float((hist[-1] as Array)[0]) >= 0.999:
+        hist.append([elapsed_campaign_days, spot, btc_price])
+        if hist.size() > 1500:
+            hist = hist.slice(hist.size() - 1500)
+    player["hp_history"] = hist
+    var keep: Array = []
+    var net := 0.0
+    for raw in hp_hedges():
+        var h: Dictionary = raw
+        var span := minf(days, maxf(0.0, float(h["end"]) - (elapsed_campaign_days - days)))
+        var pay := HASH_MARKET.daily_payout(h, hp) * span
+        net += pay
+        h["settled"] = float(h.get("settled", 0.0)) + pay
+        if elapsed_campaign_days >= float(h["end"]) - 0.001:
+            player["cash"] = float(player.get("cash", 0.0)) + float(h.get("collateral", 0.0))
+            var total := float(h["settled"]) - float(h.get("premium", 0.0))
+            _rgn_news("%s %s with %s ended: net %s%s." % [String(h["kind"]).to_upper(), String(h["id"]), String(h["desk"]), "+" if total >= 0.0 else "-", _rgn_money(absf(total))])
+        else:
+            keep.append(h)
+    player["hedges"] = keep
+    if absf(net) > 0.0:
+        player["cash"] = float(player.get("cash", 0.0)) + net
+        player["hedge_total"] = float(player.get("hedge_total", 0.0)) + net
+    _hp_fire_sale_tick(days)
+
+# -- fire sales: distressed rivals sell miners cheap -------------------------
+
+func hp_fire_sales() -> Array:
+    var out: Array = []
+    for raw in player.get("fire_sales", []):
+        if float((raw as Dictionary)["until"]) > elapsed_campaign_days:
+            out.append(raw)
+    return out
+
+func _hp_fire_sale_tick(days: float) -> void:
+    player["fire_sales"] = hp_fire_sales()
+    var acc := float(player.get("fire_sale_acc", 0.0)) + days
+    while acc >= 30.0:
+        acc -= 30.0
+        _hp_fire_sale_month()
+    player["fire_sale_acc"] = acc
+
+func _hp_fire_sale_month() -> void:
+    var offers: Array = player.get("fire_sales", [])
+    if offers.size() >= 3:
+        return
+    for i in range(rivals.size()):
+        var rival: Dictionary = rivals[i]
+        if bool(rival.get("merged", false)) or bool(rival.get("receivership", false)):
+            continue
+        var pos := _v193_rival_position(rival)
+        if String(pos["band"]) != "DISTRESSED" or int(rival.get("machines", 0)) < 50 or _runs_roll() > 0.4:
+            continue
+        var already := false
+        for o in offers:
+            already = already or int((o as Dictionary)["rival"]) == i
+        if already:
+            continue
+        _asic_rival_sync(rival)
+        var best: Dictionary = {}
+        for lraw in rival.get("asic_lots", []):
+            var lot: Dictionary = lraw
+            if int(lot["count"]) > 0 and (best.is_empty() or float(lot["jth"]) < float(best["jth"])):
+                best = lot
+        if best.is_empty():
+            continue
+        var n := clampi(int(float(rival["machines"]) * lerpf(0.08, 0.2, _runs_roll())), 10, int(best["count"]))
+        var used := float(best["th"]) * AsicCatalog.price_per_th(float(best["jth"]), _asic_frontier())
+        var unit := HASH_MARKET.fire_sale_price(used, float(pos["score"]))
+        var seq := int(player.get("fire_seq", 0)) + 1
+        player["fire_seq"] = seq
+        var model := {"id": String(best["id"]), "name": String(best["name"]), "th": float(best["th"]), "kw": float(best["kw"]),
+            "jth": float(best["jth"]), "cooling": String(best.get("cooling", "air"))}
+        offers.append({"id": "F%d" % seq, "rival": i, "name": String(rival["name"]), "model": model, "count": n,
+            "unit": unit, "used": used, "until": elapsed_campaign_days + 21.0})
+        _clock_alert("FIRE SALE: %s needs cash and offers %s %s at %s each (%d%% under used value). Market desk: K." % [
+            String(rival["name"]), _rgn_group(n), String(model["name"]), _rgn_money(unit), int(roundf((1.0 - unit / maxf(1.0, used)) * 100.0))], "notify")
+        if offers.size() >= 3:
+            break
+    player["fire_sales"] = offers
+
+func _queued_miners() -> int:
+    var queued := 0
+    for o in rgn_orders:
+        if String((o as Dictionary).get("kind", "")) in ["used_miners", "sea_miners"]:
+            queued += int((o as Dictionary).get("count", 0))
+    return queued
+
+func hp_buy_fire_sale(id: String, part: float = 1.0) -> String:
+    var offers := hp_fire_sales()
+    for i in range(offers.size()):
+        var o: Dictionary = offers[i]
+        if String(o["id"]) != id:
+            continue
+        var room := rgn_miner_room() - _queued_miners()
+        var n := mini(maxi(1, int(roundf(float(o["count"]) * part))), room)
+        n = mini(n, int(floor(float(player.get("cash", 0.0)) / maxf(1.0, float(o["unit"])))))
+        if room <= 0:
+            return "No room for more miners: build site modules first (deliveries already on the way count)."
+        if n <= 0:
+            return "Need %s a machine." % _rgn_money(float(o["unit"]))
+        var cost := float(n) * float(o["unit"])
+        player["cash"] = float(player["cash"]) - cost
+        var ri := int(o["rival"])
+        if ri >= 0 and ri < rivals.size():
+            var rival: Dictionary = rivals[ri]
+            rival["cash"] = float(rival.get("cash", 0.0)) + cost
+            rival["machines"] = maxi(0, int(rival.get("machines", 0)) - n)
+            rivals[ri] = rival
+        rgn_orders.append({"kind": "used_miners", "count": n, "days_left": 10.0, "asic_model": (o["model"] as Dictionary).duplicate(),
+            "label": "Fire-sale lot from %s (%d)" % [String(o["name"]), n]})
+        o["count"] = int(o["count"]) - n
+        if int(o["count"]) <= 0:
+            offers.remove_at(i)
+        player["fire_sales"] = offers
+        _refresh_ui()
+        _rgn_news("Bought %s %s from %s's fire sale for %s." % [_rgn_group(n), String(o["model"]["name"]), String(o["name"]), _rgn_money(cost)])
+        return "Bought %s × %s from %s for %s. They ship in 10 days; about 5%% arrive dead." % [_rgn_group(n), String(o["model"]["name"]), String(o["name"]), _rgn_money(cost)]
+    return "That sale has closed."
+
+# -- service runs ----------------------------------------------------------------
+
+func _runs_roll() -> float:
+    return runs_roll_override if runs_roll_override >= 0.0 else randf()
+
+func runs_jobs() -> Array:
+    return player.get("service_jobs", [])
+
+func runs_job(id: String) -> Dictionary:
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["id"]) == id:
+            return raw
+    return {}
+
+func runs_cargo() -> Dictionary:
+    return player.get("cargo", {})
+
+## MW a site mines with right now.
+func _runs_site_mining_mw(i: int) -> float:
+    var total := 0.0
+    for m in (rgn_sites[i] as Dictionary).get("modules", []):
+        if _rgn_module_mining(m):
+            total += float((m as Dictionary)["mw"])
+    return total
+
+func runs_uptime_loss() -> float:
+    if player.is_empty():
+        return 0.0
+    var total := maxf(0.001, float(player.get("mw", 0.0)))
+    var loss := 0.0
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) != "fault":
+            continue
+        var i := int(job["site"])
+        if i >= 0 and i < rgn_sites.size():
+            loss += SERVICE_RUNS.current_loss(job) * _runs_site_mining_mw(i) / total
+    return clampf(loss, 0.0, 0.6)
+
+func _runs_place(i: int) -> String:
+    var region := String(RGN_REGIONS.site_def(i)["region"])
+    return "%s (%s)" % [_rgn_site_name(i), String(RGN_REGIONS.REGIONS[region]["name"])]
+
+const RUNS_PICKUP_NAMES := {"asic_market": "the ASIC Market", "cooling_dealer": "Immersion & Cooling", "transformer_yard": "the Transformer Yard"}
+
+func runs_pickup_name(kind: String) -> String:
+    return "%s (Supply Port, east)" % String(RUNS_PICKUP_NAMES.get(kind, kind))
+
+func _runs_add(job: Dictionary) -> Dictionary:
+    var seq := int(player.get("service_seq", 0)) + 1
+    player["service_seq"] = seq
+    job["id"] = "J%d" % seq
+    var list := runs_jobs()
+    list.append(job)
+    player["service_jobs"] = list
+    return job
+
+## Roll new faults and pickup deals, escalate overdue faults, finish crews.
+func _runs_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var keep: Array = []
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) == "pickup":
+            if elapsed_campaign_days < float(job["until"]) and int(job["units"]) > 0:
+                keep.append(job)
+            elif String(runs_cargo().get("job", "")) == String(job["id"]):
+                keep.append(job)
+            continue
+        var crew := float(job.get("crew_until", -1.0))
+        if crew >= 0.0 and elapsed_campaign_days >= crew - 0.001:
+            _rgn_news("Crew fixed the %s at %s." % [String(SERVICE_RUNS.fault(String(job["kind"]))["name"]).to_lower(), _rgn_site_name(int(job["site"]))])
+            continue
+        var step := SERVICE_RUNS.escalate(job, elapsed_campaign_days)
+        if step != "":
+            var where := _runs_place(int(job["site"]))
+            if step == "dead":
+                var i := int(job["site"])
+                var share := _runs_site_mining_mw(i) / maxf(0.001, float(player.get("mw", 0.0)))
+                var dead := int(roundf(float(player.get("machines", 0)) * share * SERVICE_RUNS.DEAD_SHARE))
+                if dead > 0:
+                    player["machines"] = maxi(0, int(player["machines"]) - dead)
+                _clock_alert("FAULT WORSE at %s: %d%% down and %s machines have died. J for the service board." % [where, int(job["loss"] * 100.0), _rgn_group(dead)], "notify")
+            else:
+                _clock_alert("FAULT WORSE at %s: %d%% of the site is down now. J for the service board." % [where, int(job["loss"] * 100.0)], "notify")
+        keep.append(job)
+    player["service_jobs"] = keep
+    _runs_roll_faults(days)
+    _runs_roll_pickups(days)
+
+func _runs_open_faults() -> int:
+    var n := 0
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["type"]) == "fault":
+            n += 1
+    return n
+
+func _runs_roll_faults(days: float) -> void:
+    var rate := SERVICE_RUNS.PER_SITE_YEAR * _diff_mult("breakdowns") * franchise_fault_mult()
+    if rate <= 0.0:
+        return
+    var heat := WorldEvents.is_active(_econ_active(), "heatwave")
+    for i in range(rgn_sites.size()):
+        if _runs_open_faults() >= SERVICE_RUNS.MAX_OPEN:
+            return
+        var mw := _runs_site_mining_mw(i)
+        if mw <= 0.0:
+            continue
+        var busy := false
+        for raw in runs_jobs():
+            busy = busy or (String((raw as Dictionary)["type"]) == "fault" and int((raw as Dictionary)["site"]) == i)
+        if busy or _runs_roll() >= SERVICE_RUNS.chance(rate, days):
+            continue
+        var kind := SERVICE_RUNS.pick_kind(_runs_roll(), heat)
+        var job := _runs_add(SERVICE_RUNS.make_fault(kind, i, elapsed_campaign_days, mw, [_runs_roll(), _runs_roll()]))
+        var f := SERVICE_RUNS.fault(kind)
+        var parts := "Parts: %d crate%s at %s." % [int(job["crates"]), "" if int(job["crates"]) == 1 else "s", runs_pickup_name(String(job["pickup"]))] if int(job["crates"]) > 0 else "No parts needed: get someone on site."
+        _clock_alert("FAULT at %s: %s. %d%% of the site is down. %s Fix it or send a crew: J." % [_runs_place(i), String(f["name"]), int(float(job["loss"]) * 100.0), parts], "notify")
+
+func _runs_roll_pickups(days: float) -> void:
+    var have_site := false
+    for i in range(rgn_sites.size()):
+        have_site = have_site or _runs_site_mining_mw(i) > 0.0
+    if not have_site:
+        return
+    for raw in runs_jobs():
+        if String((raw as Dictionary)["type"]) == "pickup":
+            return
+    if _runs_roll() >= SERVICE_RUNS.chance(2.5, days):
+        return
+    var model := _asic_buy_model()
+    if model.is_empty():
+        return
+    var units := 30 + int(_runs_roll() * 90.0)
+    var unit := _asic_list_price(model) * (1.0 - SERVICE_RUNS.PICKUP_DISCOUNT)
+    _runs_add(SERVICE_RUNS.make_pickup(model, units, unit, elapsed_campaign_days))
+    _clock_alert("PICKUP DEAL: the ASIC Market has %d %s at %d%% off for %d days, collect only. Haul them to your sites (3 a crate; a pickup truck takes 48). J." % [
+        units, String(model["name"]), int(SERVICE_RUNS.PICKUP_DISCOUNT * 100.0), int(SERVICE_RUNS.PICKUP_DEAL_DAYS)], "notify")
+
+func runs_capacity() -> int:
+    var r := vehicle_riding()
+    return VEHICLES.cargo(r) if r != "" else 1
+
+func runs_crew_quote(id: String) -> Dictionary:
+    var job := runs_job(id)
+    if job.is_empty() or String(job["type"]) != "fault":
+        return {}
+    return SERVICE_RUNS.crew_quote(job, franchise_fault_mult())
+
+func runs_dispatch_crew(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty() or String(job["type"]) != "fault":
+        return "No such fault."
+    if float(job.get("crew_until", -1.0)) >= 0.0:
+        return "A crew is already on the way."
+    var q := runs_crew_quote(id)
+    if float(player.get("cash", 0.0)) < float(q["cost"]):
+        return "A crew costs %s." % _rgn_money(float(q["cost"]))
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    job["crew_until"] = elapsed_campaign_days + float(q["days"])
+    _refresh_ui()
+    return "Crew dispatched to %s for %s: fixed in about %.1f days (the site stays down until then)." % [_runs_place(int(job["site"])), _rgn_money(float(q["cost"])), float(q["days"])]
+
+## What you can do here: at a Supply Port store (kind) or a site (site_idx).
+func runs_actions(kind: String, site_idx: int = -1) -> Array:
+    var out: Array = []
+    var cargo := runs_cargo()
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        var id := String(job["id"])
+        if cargo.is_empty() and String(job.get("pickup", "")) == kind and kind != "":
+            if String(job["type"]) == "fault" and float(job.get("crew_until", -1.0)) < 0.0:
+                var left := int(job["crates"]) - int(job["delivered"])
+                if left > 0:
+                    out.append({"label": "LOAD PARTS: %s\nfor %s" % [String(SERVICE_RUNS.fault(String(job["kind"]))["name"]), _rgn_site_name(int(job["site"]))], "method": "runs_load", "args": [id]})
+            elif String(job["type"]) == "pickup" and int(job["units"]) > 0:
+                out.append({"label": "LOAD %s\n%d left at %s" % [String(job["model"]["name"]), int(job["units"]), _rgn_money(float(job["unit_price"]))], "method": "runs_load", "args": [id]})
+        if site_idx >= 0 and String(job["type"]) == "fault" and int(job["site"]) == site_idx and int(job["crates"]) == 0:
+            out.append({"label": "RESET THE UPLINK\n(on site, free)", "method": "runs_fix_on_site", "args": [id]})
+    if site_idx >= 0 and not cargo.is_empty():
+        var cj := runs_job(String(cargo["job"]))
+        if not cj.is_empty() and (String(cj["type"]) == "pickup" or int(cj["site"]) == site_idx):
+            out.append({"label": "UNLOAD %d CRATE%s" % [int(cargo["crates"]), "" if int(cargo["crates"]) == 1 else "S"], "method": "runs_deliver", "args": [site_idx]})
+    return out
+
+func runs_load(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty():
+        return "That job is gone."
+    if not runs_cargo().is_empty():
+        return "You're already carrying a load."
+    var cap := runs_capacity()
+    var crates := 0
+    var cost := 0.0
+    var dest := -1
+    if String(job["type"]) == "fault":
+        crates = mini(cap, int(job["crates"]) - int(job["delivered"]))
+        cost = float(crates) * float(SERVICE_RUNS.fault(String(job["kind"]))["part"])
+        dest = int(job["site"])
+    else:
+        var per := VEHICLES.MINERS_PER_CRATE
+        var units := mini(int(job["units"]), cap * per)
+        units = mini(units, int(floor(float(player.get("cash", 0.0)) / maxf(1.0, float(job["unit_price"])))))
+        crates = int(ceil(float(units) / float(per)))
+        cost = float(units) * float(job["unit_price"])
+        job["units"] = int(job["units"]) - units
+        job["loaded_units"] = units
+    if crates <= 0:
+        return "Nothing to load (or not enough cash)."
+    if float(player.get("cash", 0.0)) < cost:
+        return "The parts cost %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var to_region := String(RGN_REGIONS.site_def(dest)["region"]) if dest >= 0 else "west"
+    var hops := SERVICE_RUNS.hops(RGN_REGIONS.GRID_CELL, String(RGN_REGIONS.EAST), to_region)
+    var secs := SERVICE_RUNS.rush_seconds(hops, _diff_mult("rush"))
+    player["cargo"] = {"job": id, "crates": crates, "condition": 1.0, "rush_left": secs, "rush_total": secs, "paid": cost,
+        "units": int(job.get("loaded_units", 0)), "dest": dest, "bumps": 0}
+    _refresh_ui()
+    var where := _runs_place(dest) if dest >= 0 else "any of your sites"
+    var ride := vehicle_riding()
+    return "Loaded %d crate%s (%s) on %s. Get them to %s: RUSH %d s for a bonus. Drive smooth: knocks break crates." % [
+        crates, "" if crates == 1 else "s", _rgn_money(cost), String(VEHICLES.info(ride)["name"]).to_lower() if ride != "" else "your back", where, int(secs)]
+
+func runs_drop_cargo() -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return "You're not carrying anything."
+    var job := runs_job(String(cargo["job"]))
+    if not job.is_empty() and String(job["type"]) == "pickup":
+        job["units"] = int(job["units"]) + int(cargo.get("units", 0))
+    var refund := float(cargo.get("paid", 0.0)) * 0.5 * clampf(float(cargo["condition"]), 0.0, 1.0)
+    player["cash"] = float(player.get("cash", 0.0)) + refund
+    player["cargo"] = {}
+    _refresh_ui()
+    return "Returned the load to the store for %s (half its value, less any damage)." % _rgn_money(refund)
+
+func runs_deliver(site_idx: int) -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return "Nothing to unload."
+    var job := runs_job(String(cargo["job"]))
+    if job.is_empty():
+        player["cargo"] = {}
+        return "That job has closed; the load is written off."
+    var crates := int(cargo["crates"])
+    var broken := SERVICE_RUNS.broken(crates, float(cargo["condition"]))
+    var good := crates - broken
+    var on_time := float(cargo["rush_left"]) > 0.0
+    var lines: Array = []
+    if String(job["type"]) == "fault":
+        if int(job["site"]) != site_idx:
+            return "These parts are for %s." % _rgn_site_name(int(job["site"]))
+        job["delivered"] = int(job["delivered"]) + good
+        var left := int(job["crates"]) - int(job["delivered"])
+        lines.append("Delivered %d crate%s to %s." % [good, "" if good == 1 else "s", _rgn_site_name(site_idx)])
+        if broken > 0:
+            lines.append("%d broke on the way." % broken)
+        if left <= 0:
+            var list := runs_jobs()
+            list.erase(job)
+            player["service_jobs"] = list
+            lines.append("FIXED: the site is back to full power.")
+        else:
+            lines.append("%d more crate%s needed." % [left, "" if left == 1 else "s"])
+        if on_time and good > 0:
+            var bonus := float(cargo["paid"]) * float(good) / float(maxi(1, crates))
+            player["cash"] = float(player.get("cash", 0.0)) + bonus
+            if not player_personality.is_empty():
+                player_personality["reputation"] = _clamp_rating(int(player_personality.get("reputation", 50)) + 1)
+            lines.append("RUSH BEATEN: the vendor's warranty pays back the parts (%s) and your reputation rises." % _rgn_money(bonus))
+    else:
+        var units := int(cargo.get("units", 0))
+        var lost := mini(units, broken * VEHICLES.MINERS_PER_CRATE)
+        var fit := mini(units - lost, maxi(0, rgn_miner_room()))
+        if fit > 0:
+            _asic_begin_intake(job["model"])
+            player["machines"] = int(player.get("machines", 0)) + fit
+            _asic_end_intake()
+        lines.append("Installed %d %s at %s." % [fit, String(job["model"]["name"]), _rgn_site_name(site_idx)])
+        if lost > 0:
+            lines.append("%d were damaged in transit and scrapped." % lost)
+        if units - lost - fit > 0:
+            lines.append("%d didn't fit (no room); the store takes them back at cost." % (units - lost - fit))
+            player["cash"] = float(player.get("cash", 0.0)) + float(units - lost - fit) * float(job["unit_price"])
+        if on_time and fit > 0:
+            var rebate := float(fit) * float(job["unit_price"]) * SERVICE_RUNS.RUSH_BONUS_SHARE
+            player["cash"] = float(player.get("cash", 0.0)) + rebate
+            lines.append("RUSH BEATEN: an early-install rebate of %s." % _rgn_money(rebate))
+    player["runs_done"] = int(player.get("runs_done", 0)) + 1
+    player["cargo"] = {}
+    _refresh_ui()
+    return " ".join(lines)
+
+func runs_fix_on_site(id: String) -> String:
+    var job := runs_job(id)
+    if job.is_empty():
+        return "Already fixed."
+    var list := runs_jobs()
+    list.erase(job)
+    player["service_jobs"] = list
+    player["runs_done"] = int(player.get("runs_done", 0)) + 1
+    _refresh_ui()
+    return "You reset the uplink at %s: every miner is back on the pool." % _rgn_site_name(int(job["site"]))
+
+## Real seconds pass: the rush clock runs down.
+func runs_tick(delta: float) -> void:
+    runs_bump_cooldown = maxf(0.0, runs_bump_cooldown - delta)
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        return
+    cargo["rush_left"] = float(cargo["rush_left"]) - delta
+
+## The walker's speed before and after a frame (px/s): a sudden stop at
+## speed is a knock. Returns true if the load took damage.
+func runs_motion(speed_before: float, speed_after: float) -> bool:
+    var cargo := runs_cargo()
+    if cargo.is_empty() or runs_bump_cooldown > 0.0:
+        return false
+    var top := PlayerWalker.SPEED * vehicle_speed_scale()
+    if speed_before < top * 0.55 or speed_after > speed_before * 0.45:
+        return false
+    runs_bump_cooldown = 0.5
+    var r := vehicle_riding()
+    var hit := SERVICE_RUNS.bump_damage(vehicle_speed_scale(), VEHICLES.handling(r) if r != "" else 2.0)
+    cargo["condition"] = maxf(0.0, float(cargo["condition"]) - hit)
+    cargo["bumps"] = int(cargo.get("bumps", 0)) + 1
+    return true
+
+## One line for the HUD while you carry a load ("" when not).
+func runs_status_line() -> String:
+    var cargo := runs_cargo()
+    if cargo.is_empty():
+        var open := runs_jobs().size()
+        return "" if open == 0 else "SERVICE: %d job%s open  •  J board" % [open, "" if open == 1 else "s"]
+    var job := runs_job(String(cargo["job"]))
+    var left := float(cargo["rush_left"])
+    var rush := "RUSH %d:%02d" % [int(left) / 60, int(left) % 60] if left > 0.0 else "RUSH MISSED"
+    var to := _rgn_site_name(int(cargo["dest"])) if int(cargo["dest"]) >= 0 else "any site"
+    var what := String(SERVICE_RUNS.fault(String(job.get("kind", "")))["name"]) if String(job.get("type", "")) == "fault" else "%d %s" % [int(cargo.get("units", 0)), String((job.get("model", {}) as Dictionary).get("name", "miners"))]
+    return "CARGO %d crate%s (%s) → %s  •  %s  •  condition %d%%" % [int(cargo["crates"]), "" if int(cargo["crates"]) == 1 else "s", what, to, rush, int(roundf(float(cargo["condition"]) * 100.0))]
+
+func open_ops_desk(tab: String = "service") -> void:
+    if not is_instance_valid(ops_desk):
+        ops_desk = OPS_DESK.new(self)
+        add_child(ops_desk)
+    ops_desk.call("open", tab)
+
+## A line for a region panel: what's waiting at this store, or wrong at this site.
+func runs_place_note(kind: String, site_idx: int) -> String:
+    var lines: Array = []
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) == "fault":
+            var f := SERVICE_RUNS.fault(String(job["kind"]))
+            if site_idx >= 0 and int(job["site"]) == site_idx:
+                lines.append("FAULT: %s, %d%% of this site down (%d/%d crates in)." % [String(f["name"]), int(SERVICE_RUNS.current_loss(job) * 100.0), int(job["delivered"]), int(job["crates"])])
+            elif kind != "" and String(job["pickup"]) == kind and float(job.get("crew_until", -1.0)) < 0.0:
+                lines.append("PARTS WAITING: %d crate%s for the %s at %s." % [int(job["crates"]) - int(job["delivered"]), "" if int(job["crates"]) - int(job["delivered"]) == 1 else "s", String(f["name"]).to_lower(), _rgn_site_name(int(job["site"]))])
+        elif kind == "asic_market":
+            lines.append("PICKUP DEAL: %d %s at %d%% off, collect only (3 a crate)." % [int(job["units"]), String(job["model"]["name"]), int(SERVICE_RUNS.PICKUP_DISCOUNT * 100.0)])
+    if lines.is_empty():
+        return ""
+    lines.append("You carry %d crate%s a trip." % [runs_capacity(), "" if runs_capacity() == 1 else "s"])
+    return " ".join(lines)
+
+func _runs_hud_process(delta: float) -> void:
+    var paused := (is_instance_valid(ops_desk) and ops_desk.visible) or (is_instance_valid(dialog_panel) and dialog_panel.visible) \
+        or (is_instance_valid(shop_catalog) and shop_catalog.visible)
+    if not paused:
+        runs_tick(delta)
+    if not is_instance_valid(runs_layer):
+        runs_layer = CanvasLayer.new()
+        runs_layer.layer = 12
+        add_child(runs_layer)
+        runs_label = Label.new()
+        runs_label.position = Vector2(300.0, 118.0)
+        runs_label.size = Vector2(840.0, 24.0)
+        runs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        runs_label.add_theme_font_size_override("font_size", 14)
+        runs_label.add_theme_color_override("font_color", Color("ffcf72"))
+        runs_label.add_theme_color_override("font_outline_color", Color.BLACK)
+        runs_label.add_theme_constant_override("outline_size", 5)
+        runs_label.set_meta("neon_skip", true)
+        runs_layer.add_child(runs_label)
+    runs_label.text = runs_status_line()
+
+# ==========================================================================
+# v0.218 The shop catalog: every item you can buy, by category, with a
+# picture (scripts/shop_catalog.gd draws the panel, catalog_art.gd the art).
+# ==========================================================================
+
+const SHOP_CATALOG = preload("res://scripts/shop_catalog.gd")
+const SHOP_DATA = preload("res://systems/shop_catalog_data.gd")
+var shop_catalog: CanvasLayer
+
+func open_shop_catalog(category: String = "") -> void:
+    if not is_instance_valid(shop_catalog):
+        shop_catalog = SHOP_CATALOG.new(self)
+        add_child(shop_catalog)
+    shop_catalog.call("open", category)
+
+## Every buyable thing as a catalog entry: ASIC models, cooling retrofits,
+## infrastructure, the used market and vehicles. Each carries its picture
+## id, price, spec rows, what you own, a needs / next-step note and the
+## buttons it offers ({label, op, arg, enabled}).
+func shop_entries() -> Array:
+    var out: Array = []
+    if player.is_empty():
+        return out
+    _shop_used_refresh()
+    _shop_history_sample()
+    out.append_array(_shop_asic_entries())
+    out.append_array(_shop_retrofit_entries())
+    out.append_array(_shop_item_entries())
+    out.append_array(_shop_used_entries())
+    out.append_array(_shop_vehicle_entries())
+    out.append_array(_shop_land_entries())
+    out.append_array(_shop_company_entries())
+    var advice := shop_advice()
+    for e in out:
+        e["recommend"] = (e["key"] in advice["keys"])
+    return out
+
+func shop_entry(key: String) -> Dictionary:
+    for e in shop_entries():
+        if String((e as Dictionary)["key"]) == key:
+            return e
+    return {}
+
+# --- v0.219 per-site quotes ------------------------------------------------
+
+## "" quotes at the fleet's average power price; otherwise a power pool id.
+var shop_quote_pool := ""
+
+func shop_quote_pools() -> Array:
+    var out: Array = [{"id": "", "name": "Fleet average", "price": _effective_power_cost()}]
+    if player.has("machine_tier"):
+        for pool in rgn_power_pools():
+            out.append({"id": String(pool["id"]), "name": String(pool["name"]), "price": float(pool["price"])})
+    return out
+
+func shop_quote_name() -> String:
+    for pool in shop_quote_pools():
+        if String(pool["id"]) == shop_quote_pool:
+            return "%s ($%.3f/kWh)" % [String(pool["name"]), float(pool["price"])]
+    shop_quote_pool = ""
+    return "Fleet average ($%.3f/kWh)" % _effective_power_cost()
+
+func shop_quote_cycle() -> String:
+    var pools := shop_quote_pools()
+    var idx := 0
+    for i in range(pools.size()):
+        if String(pools[i]["id"]) == shop_quote_pool:
+            idx = i
+    shop_quote_pool = String(pools[(idx + 1) % pools.size()]["id"])
+    return "Quoting miners at %s." % shop_quote_name()
+
+func _shop_power_price() -> float:
+    for pool in shop_quote_pools():
+        if String(pool["id"]) == shop_quote_pool:
+            return float(pool["price"])
+    return _effective_power_cost()
+
+# --- miners ----------------------------------------------------------------
+
+func _shop_asic_quote(model: Dictionary, unit: float) -> Dictionary:
+    var reward := block_subsidy_btc + average_fees_btc
+    var kw := float(model["kw"]) * 1.06
+    var power := _shop_power_price()
+    return {"now": RunEconomy.machine_quote(float(model["th"]), kw, unit, power, btc_price, network_hashrate_th, reward, _uptime()),
+        "after_cut": RunEconomy.machine_quote(float(model["th"]), kw, unit, power, btc_price, network_hashrate_th, block_subsidy_btc * 0.5 + average_fees_btc, _uptime())}
+
+## What a new unit of this model costs right now (the Supply Port's price).
+func _shop_asic_unit(m: Dictionary) -> float:
+    var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+    player["asic_model"] = String(m["id"])
+    # A model the site can't cool yet isn't on sale, so scale the price
+    # of whatever the Supply Port would sell instead.
+    var unit := _rgn_unit_price() * _asic_list_price(m) / maxf(1.0, _asic_list_price(_asic_buy_model()))
+    player["asic_model"] = keep
+    return unit
+
+func _shop_cooling_needs(m: Dictionary) -> String:
+    if String(m["cooling"]) == "air":
+        return ""
+    var level := int(player.get("cooling_level", 0))
+    return "Both cooling retrofits (COOLING tab): you have %d of 2." % level if level < 2 else ""
+
+func _shop_asic_specs(m: Dictionary, unit: float) -> Array:
+    var q := _shop_asic_quote(m, unit)
+    var specs: Array = [
+        ["Maker", "%s  •  %d%s" % [String(m["maker"]), int(m["year"]), "  (projected)" if bool(m.get("projected", false)) else ""]],
+        ["Cooling", String(m["cooling"]).capitalize()],
+        ["Hashrate", "%s TH/s" % SHOP_DATA._num(float(m["th"]))],
+        ["Power", "%.2f kW" % float(m["kw"])],
+        ["Efficiency", "%.1f J/TH" % float(m["jth"])],
+        ["Power price", "$%.3f/kWh" % _shop_power_price()],
+        ["Profit now", "%s / day each" % _rgn_money(float(q["now"]["profit"]))],
+        ["After the next halving", "%s / day each" % _rgn_money(float(q["after_cut"]["profit"]))],
+    ]
+    var payback := float(q["now"].get("payback_days", -1.0))
+    specs.append(["Payback", ("%d days" % roundi(payback)) if payback > 0.0 and payback < 3650.0 else "never at today's prices"])
+    return specs
+
+func _shop_asic_entries() -> Array:
+    var out: Array = []
+    if not player.has("machine_tier"):
+        return out
+    _asic_sync()
+    var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+    var room := rgn_miner_room()
+    var owned := {}
+    for lot in player.get("asic_lots", []):
+        owned[String((lot as Dictionary)["id"])] = int(owned.get(String((lot as Dictionary)["id"]), 0)) + int((lot as Dictionary)["count"])
+    var cash := float(player.get("cash", 0.0))
+    for raw in AsicCatalog.on_sale(_asic_models(), 2):
+        var m: Dictionary = raw
+        var id := String(m["id"])
+        var unit := _shop_asic_unit(m)
+        var needs := _shop_cooling_needs(m)
+        var ok := needs == ""
+        var actions: Array = []
+        for n in [1, 10, 100]:
+            actions.append({"label": "BUY %d" % n, "op": "asic_buy", "arg": n, "enabled": ok and room > 0 and cash >= unit})
+        actions.append({"label": "FILL ROOM (%s)" % _rgn_group(room), "op": "asic_buy", "arg": room, "enabled": ok and room > 0 and cash >= unit})
+        var desc := "%s %s miner. %s" % [String(m["maker"]) if not bool(m.get("projected", false)) else "A projected next-generation", String(m["cooling"]),
+            String(SHOP_COOLING_NOTES.get(String(m["cooling"]), ""))]
+        out.append({"key": "asic:" + id, "kind": "asic", "id": id, "cat": "MINERS", "name": String(m["name"]), "price": unit,
+            "art": "asic_" + String(m["cooling"]), "maker": String(m["maker"]), "tag": "%s TH/s  •  %.1f J/TH" % [SHOP_DATA._num(float(m["th"])), float(m["jth"])],
+            "specs": _shop_asic_specs(m, unit), "desc": desc, "lock": "" if ok else "Locked: needs top-level cooling.", "selected": id == keep,
+            "needs": needs, "next": "Machine slots and power to run them (FACILITY, POWER)." if room < 50 else "",
+            "history": shop_price_history(id),
+            "owned": "You run %s. Room for %s more (machine slots and power)." % [_rgn_group(int(owned.get(id, 0))), _rgn_group(room)],
+            "owned_count": int(owned.get(id, 0)), "actions": actions})
+    return out
+
+const SHOP_COOLING_NOTES := {
+    "air": "Fans pull air through three hashboards: the cheapest to run on any site.",
+    "hydro": "Cold plates on every chip, fed by a water loop: the most hash per unit.",
+    "immersion": "No fans: the boards sit in dielectric fluid, which runs them cooler and quieter.",
+}
+
+func _shop_retrofit_entries() -> Array:
+    var level := int(player.get("cooling_level", 0))
+    if level >= SHOP_DATA.COOLING_RETROFITS.size():
+        return []
+    var r: Array = SHOP_DATA.COOLING_RETROFITS[level]
+    var price := float(r[1])
+    return [{"key": "upgrade:cooling", "kind": "upgrade", "id": "cooling", "cat": "COOLING", "name": String(r[0]), "price": price,
+        "art": String(r[2]), "tag": "Cooling level %d → %d" % [level, level + 1],
+        "specs": [["Cooling level", "%d → %d of 2" % [level, level + 1]], ["Delivery", "Installed at once"]],
+        "desc": "Retrofits every site's halls for liquid cooling. After both retrofits you can run hydro and immersion miners, the most efficient machines on sale.",
+        "lock": "", "needs": "" if level == 0 else "The immersion retrofit (done).", "next": "Hydro and immersion miners (MINERS)." if level == 1 else "The hydro cooling retrofit.",
+        "owned": "Cooling level %d of 2." % level, "owned_count": 0,
+        "actions": [{"label": "INSTALL", "op": "cooling_upgrade", "arg": 0, "enabled": float(player.get("cash", 0.0)) >= price}]}]
+
+# --- infrastructure: stock, delivery, finance ------------------------------
+
+func shop_stock(id: String) -> int:
+    var stock: Dictionary = player.get("shop_stock", {})
+    if stock.has(id):
+        return int(stock[id])
+    var item: Dictionary = infrastructure_inventory.item(id)
+    return SHOP_DATA.shelf_stock(float(item.get("price", 0.0)))
+
+func _shop_set_stock(id: String, n: int) -> void:
+    var stock: Dictionary = player.get("shop_stock", {})
+    stock[id] = n
+    player["shop_stock"] = stock
+
+func shop_orders() -> Array:
+    return player.get("shop_orders", [])
+
+func _shop_pending(id: String) -> int:
+    var n := 0
+    for o in shop_orders():
+        if String((o as Dictionary)["id"]) == id:
+            n += 1
+    return n
+
+## Days until one more can be delivered: the lead time, or longer when
+## the shelf is empty and the next is still being built.
+func shop_lead_days(id: String, expedite: bool = false) -> int:
+    var price := float(infrastructure_inventory.item(id).get("price", 0.0))
+    var lead := SHOP_DATA.lead_days(price)
+    if shop_stock(id) <= 0:
+        var restock: Dictionary = player.get("shop_restock", {})
+        lead += maxi(1, int(ceil(float(lead) + SHOP_DATA.RESTOCK_EXTRA_DAYS - float(restock.get(id, 0.0)))))
+    if expedite and lead > 0:
+        lead = maxi(1, int(ceil(float(lead) * 0.5)))
+    return lead
+
+func shop_finance_rate() -> float:
+    var offer: Dictionary = _eligible_lender()
+    var base := _loan_rate(offer) if not offer.is_empty() else clampf(federal_rate + SHOP_DATA.FINANCE_NO_LENDER_SPREAD * _diff_mult("interest"), 0.02, 0.30)
+    return base + SHOP_DATA.FINANCE_PREMIUM
+
+func shop_notes() -> Array:
+    return player.get("shop_notes", [])
+
+func shop_notes_monthly() -> float:
+    var t := 0.0
+    for n in shop_notes():
+        t += float((n as Dictionary)["monthly"])
+    return t
+
+func _shop_delivery_text(id: String) -> String:
+    var lead := shop_lead_days(id)
+    var stock := shop_stock(id)
+    if lead <= 0:
+        return "In stock (%d on the shelf)" % stock
+    if stock <= 0:
+        return "Sold out: %d days" % lead
+    return "%d days (%d in stock)" % [lead, stock]
+
+func _shop_item_entries() -> Array:
+    var out: Array = []
+    if infrastructure_inventory == null:
+        return out
+    var cash := float(player.get("cash", 0.0))
+    var rate := shop_finance_rate()
+    for res in infrastructure_inventory.catalog_resources():
+        var id := String(res.get("id"))
+        if id in SHOP_DATA.HIDDEN_ITEMS:
+            continue
+        var item: Dictionary = infrastructure_inventory.item(id)
+        var price := float(item["price"])
+        var stored: int = infrastructure_inventory.stored_quantity(id)
+        var deployed: int = infrastructure_inventory.deployed_quantity(id)
+        var pending := _shop_pending(id)
+        var deployable := bool(item.get("deployable", true))
+        var specs: Array = SHOP_DATA.effect_lines(item.merged({"power_output_mw": res.get("power_output_mw"), "capacity_factor": res.get("capacity_factor"),
+            "cooling_capacity_mw": res.get("cooling_capacity_mw"), "uptime_bonus": res.get("uptime_bonus"), "power_cost_delta": res.get("power_cost_delta"),
+            "effect_amount": res.get("effect_amount")}, true))
+        var upkeep := float(res.get("maintenance"))
+        if upkeep > 0.0:
+            specs.append(["Upkeep", "%s a quarter" % _rgn_money(upkeep)])
+        var lead := shop_lead_days(id)
+        specs.append(["Delivery", _shop_delivery_text(id)])
+        var finance := price >= SHOP_DATA.FINANCE_MIN_PRICE
+        if finance:
+            var monthly := SHOP_DATA.monthly_payment(price * (1.0 - SHOP_DATA.FINANCE_DOWN), rate, SHOP_DATA.FINANCE_MONTHS)
+            specs.append(["Finance", "%s down, %s/mo × %d at %.1f%%" % [_rgn_money(price * SHOP_DATA.FINANCE_DOWN), _rgn_money(monthly), SHOP_DATA.FINANCE_MONTHS, rate * 100.0]])
+        var actions: Array = []
+        var lock := ""
+        var pad_ok := not (id in DEDICATED_POWER_ART) or _dedicated_power_pad_available(id)
+        var one_pad := id in DEDICATED_POWER_ART and deployed + pending > 0
+        if one_pad:
+            pad_ok = false
+            lock = "One per campus: you already have one%s." % (" on order" if pending > 0 else "")
+        elif not pad_ok:
+            lock = "No clear campus pad for another one."
+        var buy_label := ("BUY + DEPLOY" if deployable else "BUY") if lead <= 0 else ("ORDER (%d DAYS)" % lead)
+        actions.append({"label": buy_label, "op": "item_deploy_buy", "arg": 1, "enabled": cash >= price and (pad_ok or not deployable)})
+        if lead > 0:
+            actions.append({"label": "EXPEDITE (%d DAYS, +%d%%)" % [shop_lead_days(id, true), roundi(SHOP_DATA.EXPEDITE_COST * 100.0)], "op": "item_expedite", "arg": 1,
+                "enabled": cash >= price * (1.0 + SHOP_DATA.EXPEDITE_COST) and (pad_ok or not deployable)})
+        if finance:
+            actions.append({"label": "FINANCE (%d%% DOWN)" % roundi(SHOP_DATA.FINANCE_DOWN * 100.0), "op": "item_finance", "arg": 1,
+                "enabled": cash >= price * SHOP_DATA.FINANCE_DOWN and (pad_ok or not deployable)})
+        if deployable and not (id in DEDICATED_POWER_ART):
+            actions.append({"label": "BUY TO STORAGE", "op": "item_store_buy", "arg": 1, "enabled": cash >= price})
+        if stored > 0 and deployable:
+            actions.append({"label": "DEPLOY STORED", "op": "item_deploy", "arg": 1, "enabled": pad_ok or not (id in DEDICATED_POWER_ART)})
+        var owned := ("You have %d deployed and %d in storage." % [deployed, stored]) if deployable else ("Owned." if deployed > 0 else "Not owned.")
+        if pending > 0:
+            owned += "  %d on order." % pending
+        out.append({"key": "item:" + id, "kind": "item", "id": id, "cat": String(item["category"]), "name": String(item["name"]), "price": price,
+            "art": String(SHOP_DATA.ART_ALIAS.get(id, id)), "tag": String(specs[0][1]) if not specs.is_empty() else "", "specs": specs,
+            "desc": SHOP_DATA.blurb(id, String(res.get("description"))), "lock": lock,
+            "needs": String(SHOP_DATA.NEEDS.get(id, "")), "next": String(SHOP_DATA.NEXT_STEP.get(id, "")),
+            "lead": lead, "plan": id in DEDICATED_POWER_ART,
+            "owned": owned, "owned_count": deployed + stored, "actions": actions})
+    return out
+
+# --- used and refurbished miners --------------------------------------------
+
+func _shop_month() -> int:
+    return int(floor(elapsed_campaign_days / 30.0))
+
+func _shop_used_refresh() -> void:
+    if not player.has("machine_tier"):
+        return
+    var used: Dictionary = player.get("shop_used", {})
+    if int(used.get("month", -1)) == _shop_month():
+        return
+    var models: Array = AsicCatalog.on_sale(_asic_models(), 2).duplicate()
+    models.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["jth"]) > float(b["jth"]))
+    var pool := models.slice(0, maxi(1, int(ceil(models.size() * 0.6))))
+    var rng := RandomNumberGenerator.new()
+    rng.seed = hash("%d:%s" % [_shop_month(), String(player.get("name", ""))])
+    var offers: Array = []
+    for i in range(SHOP_DATA.USED_OFFERS):
+        var m: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+        var cond := snappedf(rng.randf_range(SHOP_DATA.USED_COND_MIN, SHOP_DATA.USED_COND_MAX), 0.01)
+        offers.append({"oid": "U%d_%d" % [_shop_month(), i], "model": m.duplicate(), "count": [40, 80, 150, 300][rng.randi_range(0, 3)],
+            "cond": cond, "seller": ["a closing hosting site", "a rival's liquidation", "a broker's refurb bench", "an insurer's salvage lot"][i % 4]})
+    player["shop_used"] = {"month": _shop_month(), "offers": offers}
+
+func shop_used_offers() -> Array:
+    _shop_used_refresh()
+    return (player.get("shop_used", {}) as Dictionary).get("offers", [])
+
+## Average wear of the refurbished part of the fleet costs uptime; a repair
+## lab halves it.
+func shop_used_uptime_loss() -> float:
+    var wear := float(player.get("used_wear", 0.0))
+    var machines := maxf(1.0, float(player.get("machines", 0)))
+    wear = minf(wear, machines)
+    var loss := minf(SHOP_DATA.USED_UPTIME_CAP, wear / machines * SHOP_DATA.USED_UPTIME_PER_WEAR)
+    if infrastructure_inventory != null and infrastructure_inventory.deployed_quantity("repair_lab") > 0:
+        loss *= 0.5
+    return loss
+
+func _shop_used_entries() -> Array:
+    var out: Array = []
+    if not player.has("machine_tier"):
+        return out
+    var room := rgn_miner_room()
+    var cash := float(player.get("cash", 0.0))
+    for raw in shop_used_offers():
+        var o: Dictionary = raw
+        if int(o["count"]) <= 0:
+            continue
+        var m: Dictionary = o["model"]
+        var unit := _shop_asic_unit(m) * SHOP_DATA.used_price_share(float(o["cond"]))
+        var needs := _shop_cooling_needs(m)
+        var ok := needs == ""
+        var specs := _shop_asic_specs(m, unit)
+        specs.insert(0, ["Condition", "%d%%" % roundi(float(o["cond"]) * 100.0)])
+        specs.insert(1, ["Lot", "%d units from %s" % [int(o["count"]), String(o["seller"])]])
+        var actions: Array = []
+        for n in [10, int(o["count"])]:
+            var k := mini(n, int(o["count"]))
+            actions.append({"label": "BUY %d" % k if k < int(o["count"]) else "BUY THE LOT (%d)" % k, "op": "used_buy", "arg": k, "enabled": ok and room > 0 and cash >= unit})
+        out.append({"key": "used:" + String(o["oid"]), "kind": "used", "id": String(o["oid"]), "cat": "USED", "name": "Refurb " + String(m["name"]),
+            "price": unit, "art": "asic_" + String(m["cooling"]), "maker": String(m["maker"]), "condition": float(o["cond"]),
+            "tag": "%d%% condition  •  %d left" % [roundi(float(o["cond"]) * 100.0), int(o["count"])], "specs": specs,
+            "desc": "Second-hand machines, cleaned and tested. %d%% of the new price, but worn boards drop out more often: the fleet's uptime falls a little for each one you run. A repair lab halves that." % roundi(SHOP_DATA.used_price_share(float(o["cond"])) * 100.0),
+            "lock": "" if ok else "Locked: needs top-level cooling.", "needs": needs, "next": "A repair lab and spares to keep worn machines up.",
+            "owned": "Refurbished machines in your fleet cost %.1f%% uptime." % (shop_used_uptime_loss() * 100.0), "owned_count": 0, "actions": actions})
+    # Selling back: the least efficient machines first.
+    var machines := int(player.get("machines", 0))
+    var sell: Array = []
+    for n in [10, 100]:
+        sell.append({"label": "SELL %d" % n, "op": "sell_back", "arg": n, "enabled": machines > 0})
+    out.append({"key": "used:sellback", "kind": "sellback", "id": "sellback", "cat": "USED", "name": "Sell Back Old Miners", "price": 0.0,
+        "art": "spares", "tag": "Least efficient first", "specs": [["Fleet", "%s machines" % _rgn_group(machines)]],
+        "desc": "A broker takes your least efficient machines at scrap value, freeing slots and power for newer ones. To sell a whole model to a rival at a better price, use the Supply Port.",
+        "lock": "", "needs": "", "next": "Newer, more efficient miners for the freed room.", "owned": "", "owned_count": 0, "actions": sell})
+    return out
+
+# --- vehicles ----------------------------------------------------------------
+
+func _shop_vehicle_entries() -> Array:
+    var out: Array = []
+    var owned := vehicle_owned()
+    var riding := vehicle_riding()
+    var cash := float(player.get("cash", 0.0))
+    for kind in VEHICLES.ORDER:
+        var v := VEHICLES.info(String(kind))
+        var have := owned.has(kind)
+        var specs: Array = [
+            ["Top speed", UNITS.speed(VEHICLES.top_kmh(String(kind)))],
+            ["Speed on the map", "%.1f× walking" % VEHICLES.speed(String(kind))],
+            ["Cargo", "%d crate%s (%d miners)" % [VEHICLES.cargo(String(kind)), "" if VEHICLES.cargo(String(kind)) == 1 else "s", VEHICLES.cargo(String(kind)) * VEHICLES.MINERS_PER_CRATE]],
+            ["Upkeep", "%s a year" % _rgn_money(VEHICLES.upkeep(String(kind)))],
+            ["Fuel", UNITS.per_distance(VEHICLES.fuel_per_km(String(kind)))],
+        ]
+        var actions: Array = []
+        if not have:
+            actions.append({"label": "BUY", "op": "vehicle_buy", "arg": 0, "enabled": cash >= float(v["price"])})
+        elif riding != kind:
+            actions.append({"label": "RIDE IT", "op": "vehicle_ride", "arg": 0, "enabled": true})
+        out.append({"key": "vehicle:" + String(kind), "kind": "vehicle", "id": String(kind), "cat": "VEHICLES", "name": String(v["name"]), "price": float(v["price"]),
+            "art": "vehicle", "color": vehicle_color(String(kind)) if have else Color(v["color"]), "tag": "%s top  •  %d crates" % [UNITS.speed(VEHICLES.top_kmh(String(kind))), VEHICLES.cargo(String(kind))],
+            "specs": specs, "desc": String(v["blurb"]), "lock": "", "needs": "", "next": "Service runs: bigger vehicles haul more crates (J)." if VEHICLES.cargo(String(kind)) >= 8 else "",
+            "owned": ("Yours, and you're riding it." if riding == kind else "Yours: in the garage.") if have else "Not owned.",
+            "owned_count": 1 if have else 0, "actions": actions})
+    return out
+
+# --- what to buy next ----------------------------------------------------------
+
+## The company's tightest constraint right now and the catalog keys that
+## lift it: {text, keys}.
+func shop_advice() -> Dictionary:
+    if not player.has("machine_tier"):
+        return {"text": "", "keys": []}
+    var slot_room := ModularMiningHall.machine_slots(player) - int(player["machines"])
+    var kw_room := int(floor((float(player["mw"]) * 1000.0 - _machine_load_kw()) / maxf(0.001, _rgn_unit_kw())))
+    if mini(slot_room, kw_room) <= 0:
+        if slot_room <= kw_room:
+            return {"text": "NEXT STEP: you're out of machine slots. Add a container, hall or warehouse (FACILITY).", "keys": ["item:container", "item:modular_dc"]}
+        return {"text": "NEXT STEP: you're out of power. Add a transformer (POWER) or a generator (ENERGY).", "keys": ["item:transformer_1mw", "item:transformer_5mw", "item:gas_turbine"]}
+    if int(player.get("cooling_level", 0)) < 2:
+        return {"text": "NEXT STEP: a cooling retrofit opens the efficient hydro and immersion miners (COOLING).", "keys": ["upgrade:cooling"]}
+    var best := ""
+    var best_payback := INF
+    for raw in AsicCatalog.on_sale(_asic_models(), int(player.get("cooling_level", 0))):
+        var m: Dictionary = raw
+        var pb := float(_shop_asic_quote(m, _shop_asic_unit(m))["now"].get("payback_days", -1.0))
+        if pb > 0.0 and pb < best_payback:
+            best_payback = pb
+            best = String(m["id"])
+    if best == "":
+        return {"text": "NEXT STEP: no miner pays back at today's prices. Cut your power cost first (ENERGY).", "keys": ["item:solar_array", "item:wind_farm"]}
+    return {"text": "NEXT STEP: room for %s more miners. Fastest payback: %s (%d days)." % [_rgn_group(mini(slot_room, kw_room)), String(AsicCatalog.find(_asic_models(), best).get("name", best)), roundi(best_payback)], "keys": ["asic:" + best]}
+
+# --- price history ------------------------------------------------------------
+
+func _shop_history_sample() -> void:
+    if not player.has("machine_tier"):
+        return
+    var hist: Dictionary = player.get("shop_price_hist", {})
+    var last := float(player.get("shop_price_hist_day", -1.0e9))
+    if elapsed_campaign_days - last < SHOP_DATA.HISTORY_EVERY_DAYS and not hist.is_empty():
+        return
+    player["shop_price_hist_day"] = elapsed_campaign_days
+    for raw in AsicCatalog.on_sale(_asic_models(), 2):
+        var m: Dictionary = raw
+        var row: Array = hist.get(String(m["id"]), [])
+        row.append(_shop_asic_unit(m))
+        if row.size() > SHOP_DATA.HISTORY_POINTS:
+            row = row.slice(row.size() - SHOP_DATA.HISTORY_POINTS)
+        hist[String(m["id"])] = row
+    player["shop_price_hist"] = hist
+
+func shop_price_history(id: String) -> Array:
+    return (player.get("shop_price_hist", {}) as Dictionary).get(id, [])
+
+# --- settlement: deliveries, restock, rivals, notes ---------------------------
+
+func _shop_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0 or infrastructure_inventory == null:
+        return
+    # Deliveries.
+    var keep: Array = []
+    for raw in shop_orders():
+        var o: Dictionary = raw
+        o["days_left"] = float(o["days_left"]) - days
+        if float(o["days_left"]) > 0.0:
+            keep.append(o)
+            continue
+        var item: Dictionary = infrastructure_inventory.item(String(o["id"]))
+        # Paid at order: credit it back for the purchase that installs it.
+        player["cash"] = float(player["cash"]) + float(item.get("price", 0.0))
+        var ok := false
+        if bool(o.get("deploy", true)):
+            ok = infrastructure_inventory.purchase_and_deploy(String(o["id"]), player, 1)
+        if not ok:
+            ok = infrastructure_inventory.purchase(String(o["id"]), player, 1)
+        if not ok:
+            player["cash"] = float(player["cash"]) - float(item.get("price", 0.0))
+        _rgn_news("DELIVERED: %s%s." % [String(item.get("name", o["id"])), " and installed" if ok and bool(o.get("deploy", true)) and bool(item.get("deployable", true)) else ", into storage"])
+    player["shop_orders"] = keep
+    # Restock sold-out items; rivals buy built-to-order stock.
+    var restock: Dictionary = player.get("shop_restock", {})
+    for res in infrastructure_inventory.catalog_resources():
+        var id := String(res.get("id"))
+        if id in SHOP_DATA.HIDDEN_ITEMS:
+            continue
+        var price := float(res.get("price"))
+        var lead := SHOP_DATA.lead_days(price)
+        var stock := shop_stock(id)
+        if stock < SHOP_DATA.shelf_stock(price):
+            restock[id] = float(restock.get(id, 0.0)) + days
+            if float(restock[id]) >= float(lead) + SHOP_DATA.RESTOCK_EXTRA_DAYS:
+                restock[id] = 0.0
+                stock += 1
+        if lead > 0 and stock > 0 and not rivals.is_empty() and randf() < SHOP_DATA.RIVAL_BUY_PER_DAY * days:
+            stock -= 1
+            if stock == 0:
+                var rival: Dictionary = rivals[randi() % rivals.size()]
+                _rgn_news("%s bought the last %s on the market. The next one is weeks away." % [String(rival.get("name", "A rival")), String(res.get("display_name"))])
+        _shop_set_stock(id, stock)
+    player["shop_restock"] = restock
+    # Equipment notes.
+    var notes: Array = []
+    for raw in shop_notes():
+        var n: Dictionary = raw
+        var months := minf(days / 30.0, float(n["months_left"]))
+        n["balance"] = float(n["balance"]) * (1.0 + float(n["rate"]) * days / 365.0)
+        var pay := minf(float(n["balance"]), float(n["monthly"]) * months)
+        n["months_left"] = float(n["months_left"]) - days / 30.0
+        if float(n["months_left"]) <= 0.0:
+            pay = float(n["balance"])
+        player["cash"] = float(player["cash"]) - pay
+        n["balance"] = float(n["balance"]) - pay
+        n["paid"] = float(n.get("paid", 0.0)) + pay
+        if float(n["balance"]) > 0.5:
+            notes.append(n)
+        else:
+            _rgn_news("PAID OFF: the equipment note on the %s." % String(n["name"]))
+    player["shop_notes"] = notes
+    _shop_history_sample()
+
+# --- site plan ---------------------------------------------------------------
+
+## Where a one-per-campus item goes: {ok, pos, rect, existing}. Only in
+## HQ City, where the campus is.
+func shop_plan(id: String) -> Dictionary:
+    if not (id in DEDICATED_POWER_ART) or not is_inside_tree():
+        return {}
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    var placed := _shop_placed_pad(id)
+    if placed != Vector2.ZERO:
+        return {"ok": true, "existing": true, "pos": placed, "rect": art.call("destination", placed), "origin": _energy_campus_origin()}
+    var pad := _find_dedicated_power_pad(id)
+    if pad == Vector2.ZERO:
+        return {"ok": false, "existing": false, "pos": _energy_campus_origin(), "rect": Rect2(), "origin": _energy_campus_origin()}
+    return {"ok": true, "existing": false, "pos": pad, "rect": art.call("destination", pad), "origin": _energy_campus_origin()}
+
+func _shop_placed_pad(id: String) -> Vector2:
+    match id:
+        OilPumpjack.ITEM_ID: return pumpjack_pad
+        GeothermalPlant.ITEM_ID: return geothermal_pad
+        LpgGeneratorArt.ITEM_ID: return lpg_pad
+        MethaneGeneratorArt.ITEM_ID: return methane_pad
+        CoalPlantArt.ITEM_ID: return coal_pad
+        DryCoolerArt.ITEM_ID: return cooler_pad
+        AiRackArt.ITEM_ID: return ai_rack_pad
+        HydroLoopArt.ITEM_ID: return hydro_loop_pad
+        SubstationArt.ITEM_ID: return substation_pad
+        BackupArt.ITEM_ID: return backup_pad
+        FuelTankArt.ITEM_ID: return fuel_tank_pad
+        TransformerArt.ITEM_ID: return kva_transformer_pad
+    return Vector2.ZERO
+
+# --- buying --------------------------------------------------------------------
+
+## Runs one catalog button. Returns the line for the status bar.
+func shop_buy(key: String, op: String, arg: int = 1) -> String:
+    var id := key.get_slice(":", 1)
+    var msg := ""
+    match op:
+        "asic_buy":
+            var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+            player["asic_model"] = id
+            msg = rgn_buy_miners(maxi(1, arg))
+            # The pick stays: the Supply Port now sells this model too.
+            if not msg.begins_with("Installed"):
+                player["asic_model"] = keep
+            elif shop_quote_pool != "":
+                for raw in player.get("asic_lots", []):
+                    if String((raw as Dictionary)["id"]) == id:
+                        (raw as Dictionary)["site"] = shop_quote_pool
+                msg += " This model now runs at %s." % shop_quote_name()
+        "used_buy":
+            msg = _shop_buy_used(id, maxi(1, arg))
+        "sell_back":
+            msg = rgn_scrap_miners(maxi(1, arg))
+            player["used_wear"] = minf(float(player.get("used_wear", 0.0)), float(player.get("machines", 0)))
+        "cooling_upgrade":
+            var before := int(player.get("cooling_level", 0))
+            _upgrade_cooling()
+            msg = "Cooling retrofit installed: level %d of 2." % int(player["cooling_level"]) if int(player["cooling_level"]) > before else "Not enough cash for the retrofit."
+        "item_deploy_buy", "item_store_buy", "item_deploy", "item_expedite", "item_finance":
+            msg = _shop_buy_item(id, op)
+        "vehicle_buy":
+            msg = vehicle_buy(id)
+        "vehicle_ride":
+            msg = vehicle_ride(id)
+        "land_claim":
+            msg = rgn_claim_site(int(id))
+        "land_lease":
+            msg = rgn_lease_site(int(id))
+        "land_buyout":
+            msg = rgn_buy_land(int(id))
+        "lot_buy":
+            msg = rgn_buy_lot(id)
+        "acq_buyout":
+            msg = acq_buyout(int(id))
+        "acq_merger":
+            msg = acq_merger(int(id))
+        "open_leaderboard":
+            open_leaderboard()
+            return ""
+        "open_stock_desk":
+            open_stock_desk()
+            return ""
+        _:
+            msg = "Nothing to do."
+    _refresh_ui()
+    return msg
+
+func _shop_buy_item(id: String, op: String) -> String:
+    var item: Dictionary = infrastructure_inventory.item(id)
+    if item.is_empty():
+        return "Unknown item."
+    var price := float(item["price"])
+    var name := String(item["name"])
+    var deploy := op != "item_store_buy"
+    if deploy and op != "item_deploy" and id in DEDICATED_POWER_ART and (not _dedicated_power_pad_available(id) or _shop_pending(id) > 0):
+        return "No clear campus pad is available. No cash was charged."
+    if op == "item_deploy":
+        var ok_d: bool = infrastructure_inventory.deploy(id, player, 1)
+        _shop_refresh_site()
+        return "Deployed a %s from storage." % name if ok_d else "Couldn't deploy it: no room on the campus."
+    var lead := shop_lead_days(id, op == "item_expedite")
+    var cost := price * (1.0 + SHOP_DATA.EXPEDITE_COST) if op == "item_expedite" else price
+    var due := cost * SHOP_DATA.FINANCE_DOWN if op == "item_finance" else cost
+    if float(player.get("cash", 0.0)) < due:
+        return "Need %s." % _rgn_money(due)
+    if op == "item_finance":
+        var rate := shop_finance_rate()
+        var principal := price * (1.0 - SHOP_DATA.FINANCE_DOWN)
+        var notes := shop_notes()
+        notes.append({"name": name, "balance": principal, "rate": rate, "months_left": float(SHOP_DATA.FINANCE_MONTHS),
+            "monthly": SHOP_DATA.monthly_payment(principal, rate, SHOP_DATA.FINANCE_MONTHS)})
+        player["shop_notes"] = notes
+        # The full price is "paid" now; the note puts the rest back.
+        player["cash"] = float(player["cash"]) + principal
+    var fin := "  Financed: %s down, %s a month for %d months." % [_rgn_money(due), _rgn_money(float(shop_notes()[-1]["monthly"])), SHOP_DATA.FINANCE_MONTHS] if op == "item_finance" else ""
+    if lead <= 0:
+        var ok := false
+        if op == "item_store_buy" or not bool(item.get("deployable", true)):
+            ok = infrastructure_inventory.purchase(id, player, 1)
+        else:
+            ok = infrastructure_inventory.purchase_and_deploy(id, player, 1)
+        if ok:
+            _shop_set_stock(id, maxi(0, shop_stock(id) - 1))
+        elif op == "item_finance":
+            player["cash"] = float(player["cash"]) - price * (1.0 - SHOP_DATA.FINANCE_DOWN)
+            var undo := shop_notes()
+            undo.pop_back()
+            player["shop_notes"] = undo
+        _shop_refresh_site()
+        if not ok:
+            return "Not done: no room to deploy it."
+        if op == "item_store_buy" and bool(item.get("deployable", true)):
+            return "Bought a %s for %s. It's in storage.%s" % [name, _rgn_money(price), fin]
+        return "Bought a %s for %s%s.%s" % [name, _rgn_money(price), " and deployed it" if bool(item.get("deployable", true)) else "", fin]
+    # Built to order: pay now, delivered (and installed) in `lead` days.
+    player["cash"] = float(player["cash"]) - cost
+    if op == "item_expedite":
+        # The premium is a cost of its own; delivery credits back the list price.
+        pass
+    var orders := shop_orders()
+    orders.append({"id": id, "days_left": float(lead), "deploy": deploy})
+    player["shop_orders"] = orders
+    _shop_set_stock(id, maxi(0, shop_stock(id) - 1))
+    _refresh_ui()
+    return "Ordered a %s for %s: delivery in %d days.%s" % [name, _rgn_money(cost), lead, fin]
+
+func _shop_refresh_site() -> void:
+    _refresh_ui()
+    if has_method("_refresh_energy_status"):
+        call("_refresh_energy_status")
+    queue_redraw()
+
+func _shop_buy_used(oid: String, count: int) -> String:
+    var offer: Dictionary = {}
+    for raw in shop_used_offers():
+        if String((raw as Dictionary)["oid"]) == oid:
+            offer = raw
+    if offer.is_empty() or int(offer["count"]) <= 0:
+        return "That lot has sold."
+    var m: Dictionary = offer["model"]
+    if _shop_cooling_needs(m) != "":
+        return "Locked: those need top-level cooling."
+    var unit_new := _shop_asic_unit(m)
+    var unit := unit_new * SHOP_DATA.used_price_share(float(offer["cond"]))
+    var n := mini(count, int(offer["count"]))
+    n = mini(n, int(floor(float(player["cash"]) / maxf(1.0, unit))))
+    if n <= 0:
+        return "Need %s a unit." % _rgn_money(unit)
+    var cash_before := float(player["cash"])
+    var machines_before := int(player["machines"])
+    var keep := String(player.get("asic_model", ASIC_DEFAULT_MODEL))
+    player["asic_model"] = String(m["id"])
+    # Buy at the new price with a top-up, then settle at the used price.
+    player["cash"] = cash_before + (unit_new - unit) * float(n) + 1.0
+    rgn_buy_miners(n)
+    player["asic_model"] = keep
+    var got := int(player["machines"]) - machines_before
+    player["cash"] = cash_before - unit * float(got)
+    if got <= 0:
+        return "No room: every machine slot or every kW is in use."
+    offer["count"] = int(offer["count"]) - got
+    player["used_wear"] = float(player.get("used_wear", 0.0)) + float(got) * (1.0 - float(offer["cond"]))
+    _refresh_ui()
+    return "Installed %s refurbished %s at %d%% condition for %s." % [_rgn_group(got), String(m["name"]), roundi(float(offer["cond"]) * 100.0), _rgn_money(unit * float(got))]
+
+# ==========================================================================
+# v0.220 Build mode: drag and drop campus buildings
+# ==========================================================================
+
+const BUILD_MODE = preload("res://scripts/build_mode.gd")
+## Each campus building keeps its pad, facing and blocked cells in variables
+## named <prefix>_pad, <prefix>_facing and <prefix>_owned_cells.
+const BUILD_PREFIX := {
+    OilPumpjack.ITEM_ID: "pumpjack",
+    GeothermalPlant.ITEM_ID: "geothermal",
+    LpgGeneratorArt.ITEM_ID: "lpg",
+    MethaneGeneratorArt.ITEM_ID: "methane",
+    CoalPlantArt.ITEM_ID: "coal",
+    DryCoolerArt.ITEM_ID: "cooler",
+    AiRackArt.ITEM_ID: "ai_rack",
+    HydroLoopArt.ITEM_ID: "hydro_loop",
+    SubstationArt.ITEM_ID: "substation",
+    BackupArt.ITEM_ID: "backup",
+    FuelTankArt.ITEM_ID: "fuel_tank",
+    TransformerArt.ITEM_ID: "kva_transformer",
+}
+## Equipment that crews must be able to walk up to.
+const BUILD_NEEDS_ACCESS := [HydroLoopArt.ITEM_ID, SubstationArt.ITEM_ID, BackupArt.ITEM_ID, FuelTankArt.ITEM_ID, TransformerArt.ITEM_ID]
+const BUILD_LOT_HALF := Vector2(1150.0, 900.0)
+const BUILD_PAN_SPEED := 760.0
+const BUILD_DRAG_PX := 14.0
+const BUILD_GRID := 48.0
+var build_layer: CanvasLayer
+var build_active := false
+var build_held := ""
+var build_from := Vector2.ZERO
+var build_from_facing := 0
+var build_ghost := Vector2.ZERO
+var build_facing := 0
+var build_pan := Vector2.ZERO
+var build_press_at := Vector2.INF
+var build_hover := ""
+var build_check: Dictionary = {}
+
+func _build_setup() -> void:
+    if is_instance_valid(build_layer):
+        return
+    build_layer = BUILD_MODE.new()
+    add_child(build_layer)
+    build_layer.call("setup", self)
+
+## Campus buildings this save can draw (all dedicated pad equipment).
+func build_ids() -> Array:
+    var out: Array = []
+    for id in BUILD_PREFIX.keys():
+        var art: GDScript = DEDICATED_POWER_ART[id]
+        if art.texture(0) != null:
+            out.append(String(id))
+    return out
+
+func build_name(id: String) -> String:
+    var info: Dictionary = infrastructure_inventory.item(id) if infrastructure_inventory != null else {}
+    return String(info.get("name", id.capitalize()))
+
+func build_pad(id: String) -> Vector2:
+    return Vector2(get(String(BUILD_PREFIX[id]) + "_pad"))
+
+func build_facing_of(id: String) -> int:
+    return int(get(String(BUILD_PREFIX[id]) + "_facing"))
+
+func build_rect(id: String, base: Vector2) -> Rect2:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.destination(base)
+
+func build_foot(id: String, base: Vector2) -> Rect2:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.ground(base)
+
+func build_texture(id: String, facing: int) -> Texture2D:
+    var art: GDScript = DEDICATED_POWER_ART[id]
+    return art.texture(facing)
+
+## Buildings standing on the campus now.
+func build_placed() -> Array:
+    var out: Array = []
+    for id in build_ids():
+        if build_pad(String(id)) != Vector2.ZERO:
+            out.append(id)
+    return out
+
+## Buildings you own but have in storage.
+func build_stored() -> Array:
+    var out: Array = []
+    if infrastructure_inventory == null:
+        return out
+    for id in build_ids():
+        if build_pad(String(id)) == Vector2.ZERO and infrastructure_inventory.stored_quantity(String(id)) > 0:
+            out.append(id)
+    return out
+
+func build_lot() -> Rect2:
+    var origin := _energy_campus_origin()
+    var lot := Rect2(origin - BUILD_LOT_HALF, BUILD_LOT_HALF * 2.0)
+    return lot.intersection(Rect2(Vector2(42.0, 42.0), WORLD_SIZE - Vector2(84.0, 84.0)))
+
+## Snaps a world point to the same 48 px pad grid the auto placer uses.
+func build_snap(world_pos: Vector2) -> Vector2:
+    if grid_nav == null:
+        return (world_pos / BUILD_GRID).floor() * BUILD_GRID
+    return grid_nav.cell_to_world(grid_nav.world_to_cell(world_pos)) + Vector2(0.0, 8.0)
+
+func _build_exclusions(id: String) -> Array[Rect2]:
+    var origin := _energy_campus_origin()
+    var out: Array[Rect2] = [
+        Rect2(origin + Vector2(-384, -332), Vector2(316, 272)),
+        Rect2(origin + Vector2(5, -326), Vector2(300, 235)),
+        Rect2(origin + Vector2(110, 107), Vector2(195, 171)),
+        Rect2(origin + Vector2(-300, 115), Vector2(190, 166)),
+    ]
+    for other in BUILD_PREFIX.keys():
+        var oid := String(other)
+        if oid == id:
+            continue
+        var pad := build_pad(oid)
+        if pad != Vector2.ZERO:
+            out.append(build_rect(oid, pad).grow(10.0))
+    out.append_array(_archive_prop_visual_bounds())
+    return out
+
+## Can `id` stand with its base at `base`? Returns {"ok": bool, "reason": text}.
+## `full` adds the crew access check, which runs a path search, so the drag
+## preview leaves it to the drop.
+func build_can_place(id: String, base: Vector2, full: bool = false) -> Dictionary:
+    if not BUILD_PREFIX.has(id) or grid_nav == null:
+        return {"ok": false, "reason": "Nothing to place."}
+    var dest := build_rect(id, base).grow(8.0)
+    if not build_lot().encloses(dest):
+        return {"ok": false, "reason": "Outside your campus lot."}
+    for existing in _build_exclusions(id):
+        if dest.intersects(existing):
+            return {"ok": false, "reason": "Overlaps another building."}
+    var foot := build_foot(id, base)
+    if foot.grow(12.0).has_point(rep_pos + Vector2(0, 43)):
+        return {"ok": false, "reason": "Your rep is standing there."}
+    for cell in _v165_cells_for_rect(dest):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_WATER:
+            return {"ok": false, "reason": "Can't build on water."}
+    var own: Array = get(String(BUILD_PREFIX[id]) + "_owned_cells")
+    for cell in _v165_cells_for_rect(foot):
+        var tile := int(art_cells.get(_world_to_art_cell(grid_nav.cell_to_world(cell)), TILE_WATER))
+        if tile == TILE_ROAD:
+            return {"ok": false, "reason": "Keep the road clear."}
+        if not grid_nav.is_walkable(cell) and not own.has(cell):
+            return {"ok": false, "reason": "Ground is taken."}
+    for raw_entity in entities:
+        var entity: Dictionary = raw_entity
+        var kind := String(entity.get("kind", ""))
+        var at := Vector2(entity.get("pos", Vector2.ZERO))
+        var half := Vector2(70.0, 65.0)
+        if WorldScale.is_building_kind(kind):
+            half = WorldScale.size_for_kind(kind) * 0.5 + Vector2(24.0, 26.0)
+        if dest.intersects(Rect2(at - half, half * 2.0)):
+            return {"ok": false, "reason": "Too close to %s." % String(entity.get("name", "a building"))}
+    if full and id in BUILD_NEEDS_ACCESS:
+        var others := _build_exclusions(id)
+        if _dedicated_equipment_approach(build_rect(id, base), base, others) == Vector2.INF:
+            return {"ok": false, "reason": "Crews couldn't reach it there."}
+    return {"ok": true, "reason": "Clear to build."}
+
+## Moves a standing building. Frees its old cells, blocks the new ones and
+## remembers the spot in the save. Returns false if the spot is not clear.
+func build_move(id: String, base: Vector2, facing: int = -1, force: bool = false) -> bool:
+    if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO:
+        return false
+    if not force and not bool(build_can_place(id, base, true).get("ok", false)):
+        return false
+    var prefix := String(BUILD_PREFIX[id])
+    var cells: Array = get(prefix + "_owned_cells")
+    for cell in cells:
+        grid_nav.set_blocked(cell, false)
+    cells.clear()
+    set(prefix + "_pad", base)
+    if facing >= 0:
+        set(prefix + "_facing", facing % 4)
+    for cell in _v165_cells_for_rect(build_foot(id, base)):
+        if grid_nav.is_walkable(cell):
+            cells.append(cell)
+            grid_nav.set_blocked(cell, true)
+    var saved: Dictionary = player.get("building_pads", {})
+    saved[id] = [base.x, base.y, build_facing_of(id)]
+    player["building_pads"] = saved
+    queue_redraw()
+    return true
+
+## Puts saved spots back after the auto placer runs (load, deploy).
+func _build_apply_saved() -> void:
+    var saved: Dictionary = player.get("building_pads", {})
+    for raw_id in saved.keys():
+        var id := String(raw_id)
+        if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO or id == build_held:
+            continue
+        var spot: Array = saved[raw_id]
+        if spot.size() < 3:
+            continue
+        var base := Vector2(float(spot[0]), float(spot[1]))
+        set(String(BUILD_PREFIX[id]) + "_facing", int(spot[2]) % 4)
+        if base != build_pad(id) and bool(build_can_place(id, base).get("ok", false)):
+            build_move(id, base, int(spot[2]))
+
+## The building whose picture is under `world_pos`, topmost first.
+func build_at(world_pos: Vector2) -> String:
+    var best := ""
+    var best_y := -INF
+    for raw in build_placed():
+        var id := String(raw)
+        var pad := build_pad(id)
+        if build_rect(id, pad).has_point(world_pos) and pad.y > best_y:
+            best = id
+            best_y = pad.y
+    return best
+
+func build_toggle() -> void:
+    if build_active:
+        build_exit()
+    else:
+        build_enter()
+
+func build_enter() -> void:
+    if build_active:
+        return
+    _build_setup()
+    build_active = true
+    build_pan = Vector2.ZERO
+    build_held = ""
+    build_hover = ""
+    build_layer.call("open")
+    _show_toast("BUILD MODE: drag a building to move it. R rotates, X stores, Esc leaves.")
+    queue_redraw()
+
+func build_exit() -> void:
+    if not build_active:
+        return
+    if build_held != "":
+        build_cancel()
+    build_active = false
+    build_pan = Vector2.ZERO
+    if is_instance_valid(camera):
+        camera.position = _screen_grid(rep_pos)
+    if is_instance_valid(build_layer):
+        build_layer.call("close")
+    queue_redraw()
+
+## Picks a standing building up so it follows the pointer.
+func build_pick(id: String) -> bool:
+    if not BUILD_PREFIX.has(id) or build_pad(id) == Vector2.ZERO:
+        return false
+    if not build_active:
+        build_enter()
+    build_held = id
+    build_hover = ""
+    build_from = build_pad(id)
+    build_from_facing = build_facing_of(id)
+    build_facing = build_from_facing
+    build_ghost = build_from
+    build_check = build_can_place(id, build_ghost)
+    _build_refresh()
+    return true
+
+## Opens build mode with `id` in hand: used by the shop catalog.
+func build_start(id: String) -> bool:
+    build_enter()
+    if build_pad(id) == Vector2.ZERO and build_stored().has(id):
+        return build_place_from_storage(id)
+    return build_pick(id)
+
+func build_hold_at(world_pos: Vector2) -> void:
+    if build_held == "":
+        build_hover = build_at(world_pos)
+        _build_refresh()
+        return
+    # The pointer holds the building by the middle of its picture.
+    var rect := build_rect(build_held, Vector2.ZERO)
+    var base := build_snap(world_pos - rect.get_center())
+    if base != build_ghost or build_check.is_empty():
+        build_ghost = base
+        build_check = build_can_place(build_held, base)
+        _build_refresh()
+
+func build_rotate() -> void:
+    if build_held == "":
+        if build_hover != "":
+            build_pick(build_hover)
+        else:
+            return
+    build_facing = (build_facing + 1) % 4
+    set(String(BUILD_PREFIX[build_held]) + "_facing", build_facing)
+    _build_refresh()
+    queue_redraw()
+
+## Drops the held building at the ghost. Returns the status line.
+func build_drop() -> String:
+    if build_held == "":
+        return ""
+    var id := build_held
+    build_check = build_can_place(id, build_ghost, true)
+    if not bool(build_check.get("ok", false)):
+        _build_refresh()
+        return "Can't build here: %s" % String(build_check.get("reason", ""))
+    build_held = ""
+    build_move(id, build_ghost, build_facing, true)
+    _build_refresh()
+    return "%s placed." % build_name(id)
+
+func build_cancel() -> void:
+    if build_held == "":
+        return
+    set(String(BUILD_PREFIX[build_held]) + "_facing", build_from_facing)
+    build_held = ""
+    build_check = {}
+    _build_refresh()
+    queue_redraw()
+
+## Returns the held building (or the one under the pointer) to storage.
+func build_store() -> String:
+    var id := build_held if build_held != "" else build_hover
+    if id == "":
+        return ""
+    if build_held != "":
+        build_cancel()
+    var ok := infrastructure_inventory.undeploy(id, player, 1)
+    build_hover = ""
+    _refresh_ui()
+    _refresh_energy_status()
+    _build_refresh()
+    return ("%s moved to storage." % build_name(id)) if ok else "Couldn't store that."
+
+## Deploys a stored building and puts it in your hand to place.
+func build_place_from_storage(id: String) -> bool:
+    if not build_stored().has(id):
+        return false
+    if not _dedicated_power_pad_available(id):
+        _show_toast("No clear spot on the campus for %s." % build_name(id))
+        return false
+    # Forget an old spot so the auto placer's pad is the starting point.
+    var saved: Dictionary = player.get("building_pads", {})
+    saved.erase(id)
+    if not infrastructure_inventory.deploy(id, player, 1):
+        return false
+    _refresh_ui()
+    _refresh_energy_status()
+    return build_pick(id)
+
+func _build_refresh() -> void:
+    if is_instance_valid(build_layer):
+        build_layer.call("refresh")
+
+func _build_process(delta: float) -> void:
+    if not build_active or not is_instance_valid(camera):
+        return
+    var pan := Vector2.ZERO
+    if get_viewport().gui_get_focus_owner() == null:
+        if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+            pan.x -= 1.0
+        if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+            pan.x += 1.0
+        if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+            pan.y -= 1.0
+        if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+            pan.y += 1.0
+    if pan != Vector2.ZERO:
+        build_pan += pan.normalized() * BUILD_PAN_SPEED * delta
+        var lot := build_lot()
+        var want := (rep_pos + build_pan).clamp(lot.position, lot.end)
+        build_pan = want - rep_pos
+        build_hold_at(get_global_mouse_position())
+        queue_redraw()
+    camera.position_smoothing_enabled = false
+    camera.position = _screen_grid(rep_pos + build_pan)
+
+## Mouse and keys while build mode is open. Returns true when used.
+func _build_input(event: InputEvent) -> bool:
+    if not build_active:
+        return false
+    if event is InputEventMouseMotion:
+        build_hold_at(get_global_mouse_position())
+        return build_held != ""
+    if event is InputEventMouseButton:
+        var mb := event as InputEventMouseButton
+        var at := get_global_mouse_position()
+        if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+            if build_held != "":
+                build_cancel()
+            else:
+                build_rotate_hover(at)
+            return true
+        if mb.button_index != MOUSE_BUTTON_LEFT:
+            return false
+        if mb.pressed:
+            build_press_at = mb.position
+            if build_held != "":
+                build_hold_at(at)
+                _build_status(build_drop())
+            else:
+                var id := build_at(at)
+                if id != "":
+                    build_pick(id)
+                    build_hold_at(at)
+            return true
+        # Releasing after a drag drops the building (drag and drop). A plain
+        # click keeps it in hand until the next click (click to move).
+        if build_held != "" and build_press_at != Vector2.INF and mb.position.distance_to(build_press_at) > BUILD_DRAG_PX:
+            build_hold_at(at)
+            _build_status(build_drop())
+        build_press_at = Vector2.INF
+        return true
+    if event is InputEventKey:
+        var k := event as InputEventKey
+        if not k.pressed or k.echo:
+            return false
+        match k.keycode:
+            KEY_ESCAPE:
+                if build_held != "":
+                    build_cancel()
+                else:
+                    build_exit()
+                return true
+            KEY_U:
+                build_exit()
+                return true
+            KEY_R:
+                build_rotate()
+                return true
+            KEY_X, KEY_DELETE:
+                _build_status(build_store())
+                return true
+            KEY_E, KEY_ENTER, KEY_SPACE:
+                if build_held != "":
+                    _build_status(build_drop())
+                return true
+    return false
+
+func build_rotate_hover(at: Vector2) -> void:
+    var id := build_at(at)
+    if id == "":
+        return
+    var facing := (build_facing_of(id) + 1) % 4
+    build_move(id, build_pad(id), facing, true)
+    _build_refresh()
+
+func _build_status(line: String) -> void:
+    if line != "" and is_instance_valid(build_layer):
+        build_layer.call("set_status", line)
+
+func _build_from_menu() -> void:
+    if is_instance_valid(drawer_panel) and drawer_panel.visible:
+        _toggle_drawer()
+    build_enter()
+
+# ==========================================================================
+# v0.221 Valuation, the financial leaderboard, acquisitions and land listings
+# ==========================================================================
+
+const VALUATION = preload("res://systems/company_valuation.gd")
+const LEADERBOARD = preload("res://scripts/leaderboard.gd")
+const LOT_CATALOG_221 = preload("res://scripts/lot_catalog.gd")
+const REGION_CATALOG_221 = preload("res://scripts/region_catalog.gd")
+const COMPANY_COLORS := [Color("ff5a7a"), Color("5ab0ff"), Color("ffb347"), Color("b48cff"), Color("4fe0c0"),
+    Color("ff7a1a"), Color("9ae66e"), Color("ffd84d"), Color("6ad0ff"), Color("ff8ad8")]
+var leaderboard: CanvasLayer
+## Tests set this in [0, 1) to make the merger vote predictable.
+var acq_roll_override := -1.0
+
+func company_color(idx: int) -> Color:
+    if idx < 0:
+        return Color("64ff8c")
+    var profile := int((rivals[idx] as Dictionary).get("profile_idx", idx))
+    return COMPANY_COLORS[posmod(profile, COMPANY_COLORS.size())]
+
+## Region sites a rival holds.
+func val_rival_sites(idx: int) -> Array:
+    var out: Array = []
+    for s in range(rgn_sites.size()):
+        if int((rgn_sites[s] as Dictionary).get("rival_owner", -1)) == idx:
+            out.append(s)
+    return out
+
+func _val_notes_debt() -> float:
+    var t := 0.0
+    for n in shop_notes():
+        t += float((n as Dictionary).get("balance", 0.0))
+    return t
+
+## Books and market value of one company: idx -1 is you, else a rival.
+func val_company(idx: int) -> Dictionary:
+    var out := {}
+    if idx < 0:
+        if player.is_empty():
+            return {}
+        _asic_sync()
+        var cash := float(player.get("cash", 0.0))
+        var debt := float(player.get("debt", 0.0)) + _val_notes_debt()
+        var standing := rgn_company_standing()
+        var daily := float(_scaled_financial_preview(1.0).get("profit", 0.0))
+        var sites := 0
+        for s in rgn_sites:
+            if bool((s as Dictionary).get("claimed", false)):
+                sites += 1
+        out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value(), "daily": daily,
+            "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
+            "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
+            "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
+    else:
+        var r: Dictionary = rivals[idx]
+        _asic_rival_sync(r)
+        var pos := _v193_rival_position(r)
+        var frontier := _asic_frontier()
+        var fleet := 0.0
+        var th := 0.0
+        for raw in r.get("asic_lots", []):
+            var lot: Dictionary = raw
+            th += float(lot["count"]) * float(lot["th"])
+            fleet += float(lot["count"]) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), frontier)
+        var sites := val_rival_sites(idx)
+        var cash := float(r.get("cash", 0.0))
+        var btc := float(r.get("sats", 0.0)) / SATS_PER_BTC
+        var assets := maxf(0.0, cash) + btc * btc_price + fleet * 0.70 + float(r.get("mw", 0.0)) * 90000.0 \
+            + float(r.get("acres", 0.0)) * land_price_per_acre + float(sites.size()) * VALUATION.SITE_CLAIM_VALUE
+        var daily := RunEconomy.lots_margin(r.get("asic_lots", []), float(r.get("mw", 0.0)) * 1000.0, float(r.get("debt", 0.0)),
+            btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _econ_rival_power(r))
+        if bool(r.get("receivership", false)):
+            daily = minf(daily, 0.0)
+        out = {"idx": idx, "name": String(r.get("name", "Rival")), "is_player": false, "cash": cash, "debt": float(r.get("debt", 0.0)),
+            "btc": btc, "assets": assets, "daily": daily, "band": String(pos["band"]), "reason": String(pos["reason"]),
+            "th": th, "mw": float(r.get("mw", 0.0)), "acres": float(r.get("acres", 0.0)), "machines": int(r.get("machines", 0)),
+            "sites": sites.size(), "lots": 0, "merged": bool(r.get("merged", false)), "acquired_by": int(r.get("acquired_by", -1)),
+            "fleet_jth": CompanyStanding.fleet_jth(r.get("asic_lots", [])), "founder": String(_founder(r)["name"])}
+    var shares := stock_shares() if idx < 0 else val_rival_shares(idx)
+    out.merge(VALUATION.value(float(out["assets"]), float(out["debt"]), float(out["cash"]), float(out["daily"]), String(out["band"]), shares))
+    if idx < 0:
+        # v0.223 The market's reaction to your latest name change.
+        var mood := brand_sentiment() * brand_rep_mult()
+        out["price"] = float(out["price"]) * mood
+        out["mcap"] = float(out["mcap"]) * mood
+    out["shares"] = shares
+    out["monthly"] = float(out["daily"]) * 30.0
+    var hist: Array = val_history(idx)
+    out["change_30"] = VALUATION.change(float(out["mcap"]), float(hist[-1]) if not hist.is_empty() else 0.0)
+    out["change_365"] = VALUATION.change(float(out["mcap"]), float(hist[maxi(0, hist.size() - 12)]) if not hist.is_empty() else 0.0)
+    return out
+
+func _val_key(idx: int) -> String:
+    return "p" if idx < 0 else "r%d" % idx
+
+func val_history(idx: int) -> Array:
+    var rows: Dictionary = (player.get("val_hist", {}) as Dictionary).get("rows", {})
+    return rows.get(_val_key(idx), [])
+
+## Takes a valuation sample every 30 campaign days (settlement calls this).
+func val_sample(force: bool = false) -> void:
+    if player.is_empty():
+        return
+    var h: Dictionary = player.get("val_hist", {"day": -1000.0, "rows": {}})
+    if not force and elapsed_campaign_days - float(h.get("day", -1000.0)) < VALUATION.HISTORY_DAYS:
+        return
+    h["day"] = elapsed_campaign_days
+    var rows: Dictionary = h.get("rows", {})
+    for idx in range(-1, rivals.size()):
+        if idx >= 0 and bool((rivals[idx] as Dictionary).get("merged", false)):
+            continue
+        var key := _val_key(idx)
+        var series: Array = rows.get(key, [])
+        series.append(float(val_company(idx)["mcap"]))
+        while series.size() > VALUATION.HISTORY_POINTS:
+            series.pop_front()
+        rows[key] = series
+    h["rows"] = rows
+    player["val_hist"] = h
+
+## Every company, biggest market cap first. Companies already bought out
+## come last.
+func val_table() -> Array:
+    var live: Array = []
+    var gone: Array = []
+    for idx in range(-1, rivals.size()):
+        var row := val_company(idx)
+        if row.is_empty():
+            continue
+        if bool(row["merged"]):
+            gone.append(row)
+        else:
+            live.append(row)
+    live.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mcap"]) > float(b["mcap"]))
+    for i in range(live.size()):
+        (live[i] as Dictionary)["rank"] = i + 1
+    return live + gone
+
+## Your rank by market cap and your share of the industry's value.
+func val_summary() -> Dictionary:
+    var total := 0.0
+    var mine := 0.0
+    var rank := 0
+    for row in val_table():
+        if bool(row["merged"]):
+            continue
+        total += float(row["mcap"])
+        if bool(row["is_player"]):
+            mine = float(row["mcap"])
+            rank = int(row["rank"])
+    return {"rank": rank, "mcap": mine, "share": mine / total * 100.0 if total > 0.0 else 0.0, "total": total}
+
+func open_leaderboard() -> void:
+    if not is_instance_valid(leaderboard):
+        leaderboard = LEADERBOARD.new()
+        add_child(leaderboard)
+        leaderboard.call("setup", self)
+    if is_instance_valid(shop_catalog) and shop_catalog.visible:
+        shop_catalog.call("close_catalog")
+    leaderboard.call("open")
+
+# --- acquisitions -----------------------------------------------------------
+
+func acq_list() -> Array:
+    return player.get("acquisitions", [])
+
+## Prices to buy rival idx, and whether you can: {} if it's gone.
+func acq_quote(idx: int) -> Dictionary:
+    if idx < 0 or idx >= rivals.size() or bool((rivals[idx] as Dictionary).get("merged", false)):
+        return {}
+    var r: Dictionary = rivals[idx]
+    var v := val_company(idx)
+    var fire := _v193_fire_sale_factor(r)
+    var keep := v193_merge_target
+    v193_merge_target = -1
+    var culture := _merger_cost_multiplier()
+    v193_merge_target = keep
+    var n := acq_list().size()
+    var tender := VALUATION.tender_price(float(v["mcap"]), fire, culture, n)
+    var merger := VALUATION.merger_price(float(v["mcap"]), fire, culture, n)
+    var chance := clampf(_merger_acceptance_chance(r, merger) * VALUATION.MERGER_ODDS, 1.0, VALUATION.MERGER_ODDS_CAP)
+    var stake := stock_stake_share(idx)
+    if stake > 0.0:
+        tender *= 1.0 - stake
+        merger *= 1.0 - stake
+    if stake >= VALUATION.CONTROL_STAKE:
+        chance = 100.0
+    var offers: Dictionary = player.get("acq_offers", {})
+    var wait := maxf(0.0, float(offers.get(_val_key(idx), -1000.0)) + VALUATION.MERGER_COOLDOWN_DAYS - elapsed_campaign_days)
+    var cash := float(player.get("cash", 0.0))
+    return {"idx": idx, "name": String(r["name"]), "mcap": float(v["mcap"]), "tender": tender, "merger": merger,
+        "chance": chance, "fire": fire < 1.0, "stake": stake, "antitrust": VALUATION.antitrust(n), "wait": wait,
+        "their_cash": float(v["cash"]), "their_debt": float(v["debt"]),
+        "net_tender": tender - float(v["cash"]) + float(v["debt"]),
+        "can_tender": cash >= tender, "can_merge": cash >= merger and wait <= 0.0}
+
+## Hostile buyout: pay the tender price and the company is yours.
+func acq_buyout(idx: int) -> String:
+    var q := acq_quote(idx)
+    if q.is_empty():
+        return "That company is no longer for sale."
+    if not bool(q["can_tender"]):
+        return "Need %s cash to buy out %s (you have %s)." % [_rgn_money(float(q["tender"])), String(q["name"]), _rgn_money(float(player.get("cash", 0.0)))]
+    return _acq_take(idx, float(q["tender"]), "buyout")
+
+## Friendly merger: cheaper, but their board votes. One offer a month each.
+func acq_merger(idx: int) -> String:
+    var q := acq_quote(idx)
+    if q.is_empty():
+        return "That company is no longer for sale."
+    if float(q["wait"]) > 0.0:
+        return "%s's board won't hear another offer for %d days." % [String(q["name"]), int(ceil(float(q["wait"])))]
+    if float(player.get("cash", 0.0)) < float(q["merger"]):
+        return "Need %s cash to make a merger offer to %s." % [_rgn_money(float(q["merger"])), String(q["name"])]
+    var offers: Dictionary = player.get("acq_offers", {})
+    offers[_val_key(idx)] = elapsed_campaign_days
+    player["acq_offers"] = offers
+    var roll := acq_roll_override if acq_roll_override >= 0.0 else randf()
+    if roll * 100.0 >= float(q["chance"]):
+        _v165_set_rival_relationship(idx, _v165_rival_relationship(idx) - 5)
+        _v193_post("%s's board rejects a merger offer from %s" % [String(q["name"]), String(player.get("name", "a rival"))])
+        return "REJECTED: %s's board voted it down (%.0f%% chance). Try again in %d days, or buy them out." % [String(q["name"]), float(q["chance"]), int(VALUATION.MERGER_COOLDOWN_DAYS)]
+    return _acq_take(idx, float(q["merger"]), "merger")
+
+## Folds rival idx into your company: cash, debt, BTC, fleet, power, land
+## and their region sites.
+func _acq_take(idx: int, paid: float, how: String) -> String:
+    var r: Dictionary = rivals[idx]
+    _asic_rival_sync(r)
+    var name := String(r["name"])
+    var got_cash := float(r.get("cash", 0.0))
+    var got_debt := float(r.get("debt", 0.0))
+    var got_machines := int(r.get("machines", 0))
+    player["cash"] = float(player["cash"]) - paid + maxf(0.0, got_cash)
+    player["debt"] = float(player.get("debt", 0.0)) + got_debt + maxf(0.0, -got_cash)
+    player["sats"] = float(player.get("sats", 0.0)) + float(r.get("sats", 0.0))
+    player["mw"] = float(player.get("mw", 0.0)) + float(r.get("mw", 0.0))
+    player["acres"] = float(player.get("acres", 0.0)) + float(r.get("acres", 0.0))
+    var sites := val_rival_sites(idx)
+    for s in sites:
+        var site: Dictionary = rgn_sites[s]
+        site.erase("rival_owner")
+        site["claimed"] = true
+        site["land"] = "own"
+        site["acres"] = RGN_SITE_CLAIM_ACRES
+        site["bought_from"] = name
+        rgn_sites[s] = site
+        player["acres"] = float(player["acres"]) + RGN_SITE_CLAIM_ACRES
+    var sub_model := _asic_rival_main_lot(r).duplicate()
+    if got_machines > 0:
+        _asic_begin_intake(_asic_rival_main_lot(r))
+        player["machines"] = int(player.get("machines", 0)) + got_machines
+        _asic_end_intake()
+    # Their machines come with their racks: make room if your halls are full.
+    var short := int(player["machines"]) - ModularMiningHall.machine_slots(player)
+    if short > 0:
+        player["machine_capacity"] = int(player.get("machine_capacity", 0)) + short
+    r["merged"] = true
+    r["receivership"] = false
+    r["acquired_by"] = -2
+    rivals[idx] = r
+    _sub_create(idx, name, sub_model, paid, got_machines, float(r.get("mw", 0.0)), float(r.get("acres", 0.0)), sites)
+    var stock: Dictionary = stock_state()
+    (stock["stakes"] as Dictionary).erase(_val_key(idx))
+    (stock["cost"] as Dictionary).erase(_val_key(idx))
+    (stock["marks"] as Dictionary).erase(_val_key(idx))
+    var deals: Array = acq_list()
+    deals.append({"idx": idx, "name": name, "paid": paid, "how": how, "day": elapsed_campaign_days,
+        "machines": got_machines, "sites": sites.size()})
+    player["acquisitions"] = deals
+    var headline := "%s %s %s for %s" % [String(player.get("name", "You")).to_upper(), "ACQUIRES" if how == "buyout" else "MERGES WITH", name, _v193_short(paid)]
+    _v193_post(headline)
+    _founder_on_buyout(idx, paid)
+    _run_check_goal()
+    _refresh_ui()
+    queue_redraw()
+    var parts: Array = ["+%s miners" % _rgn_group(got_machines), "%.1f MW" % float(r.get("mw", 0.0))]
+    if float(r.get("sats", 0.0)) > 0.0:
+        parts.append("%.2f BTC" % (float(r["sats"]) / SATS_PER_BTC))
+    if sites.size() > 0:
+        parts.append("%d site%s" % [sites.size(), "" if sites.size() == 1 else "s"])
+    parts.append("%s cash" % _v193_short(got_cash))
+    parts.append("%s debt" % _v193_short(got_debt))
+    return "%s %s for %s: %s." % ["BOUGHT OUT" if how == "buyout" else "MERGER ACCEPTED:", name, _v193_short(paid), ", ".join(parts)]
+
+# --- shop entries: companies ----------------------------------------------------
+
+func _shop_company_entries() -> Array:
+    var out: Array = []
+    for idx in range(rivals.size()):
+        var r: Dictionary = rivals[idx]
+        var mine := int(r.get("acquired_by", -1)) == -2
+        if bool(r.get("merged", false)) and not mine:
+            continue
+        var v := val_company(idx)
+        var q := acq_quote(idx)
+        var specs: Array = [
+            ["Market cap", _v193_short(float(v["mcap"]))],
+            ["Share price", "$%.2f" % float(v["price"])],
+            ["Book value", _v193_short(float(v["book"]))],
+            ["Cash  /  debt", "%s  /  %s" % [_v193_short(float(v["cash"])), _v193_short(float(v["debt"]))]],
+            ["BTC held", "%.2f BTC" % float(v["btc"])],
+            ["Fleet", "%s miners  •  %s" % [_rgn_group(int(v["machines"])), _val_hash(float(v["th"]))]],
+            ["Power  /  land", "%.1f MW  /  %s" % [float(v["mw"]), UNITS.land(float(v["acres"]), 0)]],
+            ["Region sites", str(int(v["sites"]))],
+            ["Profit / month", _v193_short(float(v["monthly"]))],
+            ["P/E", "%.1f×" % float(v["pe"]) if float(v["pe"]) > 0.0 else "n/a (losing money)"],
+            ["Standing", String(v["band"])],
+        ]
+        var actions: Array = []
+        var lock := ""
+        var price := float(v["mcap"])
+        if not q.is_empty():
+            price = float(q["tender"])
+            actions.append({"label": "BUY OUT  %s" % _v193_short(float(q["tender"])), "op": "acq_buyout", "arg": 0, "enabled": bool(q["can_tender"])})
+            var m_label := "MERGER OFFER  %s  (%.0f%%)" % [_v193_short(float(q["merger"])), float(q["chance"])]
+            if float(q["wait"]) > 0.0:
+                m_label = "MERGER: wait %dd" % int(ceil(float(q["wait"])))
+            actions.append({"label": m_label, "op": "acq_merger", "arg": 0, "enabled": bool(q["can_merge"])})
+            if not bool(q["can_tender"]):
+                lock = "Need %s cash to buy out (you have %s)." % [_v193_short(float(q["tender"])), _v193_short(float(player.get("cash", 0.0)))]
+        actions.append({"label": "LEADERBOARD", "op": "open_leaderboard", "arg": 0, "enabled": true})
+        actions.append({"label": "STOCK DESK", "op": "open_stock_desk", "arg": 0, "enabled": true})
+        var desc := "Founded by %s. %s Buying it out costs market cap plus a %d%% control premium%s, and you take over its cash, debt, BTC, miners, power, land and region sites. A merger offer is cheaper but the board votes on it." % [
+            String(v["founder"]), String(v.get("reason", "")) + "." if String(v.get("reason", "")) != "" else "", int(VALUATION.CONTROL_PREMIUM * 100.0),
+            " (fire-sale discount: they're distressed)" if not q.is_empty() and bool(q["fire"]) else ""]
+        var owned := "Yours: acquired." if mine else "Independent  •  rank #%d by market cap." % _val_rank(idx)
+        out.append({"key": "company:%d" % idx, "kind": "company", "id": str(idx), "cat": "COMPANIES", "name": String(r["name"]),
+            "price": 0.0 if mine else price, "art": "company", "color": company_color(idx), "band": String(v["band"]),
+            "tag": "Mcap %s  •  %s" % [_v193_short(float(v["mcap"])), String(v["band"])],
+            "specs": specs, "desc": desc, "lock": "" if mine else lock, "needs": "",
+            "next": "" if mine or q.is_empty() or float(q["antitrust"]) <= 1.0 else "Each company you own adds %d%% to the next buyout price." % int(VALUATION.ANTITRUST_STEP * 100.0),
+            "owned": owned, "owned_count": 1 if mine else 0, "actions": [] if mine else actions})
+    return out
+
+func _val_rank(idx: int) -> int:
+    for row in val_table():
+        if int(row["idx"]) == idx:
+            return int(row.get("rank", 0))
+    return 0
+
+func _val_hash(th: float) -> String:
+    if th >= 1000000.0:
+        return "%.2f EH/s" % (th / 1000000.0)
+    if th >= 1000.0:
+        return "%.1f PH/s" % (th / 1000.0)
+    return "%.0f TH/s" % th
+
+# --- shop entries: land and lots ------------------------------------------------
+
+func _shop_region_name(region_id: String) -> String:
+    var reg: Dictionary = REGION_CATALOG_221.REGIONS.get(region_id, {})
+    return String(reg.get("name", region_id.capitalize()))
+
+func _shop_land_entries() -> Array:
+    var out: Array = []
+    var cash := float(player.get("cash", 0.0))
+    for i in range(mini(rgn_sites.size(), REGION_CATALOG_221.site_count())):
+        var site: Dictionary = rgn_sites[i]
+        var d: Dictionary = REGION_CATALOG_221.site_def(i)
+        var claimed := bool(site.get("claimed", false))
+        var owner := _econ_site_owner(i)
+        var cost := rgn_claim_cost(i) + (rgn_site_buyout_price(i) if owner >= 0 else 0.0)
+        var lease := rgn_lease_quote(i)
+        var specs: Array = [
+            ["Region", _shop_region_name(String(d.get("region", "")))],
+            ["Land", UNITS.land(RGN_SITE_CLAIM_ACRES, 0) + " to start"],
+            ["Power", "$%.3f/kWh  (%.0f%% of market)" % [rgn_site_power_cost(i), float(d.get("power", 1.0)) * 100.0]],
+            ["Grid included", RGN_SITES.format_mw(float(d.get("grid_mw", RGN_SITES.STARTING_GRID_LIMIT_MW)))],
+            ["Room to grow", RGN_SITES.format_mw(rgn_site_cap(i))],
+            ["Uptime", "%+.1f%%" % (float(d.get("uptime", 0.0)) * 100.0)],
+            ["Build cost", "%.0f%% of normal" % (float(d.get("capex", 1.0)) * 100.0)],
+            ["Seller", _founder_tag(rivals[owner]) if owner >= 0 else String(d.get("seller", ""))],
+        ]
+        var actions: Array = []
+        var owned_text := "For sale."
+        if claimed:
+            var kind := _rgn_land_kind(i)
+            owned_text = "Yours (%s): %s, %s built." % ["freehold" if kind == "own" else "ground lease", UNITS.land(rgn_site_acres(i), 0), RGN_SITES.format_mw(rgn_site_mw(i))]
+            if kind == "lease":
+                actions.append({"label": "BUY THE LAND  %s" % _v193_short(rgn_land_value(i) * (1.0 - _rgn_land_discount())), "op": "land_buyout", "arg": 0,
+                    "enabled": cash >= rgn_land_value(i) * (1.0 - _rgn_land_discount())})
+        else:
+            actions.append({"label": "BUY  %s" % _v193_short(cost), "op": "land_claim", "arg": 0, "enabled": cash >= cost})
+            actions.append({"label": "LEASE  %s + rent" % _v193_short(float(lease["fee"])), "op": "land_lease", "arg": 0, "enabled": cash >= float(lease["fee"]) and owner < 0})
+            if owner >= 0:
+                owned_text = "Owned by %s: they sell at a premium." % String(rivals[owner]["name"])
+        out.append({"key": "site:%d" % i, "kind": "land", "id": str(i), "cat": "LAND", "name": "%s  (mining site)" % String(d["name"]).capitalize(),
+            "price": cost, "art": "land_site", "color": Color(d.get("detail", d.get("ground", Color("8a7b48")))), "biome": String(d.get("id", "")),
+            "tag": "%s  •  $%.3f/kWh" % [_shop_region_name(String(d.get("region", ""))), rgn_site_power_cost(i)],
+            "specs": specs, "desc": String(d.get("note", "")) + " Build containers and halls here, from 1 MW up.",
+            "lock": "", "needs": "", "next": "After buying, build modules on the region map (T to travel).",
+            "owned": owned_text, "owned_count": 1 if claimed else 0, "actions": actions})
+    for raw in LOT_CATALOG_221.all_lots():
+        var lot: Dictionary = raw
+        var id := String(lot["id"])
+        var owned := rgn_lot_owned(id)
+        var price := rgn_lot_price(id)
+        var best := rgn_lot_best(id)
+        var q := rgn_biz_quote(id, best)
+        var specs: Array = [
+            ["Region", _shop_region_name(String(lot["region"]))],
+            ["Land", UNITS.land(rgn_lot_acres(id))],
+            ["Owner", String(lot["owner"])],
+            ["Location premium", "%.1f× land market" % float(lot.get("mult", 1.0))],
+            ["Best business", "%s  (%s/mo net)" % [String(q.get("name", best)), _v193_short(float(q.get("net", 0.0)))]],
+        ]
+        var actions: Array = []
+        var owned_text := "For sale."
+        if owned:
+            var st := rgn_lot_state(id)
+            owned_text = "Yours: %s." % (("running %s Lv%d" % [String(LOT_CATALOG_221.business(String(st["biz"])).get("name", st["biz"])), int(st["level"])]) if String(st["biz"]) != "" else "empty, ready to build")
+        else:
+            actions.append({"label": "BUY LOT  %s" % _v193_short(price), "op": "lot_buy", "arg": 0, "enabled": cash >= price})
+        out.append({"key": "lot:" + id, "kind": "lot", "id": id, "cat": "LAND", "name": "%s  (lot %s)" % [String(lot["name"]), id],
+            "price": price, "art": "land_lot", "color": Color("5f9b4c"), "tag": "%s  •  %s" % [_shop_region_name(String(lot["region"])), UNITS.land(rgn_lot_acres(id))],
+            "specs": specs, "desc": "Open land for one business: a diner, repair shop, offices, freight depot, greenhouse, solar farm, batteries, AI hall or hosting yard. It earns every day once built.",
+            "lock": "", "needs": "", "next": "Build a business on it from the region map.",
+            "owned": owned_text, "owned_count": 1 if owned else 0, "actions": actions})
+    return out
+
+func _shop_slots_221() -> int:
+    return ModularMiningHall.machine_slots(player)
+
+# ==========================================================================
+# v0.222 The stock market (IPO, offerings, buybacks, stakes, raiders) and
+# subsidiaries (rename, fold in, sell off)
+# ==========================================================================
+
+const STOCK_DESK = preload("res://scripts/stock_desk.gd")
+var stock_desk: CanvasLayer
+## Tests set this in [0, 1) to force (0) or block (0.99) a raid.
+var stock_raid_roll_override := -1.0
+
+func open_stock_desk(tab: String = "") -> void:
+    if not is_instance_valid(stock_desk):
+        stock_desk = STOCK_DESK.new()
+        add_child(stock_desk)
+        stock_desk.call("setup", self)
+    for layer in [shop_catalog, leaderboard]:
+        if is_instance_valid(layer) and (layer as CanvasLayer).visible:
+            (layer as CanvasLayer).call("close_catalog" if layer == shop_catalog else "close")
+    stock_desk.call("open", tab)
+
+## Your listing and holdings. shares: all your shares; insider: yours (the
+## founders'); holders: rival stakes in you; stakes / cost / marks: your
+## shares in rivals, what they cost, and their last price.
+func stock_state() -> Dictionary:
+    if not player.has("stock"):
+        player["stock"] = {"public": false, "shares": 1000000.0, "insider": 1000000.0, "holders": {}, "ipo_day": -1.0,
+            "last_issue": -1000.0, "bid": {}, "board": {}, "stakes": {}, "cost": {}, "marks": {}, "days": 0.0}
+    return player["stock"]
+
+func stock_shares() -> float:
+    return float(stock_state()["shares"])
+
+func stock_public() -> bool:
+    return bool(stock_state()["public"])
+
+func stock_held_by_rivals() -> float:
+    var t := 0.0
+    for v in (stock_state()["holders"] as Dictionary).values():
+        t += float(v)
+    return t
+
+func stock_insider_share() -> float:
+    return float(stock_state()["insider"]) / maxf(1.0, stock_shares())
+
+## Shares the public trades (not yours, not a rival's).
+func stock_float() -> float:
+    return maxf(0.0, stock_shares() - float(stock_state()["insider"]) - stock_held_by_rivals())
+
+func stock_price() -> float:
+    return float(val_company(-1)["price"])
+
+## Who owns you: [{name, shares, share, kind}].
+func stock_holders() -> Array:
+    var st := stock_state()
+    var total := stock_shares()
+    var out: Array = [{"name": "%s (founders)" % String(player.get("name", "You")), "shares": float(st["insider"]), "share": float(st["insider"]) / total, "kind": "insider", "idx": -1}]
+    for key in (st["holders"] as Dictionary).keys():
+        var idx := int(String(key).substr(1))
+        var n := float(st["holders"][key])
+        out.append({"name": String(rivals[idx]["name"]), "shares": n, "share": n / total, "kind": "rival", "idx": idx})
+    if stock_public():
+        out.append({"name": "Public float", "shares": stock_float(), "share": stock_float() / total, "kind": "public", "idx": -1})
+    return out
+
+# --- going public ------------------------------------------------------------------
+
+## {ok, why, float, new_shares, price, raise}
+func stock_ipo_quote(i: int) -> Dictionary:
+    var f := float(VALUATION.IPO_FLOATS[clampi(i, 0, VALUATION.IPO_FLOATS.size() - 1)])
+    var v := val_company(-1)
+    var n := VALUATION.ipo_new_shares(stock_shares(), f)
+    var price := float(v["price"]) * (1.0 - VALUATION.IPO_DISCOUNT)
+    var raise := n * price * (1.0 - VALUATION.IPO_FEE)
+    var why := ""
+    if stock_public():
+        why = "You're already listed."
+    elif float(v["mcap"]) < VALUATION.IPO_MIN_MCAP:
+        why = "Banks list miners worth %s or more (you: %s)." % [_v193_short(VALUATION.IPO_MIN_MCAP), _v193_short(float(v["mcap"]))]
+    elif not String(v["band"]) in VALUATION.IPO_BANDS:
+        why = "Your books look %s; banks want STABLE or better." % String(v["band"])
+    return {"ok": why == "", "why": why, "float": f, "new_shares": n, "price": price, "raise": raise}
+
+func stock_ipo(i: int) -> String:
+    var q := stock_ipo_quote(i)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var st := stock_state()
+    st["public"] = true
+    st["shares"] = stock_shares() + float(q["new_shares"])
+    st["ipo_day"] = elapsed_campaign_days
+    st["last_issue"] = elapsed_campaign_days
+    player["cash"] = float(player["cash"]) + float(q["raise"])
+    var line := "%s GOES PUBLIC: %.0f%% float at $%.2f a share raises %s" % [String(player.get("name", "You")).to_upper(), float(q["float"]) * 100.0, float(q["price"]), _v193_short(float(q["raise"]))]
+    _v193_post(line)
+    _refresh_ui()
+    return "IPO DONE: sold %.0f%% of the company at $%.2f a share and raised %s after fees. You still own %.0f%%." % [float(q["float"]) * 100.0, float(q["price"]), _rgn_money(float(q["raise"])), stock_insider_share() * 100.0]
+
+## {ok, why, new_shares, price, raise, insider_after}
+func stock_issue_quote(i: int) -> Dictionary:
+    var size := float(VALUATION.ISSUE_SIZES[clampi(i, 0, VALUATION.ISSUE_SIZES.size() - 1)])
+    var n := stock_shares() * size
+    var price := stock_price() * (1.0 - VALUATION.ISSUE_DISCOUNT)
+    var wait := float(stock_state()["last_issue"]) + VALUATION.ISSUE_COOLDOWN_DAYS - elapsed_campaign_days
+    var why := ""
+    if not stock_public():
+        why = "Go public first."
+    elif wait > 0.0:
+        why = "Investors won't take more stock for %d days." % int(ceil(wait))
+    return {"ok": why == "", "why": why, "size": size, "new_shares": n, "price": price, "raise": n * price * (1.0 - VALUATION.ISSUE_FEE),
+        "insider_after": float(stock_state()["insider"]) / (stock_shares() + n)}
+
+func stock_issue(i: int) -> String:
+    var q := stock_issue_quote(i)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var st := stock_state()
+    st["shares"] = stock_shares() + float(q["new_shares"])
+    st["last_issue"] = elapsed_campaign_days
+    player["cash"] = float(player["cash"]) + float(q["raise"])
+    _v193_post("%s sells %s new shares, raising %s" % [String(player.get("name", "You")), _rgn_group(int(q["new_shares"])), _v193_short(float(q["raise"]))])
+    _refresh_ui()
+    return "OFFERING DONE: %s new shares at $%.2f raised %s. You now own %.1f%%." % [_rgn_group(int(q["new_shares"])), float(q["price"]), _rgn_money(float(q["raise"])), stock_insider_share() * 100.0]
+
+func stock_buyback_quote(i: int) -> Dictionary:
+    var size := float(VALUATION.BUYBACK_SIZES[clampi(i, 0, VALUATION.BUYBACK_SIZES.size() - 1)])
+    var n := minf(stock_shares() * size, stock_float())
+    var price := stock_price() * (1.0 + VALUATION.BUYBACK_PREMIUM)
+    var why := ""
+    if not stock_public():
+        why = "You're private: there are no public shares to buy."
+    elif n < 1.0:
+        why = "No public shares left to buy."
+    elif float(player.get("cash", 0.0)) < n * price:
+        why = "Need %s cash." % _rgn_money(n * price)
+    return {"ok": why == "", "why": why, "shares": n, "price": price, "cost": n * price,
+        "insider_after": float(stock_state()["insider"]) / maxf(1.0, stock_shares() - n)}
+
+func stock_buyback(i: int) -> String:
+    var q := stock_buyback_quote(i)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    stock_state()["shares"] = stock_shares() - float(q["shares"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    _refresh_ui()
+    return "BUYBACK DONE: retired %s shares for %s. You now own %.1f%%." % [_rgn_group(int(q["shares"])), _rgn_money(float(q["cost"])), stock_insider_share() * 100.0]
+
+# --- your stakes in rivals ------------------------------------------------------------
+
+func stock_stake_shares(idx: int) -> float:
+    return float((stock_state()["stakes"] as Dictionary).get(_val_key(idx), 0.0))
+
+func stock_stake_share(idx: int) -> float:
+    if idx < 0 or idx >= rivals.size():
+        return 0.0
+    return stock_stake_shares(idx) / val_rival_shares(idx)
+
+## Market value of every stake you hold, at its last price.
+func stock_stakes_value() -> float:
+    if player.is_empty() or not player.has("stock"):
+        return 0.0
+    var st: Dictionary = player["stock"]
+    var t := 0.0
+    for key in (st["stakes"] as Dictionary).keys():
+        t += float(st["stakes"][key]) * float((st["marks"] as Dictionary).get(key, 0.0))
+    return t
+
+## Re-prices your stakes (monthly, and whenever the desk opens).
+func stock_mark_all() -> void:
+    var st := stock_state()
+    for key in (st["stakes"] as Dictionary).keys():
+        var idx := int(String(key).substr(1))
+        if idx >= 0 and idx < rivals.size() and not bool(rivals[idx].get("merged", false)):
+            st["marks"][key] = float(val_company(idx)["price"])
+
+## {ok, why, shares, price, cost, after}
+func stock_stake_quote(idx: int, i: int) -> Dictionary:
+    var size := float(VALUATION.STAKE_SIZES[clampi(i, 0, VALUATION.STAKE_SIZES.size() - 1)])
+    if idx < 0 or idx >= rivals.size() or bool(rivals[idx].get("merged", false)):
+        return {"ok": false, "why": "Not listed.", "shares": 0.0, "price": 0.0, "cost": 0.0, "after": 0.0}
+    var total := val_rival_shares(idx)
+    var have := stock_stake_shares(idx)
+    var n := minf(total * size, total * 0.999 - have)
+    var after := (have + n) / total
+    var price := VALUATION.stake_buy_price(float(val_company(idx)["price"]), after)
+    var why := ""
+    if n <= 0.0:
+        why = "You own it all."
+    elif float(player.get("cash", 0.0)) < n * price:
+        why = "Need %s cash." % _rgn_money(n * price)
+    return {"ok": why == "", "why": why, "shares": n, "price": price, "cost": n * price, "after": after}
+
+func stock_buy_stake(idx: int, i: int) -> String:
+    var q := stock_stake_quote(idx, i)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var st := stock_state()
+    var key := _val_key(idx)
+    st["stakes"][key] = stock_stake_shares(idx) + float(q["shares"])
+    st["cost"][key] = float((st["cost"] as Dictionary).get(key, 0.0)) + float(q["cost"])
+    st["marks"][key] = float(val_company(idx)["price"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    var share := float(q["after"]) * 100.0
+    if share >= 5.0 and share - float(VALUATION.STAKE_SIZES[i]) * 100.0 < 5.0:
+        _v193_post("%s discloses a %.0f%% stake in %s" % [String(player.get("name", "You")), share, String(rivals[idx]["name"])])
+    if float(q["after"]) >= VALUATION.CONTROL_STAKE:
+        _v193_post("%s now controls %s's vote" % [String(player.get("name", "You")), String(rivals[idx]["name"])])
+    _refresh_ui()
+    var tail := " You hold the votes: a merger offer now passes." if float(q["after"]) >= VALUATION.CONTROL_STAKE else ""
+    return "Bought %s shares of %s at $%.2f (%s). Stake: %.1f%%.%s" % [_rgn_group(int(q["shares"])), String(rivals[idx]["name"]), float(q["price"]), _rgn_money(float(q["cost"])), share, tail]
+
+## Sells `share` of the company's stock you hold (1.0 = all of it).
+func stock_sell_stake(idx: int, share: float = 1.0) -> String:
+    var have := stock_stake_shares(idx)
+    if have <= 0.0:
+        return "You hold no %s stock." % String(rivals[idx]["name"])
+    var total := val_rival_shares(idx)
+    var n := minf(have, total * share) if share < 1.0 else have
+    var price := float(val_company(idx)["price"]) * (1.0 - VALUATION.STAKE_SELL_HAIRCUT)
+    var st := stock_state()
+    var key := _val_key(idx)
+    var cost := float((st["cost"] as Dictionary).get(key, 0.0))
+    var cost_part := cost * n / have
+    st["cost"][key] = cost - cost_part
+    st["stakes"][key] = have - n
+    if float(st["stakes"][key]) <= 0.5:
+        (st["stakes"] as Dictionary).erase(key)
+        (st["cost"] as Dictionary).erase(key)
+        (st["marks"] as Dictionary).erase(key)
+    player["cash"] = float(player["cash"]) + n * price
+    _refresh_ui()
+    return "Sold %s shares of %s at $%.2f for %s (%s on cost)." % [_rgn_group(int(n)), String(rivals[idx]["name"]), price, _rgn_money(n * price), _signed_money(n * price - cost_part)]
+
+func _signed_money(v: float) -> String:
+    return ("+" if v >= 0.0 else "-") + _v193_short(absf(v))
+
+## A rival you hold stock in was taken over: you're paid your share.
+func _stock_cash_out(idx: int, price_total: float, buyer: String) -> void:
+    if player.is_empty() or not player.has("stock"):
+        return
+    var have := stock_stake_shares(idx)
+    if have <= 0.0:
+        return
+    var share := have / val_rival_shares(idx)
+    var paid := price_total * share
+    var st := stock_state()
+    var key := _val_key(idx)
+    (st["stakes"] as Dictionary).erase(key)
+    (st["cost"] as Dictionary).erase(key)
+    (st["marks"] as Dictionary).erase(key)
+    player["cash"] = float(player["cash"]) + paid
+    _rgn_news("%s bought %s: your %.1f%% stake was paid out, %s." % [buyer, String(rivals[idx]["name"]), share * 100.0, _rgn_money(paid)])
+
+# --- raiders ----------------------------------------------------------------------------
+
+## Once a month a strong rival may buy into your float. At the bid stake it
+## launches a hostile bid you have 30 days to beat.
+func _stock_raid_month() -> void:
+    if not stock_public():
+        return
+    var st := stock_state()
+    var bid: Dictionary = st["bid"]
+    if not bid.is_empty():
+        if elapsed_campaign_days >= float(bid["deadline"]):
+            _stock_resolve_bid()
+        return
+    var price := stock_price()
+    for idx in range(rivals.size()):
+        var r: Dictionary = rivals[idx]
+        if bool(r.get("merged", false)) or bool(r.get("receivership", false)):
+            continue
+        if not String(_v193_rival_position(r)["band"]) in ["STRONG", "DOMINANT"]:
+            continue
+        var roll := stock_raid_roll_override if stock_raid_roll_override >= 0.0 else _econ_roll()
+        if roll >= VALUATION.RAID_CHANCE:
+            continue
+        var step := lerpf(VALUATION.RAID_STEP_MIN, VALUATION.RAID_STEP_MAX, _econ_roll())
+        var n := minf(stock_shares() * step, stock_float())
+        if n < 1.0 or float(r.get("cash", 0.0)) < n * price * 2.0:
+            continue
+        r["cash"] = float(r["cash"]) - n * price
+        var key := _val_key(idx)
+        st["holders"][key] = float((st["holders"] as Dictionary).get(key, 0.0)) + n
+        var share := float(st["holders"][key]) / stock_shares()
+        _v193_post("%s buys %.1f%% of %s stock" % [String(r["name"]), share * 100.0, String(player.get("name", "your"))])
+        _rgn_news("%s has built a %.1f%% stake in your company." % [String(r["name"]), share * 100.0])
+        if share >= VALUATION.RAID_BID_STAKE:
+            st["bid"] = {"idx": idx, "start": elapsed_campaign_days, "deadline": elapsed_campaign_days + VALUATION.RAID_DEADLINE_DAYS}
+            var text := "HOSTILE BID: %s holds %.0f%% of your stock and wants board seats. Defend within %d days (O: stock desk)." % [String(r["name"]), share * 100.0, int(VALUATION.RAID_DEADLINE_DAYS)]
+            _rgn_news(text)
+            _clock_alert(text, "pause")
+        return
+
+## The bid's deadline: a founders' majority votes it down; otherwise the
+## raider takes board seats.
+func _stock_resolve_bid() -> void:
+    var st := stock_state()
+    var bid: Dictionary = st["bid"]
+    st["bid"] = {}
+    var idx := int(bid.get("idx", -1))
+    if idx < 0 or idx >= rivals.size():
+        return
+    var key := _val_key(idx)
+    var share := float((st["holders"] as Dictionary).get(key, 0.0)) / stock_shares()
+    var name := String(rivals[idx]["name"])
+    if share < VALUATION.RAID_BID_STAKE:
+        _rgn_news("%s's bid lapsed: their stake fell to %.1f%%." % [name, share * 100.0])
+    elif stock_insider_share() >= 0.5:
+        _rgn_news("You voted down %s's bid: the founders hold %.0f%%." % [name, stock_insider_share() * 100.0])
+        _v193_post("%s shareholders reject %s's bid" % [String(player.get("name", "Your")), name])
+    else:
+        st["board"][key] = true
+        var text := "%s WINS BOARD SEATS: they now take %.0f%% of every profitable month until you buy them out." % [name.to_upper(), VALUATION.BOARD_SKIM * 100.0]
+        _rgn_news(text)
+        _clock_alert(text, "pause")
+
+func stock_greenmail_quote(idx: int) -> Dictionary:
+    var n := float((stock_state()["holders"] as Dictionary).get(_val_key(idx), 0.0))
+    var cost := n * stock_price() * (1.0 + VALUATION.GREENMAIL_PREMIUM)
+    return {"ok": n > 0.0 and float(player.get("cash", 0.0)) >= cost, "shares": n, "cost": cost}
+
+## Buys a raider's whole stake back at a premium and retires it.
+func stock_greenmail(idx: int) -> String:
+    var q := stock_greenmail_quote(idx)
+    if float(q["shares"]) <= 0.0:
+        return "%s holds none of your stock." % String(rivals[idx]["name"])
+    if not bool(q["ok"]):
+        return "Need %s cash to buy %s out." % [_rgn_money(float(q["cost"])), String(rivals[idx]["name"])]
+    var st := stock_state()
+    var key := _val_key(idx)
+    (st["holders"] as Dictionary).erase(key)
+    (st["board"] as Dictionary).erase(key)
+    if int((st["bid"] as Dictionary).get("idx", -1)) == idx:
+        st["bid"] = {}
+    st["shares"] = stock_shares() - float(q["shares"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + float(q["cost"])
+    _v193_post("%s pays %s to buy back %s's stake" % [String(player.get("name", "You")), _v193_short(float(q["cost"])), String(rivals[idx]["name"])])
+    _refresh_ui()
+    return "BOUGHT BACK: %s's %s shares for %s. They're off your register." % [String(rivals[idx]["name"]), _rgn_group(int(q["shares"])), _rgn_money(float(q["cost"]))]
+
+## New shares to a friendly investor, enough to push the raider under the
+## bid stake. {ok, why, new_shares, price, raise}
+func stock_knight_quote() -> Dictionary:
+    var st := stock_state()
+    var bid: Dictionary = st["bid"]
+    if bid.is_empty():
+        return {"ok": false, "why": "No bid to fight.", "new_shares": 0.0, "price": 0.0, "raise": 0.0}
+    var held := float((st["holders"] as Dictionary).get(_val_key(int(bid["idx"])), 0.0))
+    var n := maxf(0.0, held / (VALUATION.RAID_BID_STAKE - 0.005) - stock_shares())
+    var price := stock_price() * (1.0 - VALUATION.KNIGHT_DISCOUNT)
+    return {"ok": n > 0.0, "why": "" if n > 0.0 else "They're already under %.0f%%." % (VALUATION.RAID_BID_STAKE * 100.0), "new_shares": n, "price": price, "raise": n * price,
+        "insider_after": float(st["insider"]) / (stock_shares() + n)}
+
+func stock_white_knight() -> String:
+    var q := stock_knight_quote()
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var st := stock_state()
+    var idx := int(st["bid"]["idx"])
+    st["shares"] = stock_shares() + float(q["new_shares"])
+    st["bid"] = {}
+    player["cash"] = float(player["cash"]) + float(q["raise"])
+    _v193_post("White knight: %s issues stock to a friendly investor, blocking %s" % [String(player.get("name", "You")), String(rivals[idx]["name"])])
+    _refresh_ui()
+    return "WHITE KNIGHT: a friendly fund bought %s new shares at $%.2f (%s). %s is below %.0f%% and the bid is dead. You own %.1f%%." % [
+        _rgn_group(int(q["new_shares"])), float(q["price"]), _rgn_money(float(q["raise"])), String(rivals[idx]["name"]), VALUATION.RAID_BID_STAKE * 100.0, stock_insider_share() * 100.0]
+
+# --- monthly ----------------------------------------------------------------------------
+
+func _stock_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    _brand_check_dispute()
+    var st := stock_state()
+    st["days"] = float(st.get("days", 0.0)) + days
+    while float(st["days"]) >= 30.0:
+        st["days"] = float(st["days"]) - 30.0
+        _stock_month()
+
+func _stock_month() -> void:
+    var st := stock_state()
+    if stock_public():
+        player["cash"] = float(player["cash"]) - VALUATION.LISTING_COST_YEAR / 12.0
+    var monthly := float(_scaled_financial_preview(1.0).get("profit", 0.0)) * 30.0
+    for key in (st["board"] as Dictionary).keys():
+        var idx := int(String(key).substr(1))
+        if monthly > 0.0 and idx >= 0 and idx < rivals.size():
+            var skim := monthly * VALUATION.BOARD_SKIM
+            player["cash"] = float(player["cash"]) - skim
+            rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + skim
+    _stock_raid_month()
+    stock_mark_all()
+    _sub_month()
+    _brand_month()
+
+# --- subsidiaries -----------------------------------------------------------------------
+
+func subs() -> Array:
+    return player.get("subs", [])
+
+func sub_find(id: int) -> Dictionary:
+    for s in subs():
+        if int((s as Dictionary)["id"]) == id:
+            return s
+    return {}
+
+func _sub_create(idx: int, name: String, model: Dictionary, paid: float, machines: int, mw: float, acres: float, sites: Array) -> void:
+    var list := subs()
+    var staff: Array = []
+    if not franchise.is_empty():
+        var c := _fr_company("r%d" % idx)
+        if not c.is_empty():
+            staff = (c.get("staff", []) as Array).duplicate()
+            c["staff"] = []
+            c["active"] = false
+    var lot := model.duplicate()
+    lot.erase("site")
+    list.append({"id": int(player.get("sub_next", 1)), "name": name, "orig": name, "idx": idx, "day": elapsed_campaign_days, "paid": paid,
+        "model": lot, "machines": machines, "mw": mw, "acres": acres, "sites": sites.duplicate(), "staff": staff, "status": "sub"})
+    player["sub_next"] = int(player.get("sub_next", 1)) + 1
+    player["subs"] = list
+
+## {overhead, brand, payroll, net} a month for a live subsidiary.
+func sub_books(s: Dictionary) -> Dictionary:
+    var payroll := FStaff.payroll_per_day(s.get("staff", [])) * 30.0
+    var overhead := VALUATION.SUB_OVERHEAD_BASE + VALUATION.SUB_OVERHEAD_PER_MINER * float(s["machines"]) + payroll
+    var brand := VALUATION.SUB_BRAND_PER_MINER * float(s["machines"])
+    return {"overhead": overhead, "brand": brand, "payroll": payroll, "net": brand - overhead}
+
+func sub_folded_count() -> int:
+    var n := 0
+    for s in subs():
+        if String((s as Dictionary)["status"]) == "folded":
+            n += 1
+    return n
+
+## Monthly power bill saving from folded-in companies' shared procurement.
+func sub_power_saving() -> float:
+    var rate := minf(VALUATION.FOLD_POWER_SAVING_CAP, VALUATION.FOLD_POWER_SAVING * float(sub_folded_count()))
+    return rate * _machine_load_kw() * 24.0 * 30.0 * _effective_power_cost()
+
+func _sub_month() -> void:
+    for raw in subs():
+        var s: Dictionary = raw
+        if String(s["status"]) != "sub":
+            continue
+        var b := sub_books(s)
+        player["cash"] = float(player["cash"]) + float(b["net"])
+        s["last_net"] = float(b["net"])
+    if sub_folded_count() > 0:
+        var save := sub_power_saving()
+        player["cash"] = float(player["cash"]) + save
+        player["sub_last_saving"] = save
+
+func sub_rename(id: int, name: String) -> String:
+    var s := sub_find(id)
+    var clean := name.strip_edges().substr(0, 28)
+    if s.is_empty() or String(s["status"]) != "sub":
+        return "No such subsidiary."
+    if clean == "":
+        return "Give it a name."
+    var old := String(s["name"])
+    s["name"] = clean
+    _v193_post("%s renames %s to %s" % [String(player.get("name", "You")), old, clean])
+    return "Renamed %s to %s." % [old, clean]
+
+func sub_fold_cost(s: Dictionary) -> float:
+    return maxf(VALUATION.FOLD_COST_MIN, float(s["paid"]) * VALUATION.FOLD_COST_SHARE)
+
+## Folds a subsidiary into your company: one integration bill, no more
+## overhead or brand revenue, its staff join your roster (as many as fit),
+## and shared procurement cuts your power bill.
+func sub_fold(id: int) -> String:
+    var s := sub_find(id)
+    if s.is_empty() or String(s["status"]) != "sub":
+        return "No such subsidiary."
+    var cost := sub_fold_cost(s)
+    if float(player.get("cash", 0.0)) < cost:
+        return "Need %s to fold %s in." % [_rgn_money(cost), String(s["name"])]
+    player["cash"] = float(player["cash"]) - cost
+    var joined := 0
+    var left := 0
+    if not franchise.is_empty():
+        var mine: Array = _fr_company("player").get("staff", [])
+        for emp in s.get("staff", []):
+            if mine.size() < franchise_roster_cap():
+                mine.append(emp)
+                joined += 1
+            else:
+                _fr_to_market(emp, "company folded", String(s["name"]), "r%d" % int(s["idx"]))
+                left += 1
+        _fr_refresh_fx()
+    s["staff"] = []
+    s["status"] = "folded"
+    s["fold_day"] = elapsed_campaign_days
+    _v193_post("%s folds %s into the company" % [String(player.get("name", "You")), String(s["name"])])
+    _refresh_ui()
+    return "FOLDED IN: %s for %s. %d staff joined your roster%s. Shared buying now saves %.1f%% of your power bill." % [String(s["name"]), _rgn_money(cost), joined,
+        (", %d went to the market" % left) if left > 0 else "", minf(VALUATION.FOLD_POWER_SAVING_CAP, VALUATION.FOLD_POWER_SAVING * float(sub_folded_count())) * 100.0]
+
+## What the market pays for a subsidiary: {ok, why, price, machines, value}
+func sub_sell_quote(id: int) -> Dictionary:
+    var s := sub_find(id)
+    if s.is_empty() or String(s["status"]) != "sub":
+        return {"ok": false, "why": "No such subsidiary.", "price": 0.0}
+    var n := mini(int(s["machines"]), int(player.get("machines", 0)))
+    var lot: Dictionary = (s["model"] as Dictionary).duplicate()
+    lot["count"] = n
+    var fleet := 0.0
+    if lot.has("jth") and lot.has("th"):
+        fleet = float(n) * float(lot["th"]) * AsicCatalog.price_per_th(float(lot["jth"]), _asic_frontier()) * 0.70
+    var keep_sites := 0
+    for site_i in s["sites"]:
+        if not ((rgn_sites[int(site_i)] as Dictionary).get("modules", []) as Array).is_empty():
+            keep_sites += 1
+    var sold_sites := (s["sites"] as Array).size() - keep_sites
+    var assets := fleet + float(s["mw"]) * 90000.0 + float(s["acres"]) * land_price_per_acre + float(sold_sites) * VALUATION.SITE_CLAIM_VALUE
+    var daily := 0.0
+    if n > 0 and lot.has("jth"):
+        daily = RunEconomy.lots_margin([lot], float(s["mw"]) * 1000.0, 0.0, btc_price, network_hashrate_th, block_subsidy_btc + average_fees_btc, _asic_rival_power())
+    daily += float(sub_books(s)["net"]) / 30.0
+    var v := VALUATION.value(assets, 0.0, 0.0, daily, "STABLE", 1.0)
+    var price := float(v["mcap"]) * (1.0 - VALUATION.SELL_FEE)
+    # The rest of your fleet has to run on what power is left.
+    var kw_left := (float(player.get("mw", 0.0)) - float(s["mw"])) * 1000.0
+    var kw_need := _machine_load_kw() - float(n) * float(lot.get("kw", 0.0)) * 1.06
+    var why := ""
+    if kw_need > kw_left + 0.5:
+        why = "Your other miners use its power. Add MW or scrap miners first."
+    return {"ok": why == "", "why": why, "price": price, "machines": n, "sites": sold_sites, "kept_sites": keep_sites}
+
+## Sells a subsidiary off as its own company again (its old seat on the
+## map comes back under its brand), or to a fund if that seat is taken.
+func sub_sell(id: int) -> String:
+    var s := sub_find(id)
+    var q := sub_sell_quote(id)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var n := int(q["machines"])
+    # Take its machines, power, land and empty sites off your books.
+    var lots: Array = player.get("asic_lots", [])
+    var want := String((s["model"] as Dictionary).get("id", ""))
+    var left := n
+    for raw in lots:
+        var lot: Dictionary = raw
+        if String(lot.get("id", "")) == want and left > 0:
+            var take := mini(left, int(lot["count"]))
+            lot["count"] = int(lot["count"]) - take
+            left -= take
+    player["asic_lots"] = lots.filter(func(lot: Dictionary) -> bool: return int(lot["count"]) > 0)
+    player["machines"] = int(player["machines"]) - n
+    _asic_sync()
+    player["mw"] = maxf(0.0, float(player["mw"]) - float(s["mw"]))
+    player["acres"] = maxf(0.0, float(player["acres"]) - float(s["acres"]))
+    var idx := int(s["idx"])
+    var revive := idx >= 0 and idx < rivals.size() and bool(rivals[idx].get("merged", false)) and int(rivals[idx].get("acquired_by", -1)) == -2
+    var freed: Array = []
+    for raw_site in s["sites"]:
+        var si := int(raw_site)
+        if not ((rgn_sites[si] as Dictionary).get("modules", []) as Array).is_empty():
+            continue
+        player["acres"] = maxf(0.0, float(player["acres"]) - RGN_SITE_CLAIM_ACRES)
+        var blank := _rgn_blank_site(si)
+        if revive:
+            blank["rival_owner"] = idx
+        rgn_sites[si] = blank
+        freed.append(si)
+    player["cash"] = float(player["cash"]) + float(q["price"])
+    var who := "a private-equity fund"
+    if revive:
+        var r: Dictionary = rivals[idx]
+        r["name"] = String(s["name"])
+        r["merged"] = false
+        r.erase("acquired_by")
+        r["receivership"] = false
+        r["cash"] = maxf(250000.0, float(q["price"]) * 0.1)
+        r["debt"] = float(q["price"]) * 0.6
+        r["sats"] = 0.0
+        r["mw"] = float(s["mw"])
+        r["acres"] = float(s["acres"])
+        r["machines"] = n
+        var lot2: Dictionary = (s["model"] as Dictionary).duplicate()
+        lot2["count"] = n
+        r["asic_lots"] = [lot2] if n > 0 else []
+        r.erase("v193_band")
+        # The founder's comeback is off: their old company is back.
+        var returns: Array = player.get("founder_returns", [])
+        player["founder_returns"] = returns.filter(func(e: Dictionary) -> bool: return int(e.get("idx", -1)) != idx)
+        if not franchise.is_empty():
+            var c := _fr_company("r%d" % idx)
+            if not c.is_empty():
+                c["name"] = String(s["name"])
+                c["staff"] = s.get("staff", [])
+                c["active"] = true
+        who = "the market, as an independent company"
+    else:
+        if not franchise.is_empty():
+            for emp in s.get("staff", []):
+                _fr_to_market(emp, "company sold", String(s["name"]), "r%d" % idx)
+    s["staff"] = []
+    s["status"] = "sold"
+    s["sold_day"] = elapsed_campaign_days
+    s["sold_for"] = float(q["price"])
+    _v193_post("%s sells %s to %s for %s" % [String(player.get("name", "You")), String(s["name"]), who, _v193_short(float(q["price"]))])
+    _refresh_ui()
+    return "SOLD: %s to %s for %s. %s miners, %.1f MW and %d site%s went with it." % [String(s["name"]), who, _rgn_money(float(q["price"])), _rgn_group(n), float(s["mw"]), freed.size(), "" if freed.size() == 1 else "s"]
+
+# --- v0.223 Company names, rebrands and the categorized HASHWIRE -------------------------
+# Rename your company at any time (MENU > COMPANY NAME, or the NAME tab of the
+# HASHWIRE desk, I). The market, your staff and your rivals react to the name.
+# Rivals rebrand too: after mergers, when they're in trouble, when they go big.
+# Every headline is filed under a category, and the inbox sorts by category.
+
+const BRAND = preload("res://systems/brand_names.gd")
+const NEWS_DESK = preload("res://scripts/news_desk.gd")
+const WIRE_LIMIT := 150
+const INBOX_CATS := {"POACH": "STAFF", "BID": "STAFF", "MORALE": "STAFF", "DRAFT": "STAFF", "CONTRACT": "CONTRACTS", "CAP": "CONTRACTS"}
+const INBOX_CATEGORIES := ["STAFF", "CONTRACTS", "CORPORATE"]
+var news_desk: CanvasLayer
+## Tests set this to a value in [0, 1) to make rival rebrands predictable.
+var brand_roll_override := -1.0
+
+func val_rival_shares(idx: int) -> float:
+    var r: Dictionary = rivals[idx]
+    return VALUATION.shares(String(r.get("orig_name", r["name"])), false)
+
+func open_news_desk(tab: String = "", cat: String = "") -> void:
+    if not is_instance_valid(news_desk):
+        news_desk = NEWS_DESK.new()
+        add_child(news_desk)
+        news_desk.call("setup", self)
+    for layer in [shop_catalog, leaderboard, stock_desk]:
+        if is_instance_valid(layer) and (layer as CanvasLayer).visible:
+            (layer as CanvasLayer).call("close_catalog" if layer == shop_catalog else "close")
+    news_desk.call("open", tab, cat)
+
+# -- the wire ------------------------------------------------------------------------------
+
+func _wire_add(entry: Dictionary) -> void:
+    if player.is_empty():
+        return
+    var w: Array = player.get("wire", [])
+    w.push_front(entry.duplicate())
+    while w.size() > WIRE_LIMIT:
+        w.pop_back()
+    player["wire"] = w
+
+## Headlines, newest first; cat "" or "ALL" for every category.
+func wire(cat: String = "") -> Array:
+    var src: Array = player.get("wire", []) if not player.is_empty() and player.has("wire") else v193_news
+    if cat == "" or cat == "ALL":
+        return src
+    var out: Array = []
+    for raw in src:
+        if String((raw as Dictionary).get("cat", BRAND.categorize(String(raw["text"])))) == cat:
+            out.append(raw)
+    return out
+
+func wire_counts() -> Dictionary:
+    var out := {"ALL": 0}
+    for c in BRAND.CATEGORIES:
+        out[c] = 0
+    for raw in wire():
+        var c := String((raw as Dictionary).get("cat", "MARKETS"))
+        out[c] = int(out.get(c, 0)) + 1
+        out["ALL"] = int(out["ALL"]) + 1
+    return out
+
+# -- name history --------------------------------------------------------------------------
+
+## Every name change on the map, newest first: {day, old, new, who ("p" or "r3"), why}.
+func name_log() -> Array:
+    return player.get("name_log", []) if not player.is_empty() else []
+
+func _name_log_add(old: String, new_name: String, who: String, why: String) -> void:
+    if player.is_empty():
+        return
+    var log: Array = player.get("name_log", [])
+    log.push_front({"day": elapsed_campaign_days, "old": old, "new": new_name, "who": who, "why": why})
+    while log.size() > 80:
+        log.pop_back()
+    player["name_log"] = log
+
+## Earlier names of one company ("p" or "r3"), oldest first.
+func former_names(who: String) -> Array:
+    var out: Array = []
+    for raw in name_log():
+        var e: Dictionary = raw
+        if String(e["who"]) == who and not out.has(String(e["old"])):
+            out.push_front(String(e["old"]))
+    return out
+
+## Every name in use, so nobody picks a taken one.
+func _names_taken() -> Array:
+    var out: Array = [String(player.get("name", ""))]
+    for r in rivals:
+        out.append(String((r as Dictionary)["name"]))
+    for s in subs():
+        out.append(String((s as Dictionary)["name"]))
+    return out
+
+## Active rivals by name: {name: idx}.
+func brand_others() -> Dictionary:
+    var out := {}
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if not _fr_rival_gone(r):
+            out[String(r["name"])] = i
+    return out
+
+## A name change reaches every place that stores the name as text: map
+## entities and towns, the front office, open poaching and bidding offers.
+func _name_propagate(old: String, new_name: String, fr_key: String) -> void:
+    for arr_name in ["entities", "town_zones"]:
+        var arr: Variant = get(arr_name)
+        if arr is Array:
+            for raw in (arr as Array):
+                if raw is Dictionary:
+                    var d: Dictionary = raw
+                    for k in ["name", "company"]:
+                        if d.has(k) and String(d[k]) == old:
+                            d[k] = new_name
+    if not franchise.is_empty():
+        var c := _fr_company(fr_key)
+        if not c.is_empty():
+            c["name"] = new_name
+        for raw in franchise.get("poach", []):
+            var offer: Dictionary = (raw as Dictionary).get("offer", {})
+            if String(offer.get("company", "")) == old:
+                offer["company"] = new_name
+        for raw in franchise.get("bids", []):
+            if String((raw as Dictionary).get("company", "")) == old:
+                (raw as Dictionary)["company"] = new_name
+    for raw in player.get("fire_sales", []):
+        if String((raw as Dictionary).get("name", "")) == old:
+            (raw as Dictionary)["name"] = new_name
+
+# -- your name -----------------------------------------------------------------------------
+
+## {day (of the last rename, -1 none), score, hype, dispute: {}}
+func brand_state() -> Dictionary:
+    if not player.has("brand"):
+        player["brand"] = {"day": -1.0, "score": 0, "hype": false, "dispute": {}}
+    return player["brand"]
+
+func brand_recent() -> int:
+    var n := 0
+    for raw in name_log():
+        var e: Dictionary = raw
+        if String(e["who"]) == "p" and String(e["why"]) != "court order" and elapsed_campaign_days - float(e["day"]) < BRAND.FATIGUE_DAYS:
+            n += 1
+    return n
+
+func brand_cost() -> float:
+    var sites := 0
+    for s in rgn_sites:
+        if bool((s as Dictionary).get("claimed", false)):
+            sites += 1
+    return BRAND.RENAME_BASE + BRAND.RENAME_PER_SITE * float(sites)
+
+## Share-price multiplier from your latest rename (1.0 when it has faded).
+func brand_sentiment() -> float:
+    if player.is_empty():
+        return 1.0
+    var st := brand_state()
+    if float(st["day"]) < 0.0:
+        return 1.0
+    return BRAND.sentiment(int(st["score"]), bool(st["hype"]), elapsed_campaign_days - float(st["day"]))
+
+func _brand_morale_delta(score: int) -> float:
+    return 2.0 if score >= 3 else (-3.0 if score < 0 else -1.0)
+
+func _brand_dispute_cost(idx: int) -> float:
+    var v := val_company(idx)
+    return maxf(BRAND.DISPUTE_MIN, float(v.get("mcap", 0.0)) * BRAND.DISPUTE_MCAP_SHARE)
+
+## What a rename to `raw` would do, before you commit.
+func brand_preview(raw: String) -> Dictionary:
+    var q := BRAND.assess(raw, String(player.get("name", "")), brand_others(), former_names("p"), brand_recent())
+    q["cost"] = brand_cost()
+    q["afford"] = float(player.get("cash", 0.0)) >= float(q["cost"])
+    q["price_move"] = float(q["score"]) * BRAND.SENTIMENT_PER_POINT
+    q["morale"] = _brand_morale_delta(int(q["score"]))
+    q["dispute_cost"] = _brand_dispute_cost(int(q["similar_idx"])) if int(q["similar_idx"]) >= 0 else 0.0
+    q["rep_now"] = brand_rep()
+    q["rep_after"] = brand_rep() * LOGO_RENAME_KEEP
+    if bool(q["ok"]) and not bool(q["afford"]):
+        q["ok"] = false
+        q["why"] = "Need %s for the filings and new signs." % _rgn_money(float(q["cost"]))
+    return q
+
+## Rename your company. The market, staff and rivals react.
+func brand_rename(raw: String) -> String:
+    var q := brand_preview(raw)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    var old := String(player.get("name", ""))
+    var new_name := String(q["name"])
+    _brand_apply(old, new_name, "rebrand")
+    var st := brand_state()
+    st["day"] = elapsed_campaign_days
+    st["score"] = int(q["score"])
+    st["hype"] = bool(q["hype"])
+    st["rep"] = brand_rep() * LOGO_RENAME_KEEP
+    # Staff.
+    var delta := float(q["morale"])
+    var staff_n := 0
+    if not franchise.is_empty():
+        for raw_e in _fr_company("player").get("staff", []):
+            var e: Dictionary = raw_e
+            if not bool(e.get("founder", false)):
+                FStaff.shift_morale(e, delta, "the new company name")
+                staff_n += 1
+    # A trademark claim.
+    var dispute_text := ""
+    if int(q["similar_idx"]) >= 0:
+        var idx := int(q["similar_idx"])
+        st["dispute"] = {"idx": idx, "name": String(rivals[idx]["name"]), "deadline": elapsed_campaign_days + BRAND.DISPUTE_DAYS,
+            "settle": float(q["dispute_cost"]), "revert": old}
+        _v193_post("TRADEMARK: %s sues %s over its new name" % [String(rivals[idx]["name"]), new_name], "REBRANDS")
+        _clock_alert("%s says %s copies their name. Settle or rename within %d days." % [String(rivals[idx]["name"]), new_name, int(BRAND.DISPUTE_DAYS)], "pause")
+        dispute_text = " %s is suing: settle for %s or rename by %s." % [String(rivals[idx]["name"]), _rgn_money(float(q["dispute_cost"])), rgn_date_text(elapsed_campaign_days + BRAND.DISPUTE_DAYS)]
+    else:
+        st["dispute"] = {}
+    # The wire.
+    _v193_post("REBRAND: %s is now %s. %s" % [old, new_name, BRAND.analyst_line(int(q["score"]), bool(q["hype"]), String(q["similar_name"]))], "REBRANDS")
+    var others := brand_others()
+    if not others.is_empty():
+        var names: Array = others.keys()
+        names.sort()
+        var ridx := int(others[names[int(elapsed_campaign_days) % names.size()]])
+        _v193_post("%s's %s on %s: \"%s\"" % [String(rivals[ridx]["name"]), String(_founder(rivals[ridx])["name"]), new_name,
+            BRAND.rival_quip(int(q["score"]), bool(q["hype"]), int(elapsed_campaign_days) + ridx)], "REBRANDS")
+    _refresh_ui()
+    var mood := "liked it" if delta > 0.0 else "miss the old name"
+    return "RENAMED: %s is now %s (%s). Share price %+.1f%% on the news. %d staff %s (%+.0f morale).%s" % [old, new_name, _rgn_money(float(q["cost"])),
+        float(q["price_move"]) * 100.0, staff_n, mood, delta, dispute_text]
+
+func _brand_apply(old: String, new_name: String, why: String) -> void:
+    player["name"] = new_name
+    _name_propagate(old, new_name, "player")
+    _name_log_add(old, new_name, "p", why)
+
+## Pay the rival to drop the trademark claim.
+func brand_settle() -> String:
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if d.is_empty():
+        return "No trademark claim against you."
+    var cost := float(d["settle"])
+    if float(player["cash"]) < cost:
+        return "Need %s to settle." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var idx := int(d["idx"])
+    if idx >= 0 and idx < rivals.size():
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + cost
+    st["dispute"] = {}
+    _v193_post("%s settles trademark claim with %s for %s" % [String(player["name"]), String(d["name"]), _v193_short(cost)], "REBRANDS")
+    _refresh_ui()
+    return "SETTLED: you paid %s %s and keep the name %s." % [String(d["name"]), _rgn_money(cost), String(player["name"])]
+
+## A rename that clears the look-alike ends the claim for free.
+func _brand_check_dispute() -> void:
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if d.is_empty():
+        return
+    var idx := int(d["idx"])
+    if idx < 0 or idx >= rivals.size() or _fr_rival_gone(rivals[idx]) or not BRAND.similar(String(player["name"]), String(rivals[idx]["name"])):
+        st["dispute"] = {}
+        _v193_post("%s drops its trademark claim against %s" % [String(d["name"]), String(player["name"])], "REBRANDS")
+        return
+    if elapsed_campaign_days >= float(d["deadline"]):
+        var fine := float(d["settle"]) * BRAND.DISPUTE_FINE_MULT
+        player["cash"] = float(player["cash"]) - fine
+        rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + fine
+        var forced := String(d["revert"])
+        if BRAND._taken(forced, _names_taken()):
+            forced = forced + " Co."
+        var old := String(player["name"])
+        _brand_apply(old, forced, "court order")
+        st["rep"] = brand_rep() * LOGO_RENAME_KEEP
+        st["dispute"] = {}
+        st["day"] = elapsed_campaign_days
+        st["score"] = -3
+        st["hype"] = false
+        _v193_post("COURT: %s must drop the name %s, pay %s %s and trade as %s again" % [old, old, String(d["name"]), _v193_short(fine), forced], "REBRANDS")
+        _clock_alert("The court sided with %s: you pay %s and go back to %s." % [String(d["name"]), _rgn_money(fine), forced], "pause")
+        _refresh_ui()
+
+# -- rival rebrands ------------------------------------------------------------------------
+
+func _brand_roll() -> float:
+    return brand_roll_override if brand_roll_override >= 0.0 else randf()
+
+## Rename a rival everywhere and put it on the wire.
+func rival_rename(idx: int, new_name: String, why: String) -> void:
+    var r: Dictionary = rivals[idx]
+    var old := String(r["name"])
+    if new_name == "" or new_name == old:
+        return
+    if not r.has("orig_name"):
+        r["orig_name"] = old
+    r["name"] = new_name
+    r["renamed_day"] = elapsed_campaign_days
+    _name_propagate(old, new_name, "r%d" % idx)
+    _name_log_add(old, new_name, "r%d" % idx, why)
+    _v193_post("REBRAND: %s renames itself %s %s" % [old, new_name, why], "REBRANDS")
+    var st := brand_state()
+    var d: Dictionary = st.get("dispute", {})
+    if not d.is_empty() and int(d["idx"]) == idx:
+        d["name"] = new_name
+
+func _brand_after_takeover(buyer_idx: int, target_idx: int) -> void:
+    if _brand_roll() >= BRAND.RIVAL_MERGE_RENAME_CHANCE:
+        return
+    var n := BRAND.merged_name(String(rivals[buyer_idx]["name"]), String(rivals[target_idx]["name"]), int(elapsed_campaign_days) + buyer_idx * 13, _names_taken())
+    rival_rename(buyer_idx, n, "to mark the %s merger" % String(rivals[target_idx]["name"]))
+
+func _brand_month() -> void:
+    _brand_check_dispute()
+    _brand_rep_month()
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if _fr_rival_gone(r) or elapsed_campaign_days - float(r.get("renamed_day", -100000.0)) < BRAND.RIVAL_RENAME_COOLDOWN:
+            continue
+        var band := String(_v193_rival_position(r)["band"])
+        var seed := int(elapsed_campaign_days) * 7 + i * 101
+        if band == "DISTRESSED" and _brand_roll() < BRAND.RIVAL_DISTRESS_CHANCE:
+            rival_rename(i, BRAND.rival_name(seed, _names_taken()), "to leave its troubles behind")
+        elif band == "DOMINANT" and _brand_roll() < BRAND.RIVAL_DOMINANT_CHANCE:
+            rival_rename(i, BRAND.big_name(String(r["name"]), seed, _names_taken()), "as it goes global")
+
+# -- the inbox's corporate desk --------------------------------------------------------------
+
+func corp_inbox() -> Array:
+    var out: Array = []
+    if player.is_empty():
+        return out
+    var d: Dictionary = brand_state().get("dispute", {})
+    if not d.is_empty():
+        out.append({"text": "%s sues over your name: settle for %s or rename by %s." % [
+            String(d["name"]), _rgn_money(float(d["settle"])), rgn_date_text(float(d["deadline"]))],
+            "tab": "", "emp": -1, "urgent": true, "kind": "TRADEMARK", "cat": "CORPORATE", "open": "open_news_desk", "arg": "name"})
+    var bid: Dictionary = stock_state().get("bid", {})
+    if not bid.is_empty():
+        out.append({"text": "Hostile bid: %s holds %.1f%% of your stock. Decide by %s." % [String(rivals[int(bid["idx"])]["name"]),
+            float((stock_state()["holders"] as Dictionary).get(_val_key(int(bid["idx"])), 0.0)) / maxf(1.0, stock_shares()) * 100.0, rgn_date_text(float(bid.get("deadline", elapsed_campaign_days)))],
+            "tab": "", "emp": -1, "urgent": true, "kind": "RAID", "cat": "CORPORATE", "open": "open_stock_desk", "arg": "stock"})
+    var st := brand_state()
+    if float(st["day"]) >= 0.0 and elapsed_campaign_days - float(st["day"]) <= 60.0:
+        out.append({"text": "Your rename: the market has the share price %+.1f%% on it so far." % ((brand_sentiment() - 1.0) * 100.0),
+            "tab": "", "emp": -1, "urgent": false, "kind": "BRAND", "cat": "CORPORATE", "open": "open_news_desk", "arg": "name"})
+    for raw in name_log():
+        var e: Dictionary = raw
+        if elapsed_campaign_days - float(e["day"]) > 45.0:
+            break
+        if String(e["who"]) == "p":
+            continue
+        out.append({"text": "%s is now %s (%s, %s)." % [String(e["old"]), String(e["new"]), String(e["why"]), rgn_date_text(float(e["day"]))],
+            "tab": "", "emp": -1, "urgent": false, "kind": "REBRAND", "cat": "CORPORATE", "open": "open_news_desk", "arg": "names"})
+    return out
+
+# --- v0.224 Brand identity: logos and brand reputation --------------------------------------
+# Pick one of 48 logos in one of 16 palettes (HASHWIRE desk, BRAND tab). Your
+# logo hangs on your HQ sign and appears on the leaderboard and the wire;
+# every rival has one too. Brand reputation (0-100) builds month by month
+# with your standing. It adds up to 5% to your market cap and cuts what new
+# hires ask by up to 8%. A rename keeps 75% of it, a new logo 85%.
+
+const LOGO = preload("res://systems/logo_art.gd")
+const LOGO_CHANGE_BASE := 25000.0
+const LOGO_CHANGE_PER_SITE := 8000.0
+const LOGO_CHANGE_KEEP := 0.85
+const LOGO_RENAME_KEEP := 0.75
+const BRAND_REP_START := 20.0
+const BRAND_REP_VALUE := 0.0005
+const BRAND_REP_HIRE := 0.0008
+const BRAND_REP_MONTH := {"DOMINANT": 4.0, "STRONG": 3.0, "STABLE": 2.0, "STRETCHED": 0.0, "DISTRESSED": -4.0}
+const BRAND_REP_LOYAL_DAYS := 365.0
+
+func _name_seed(n: String) -> int:
+    var h := 0
+    for i in range(n.length()):
+        h = (h * 31 + n.unicode_at(i)) % 1000003
+    return h
+
+func brand_logo() -> int:
+    var st := brand_state()
+    if not st.has("logo"):
+        st["logo"] = _name_seed(String(player.get("name", ""))) % LOGO.COUNT
+        st["palette"] = 0
+        st["logo_day"] = elapsed_campaign_days
+    return int(st["logo"])
+
+func brand_palette() -> int:
+    brand_logo()
+    return int(brand_state().get("palette", 0))
+
+func brand_rep() -> float:
+    var st := brand_state()
+    if not st.has("rep"):
+        st["rep"] = BRAND_REP_START
+    return float(st["rep"])
+
+func brand_rep_mult() -> float:
+    return 1.0 + brand_rep() * BRAND_REP_VALUE if not player.is_empty() else 1.0
+
+func brand_hire_mult() -> float:
+    return 1.0 - brand_rep() * BRAND_REP_HIRE if not player.is_empty() else 1.0
+
+func brand_rep_tier() -> String:
+    var r := brand_rep()
+    return "HOUSEHOLD NAME" if r >= 80.0 else ("RESPECTED" if r >= 55.0 else ("KNOWN" if r >= 30.0 else ("NEW FACE" if r >= 10.0 else "UNKNOWN")))
+
+## This month's change, before it happens: {delta, why}.
+func brand_rep_outlook() -> Dictionary:
+    var band := String(rgn_company_standing()["band"])
+    var d := float(BRAND_REP_MONTH.get(band, 0.0))
+    var why := "%s standing %+.0f" % [band, d]
+    brand_logo()
+    if elapsed_campaign_days - float(brand_state().get("logo_day", 0.0)) >= BRAND_REP_LOYAL_DAYS and float(brand_state().get("day", -1.0)) < elapsed_campaign_days - BRAND_REP_LOYAL_DAYS:
+        d += 1.0
+        why += ", same name and logo for a year +1"
+    return {"delta": d, "why": why}
+
+func _brand_rep_month() -> void:
+    var o := brand_rep_outlook()
+    brand_state()["rep"] = clampf(brand_rep() + float(o["delta"]), 0.0, 100.0)
+
+## {id, p, q} for a company (-1 = you).
+func company_logo(idx: int) -> Dictionary:
+    if idx < 0:
+        var pal: Array = LOGO.PALETTES[brand_palette()]
+        return {"id": brand_logo(), "p": pal[1], "q": pal[2]}
+    var r: Dictionary = rivals[idx]
+    var seed := _name_seed(String(r.get("orig_name", r["name"])))
+    return {"id": int(r.get("logo", (seed + idx * 7) % LOGO.COUNT)), "p": company_color(idx), "q": Color("0b1016")}
+
+## Whose name is this text? -1 you, a rival index, or -99 nobody.
+func logo_owner(text: String) -> int:
+    if player.is_empty():
+        return -99
+    if text == String(player.get("name", "")):
+        return -1
+    for i in range(rivals.size()):
+        if text == String((rivals[i] as Dictionary)["name"]):
+            return i
+    return -99
+
+## The company a headline is about: the name that appears first in it.
+func headline_owner(text: String) -> int:
+    var best := -99
+    var at := 1 << 30
+    var me := text.find(String(player.get("name", "~")))
+    if me >= 0:
+        best = -1
+        at = me
+    for i in range(rivals.size()):
+        var k := text.find(String((rivals[i] as Dictionary)["name"]))
+        if k >= 0 and k < at:
+            at = k
+            best = i
+    return best
+
+func logo_change_cost() -> float:
+    var sites := 0
+    for s in rgn_sites:
+        if bool((s as Dictionary).get("claimed", false)):
+            sites += 1
+    return LOGO_CHANGE_BASE + LOGO_CHANGE_PER_SITE * float(sites)
+
+## A new logo and/or palette. A palette-only change is free and keeps reputation.
+func brand_set_logo(id: int, palette: int) -> String:
+    id = posmod(id, LOGO.COUNT)
+    palette = posmod(palette, LOGO.PALETTES.size())
+    var st := brand_state()
+    var old_id := brand_logo()
+    if id == old_id and palette == brand_palette():
+        return "That's already your logo."
+    if id == old_id:
+        st["palette"] = palette
+        _refresh_ui()
+        return "NEW COLORS: your %s logo is now in %s." % [String(LOGO.NAMES[id]), String(LOGO.PALETTES[palette][0])]
+    var cost := logo_change_cost()
+    if float(player["cash"]) < cost:
+        return "Need %s for the new signs and uniforms." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var before := brand_rep()
+    st["logo"] = id
+    st["palette"] = palette
+    st["logo_day"] = elapsed_campaign_days
+    st["rep"] = before * LOGO_CHANGE_KEEP
+    _v193_post("%s unveils a new logo: the %s" % [String(player["name"]), String(LOGO.NAMES[id])], "REBRANDS")
+    _refresh_ui()
+    return "NEW LOGO: the %s in %s (%s). Brand reputation %.0f -> %.0f while people learn it." % [String(LOGO.NAMES[id]), String(LOGO.PALETTES[palette][0]),
+        _rgn_money(cost), before, float(st["rep"])]
 
 # Campaign story director: the existing dialog, contracts and settlement remain authoritative.
 const StoryDirector = preload("res://systems/campaign_story.gd")
@@ -5370,7 +11509,7 @@ func _story_tick() -> void:
     if not event.is_empty():
         _rgn_news("STORY: " + String(event["title"]))
         if is_instance_valid(dialog_text):
-            dialog_text.text += "\nHASHWIRE: " + String(event["title"]) + " • F7 to review."
+            dialog_text.text += "\nHASHWIRE: " + String(event["title"]) + " • Y to review."
 
 func _story_open() -> void:
     var pending: Dictionary = campaign_story.state["pending"]

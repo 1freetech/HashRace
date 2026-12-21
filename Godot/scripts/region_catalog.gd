@@ -1036,7 +1036,6 @@ static func _ridge_layout() -> Dictionary:
     decor.append({"kind": "picnic", "pos": Vector2(390.0, 1330.0), "umbrella": Color("e8563a")})
     decor.append({"kind": "court", "pos": court.position, "size": court.size, "color": Color("3f7f6a")})
     decor.append({"kind": "hoop", "pos": Vector2(court.get_center().x, court.position.y + 10.0)})
-    decor.append({"kind": "bus_stop", "pos": Vector2(1350.0, 1214.0), "name": "R2"})
     decor.append({"kind": "board", "pos": Vector2(1693.0, 1384.0), "w": 284.0, "h": 72.0, "feed": "rates",
         "name": "LENDERS' ROW  •  RATES", "accent": Color("ffcf72")})
     decor.append({"kind": "bull", "pos": Vector2(1680.0, 1508.0), "flip": false})

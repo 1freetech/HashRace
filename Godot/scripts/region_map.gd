@@ -5,6 +5,7 @@ extends Node2D
 # are here; every action calls back into it, so the economy never forks.
 
 const Catalog = preload("res://scripts/region_catalog.gd")
+const Units = preload("res://systems/units.gd")
 const Sites = preload("res://scripts/site_modules.gd")
 const MapWidget = preload("res://scripts/region_world_map.gd")
 const Variants = preload("res://scripts/character_variants.gd")
@@ -24,6 +25,10 @@ const CodexCard = preload("res://scripts/codex_card.gd")
 const PortCargo = preload("res://scripts/port_cargo.gd")
 const LotCatalog = preload("res://scripts/lot_catalog.gd")
 const LotScenery = preload("res://scripts/lot_scenery.gd")
+const Vehicles = preload("res://systems/vehicles.gd")
+const VehicleArt = preload("res://scripts/vehicle_art.gd")
+const VehicleShop = preload("res://scripts/vehicle_shop.gd")
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const REGION_SCENE := "res://scenes/region.tscn"
 ## Camera zoom steps, as HQ City (- / = / 0, Ctrl+wheel). The Frontier adds
 ## two wider steps so a whole 10 GW campus fits on screen.
@@ -116,6 +121,10 @@ var panel_body: Label
 var panel_grid: GridContainer
 var panel_msg: Label
 var open_building: Dictionary = {}
+# v0.205 Your own vehicles.
+var vehicle_shop: CanvasLayer
+var flash_text: String = ""
+var flash_time: float = 0.0
 var minimap: Control
 var world_map: Control
 
@@ -307,6 +316,8 @@ func _build_set_dressing() -> void:
         for k in range(n):
             var h := Scenery._hash(k, int(lane["y"]), 91)
             var vkind := String(kinds[k % kinds.size()])
+            if vkind == "car":
+                vkind = GridScenery.traffic_model(h / 3)
             traffic.append({"x": x0 + (x1 - x0) * (float(k) + float(h % 40) / 100.0) / float(n), "y": float(lane["y"]),
                 "dir": float(lane.get("dir", 1.0)), "speed": float(lane.get("speed", 90.0)) * (0.8 if vkind == "bus" else 1.0),
                 "x0": x0, "x1": x1, "kind": vkind, "len": FrontierScenery.TANKER_LEN if vkind == "tanker" else GridScenery.vehicle_len(vkind),
@@ -690,7 +701,7 @@ func _refresh_lots() -> void:
     var changed := false
     for k in range(lots.size()):
         var s: Dictionary = world.call("rgn_lot_state", String(lots[k]["id"]))
-        var sig := "%s|%s|%.2f" % [str(s["owned"]), String(s["biz"]), snappedf(float(s["progress"]), 0.02)]
+        var sig := "%s|%s|%.2f|%d" % [str(s["owned"]), String(s["biz"]), snappedf(float(s["progress"]), 0.02), int(s.get("level", 0))]
         if sig != String(lot_sigs[k]):
             lot_sigs[k] = sig
             lot_states[k] = s
@@ -705,7 +716,7 @@ func _refresh_lots() -> void:
         var s: Dictionary = lot_states[k]
         if String(s.get("biz", "")) == "":
             continue
-        var comp := LotCatalog.compose(lots[k], String(s["biz"]), company, 1.0 if bool(s["open"]) else float(s["progress"]))
+        var comp := LotCatalog.compose(lots[k], String(s["biz"]), company, 1.0 if float(s.get("days_left", 0.0)) <= 0.0 else float(s["progress"]), int(s.get("level", 1)))
         lot_ground.append_array(comp["ground"])
         for raw in comp["decor"]:
             var d: Dictionary = (raw as Dictionary).duplicate()
@@ -1111,6 +1122,11 @@ func _open(b: Dictionary) -> void:
             for y in [1, 3, 5, 10]:
                 actions.append({"label": "FIX PRICE %d YR" % y, "call": _wa("rgn_sign_fixed", [y]), "disabled": fixed > 0.0})
             actions.append({"label": "BREAK CONTRACT", "call": _wa("rgn_release_contract"), "disabled": fixed <= 0.0})
+            # v0.217 The hashprice desk trades here too.
+            panel_body.text += "\nHASHPRICE DESK: sell your hashrate forward (swaps) or buy a floor under it (puts). Also K anywhere."
+            actions.append({"label": "HASHPRICE DESK\nswaps and floors", "call": func() -> String:
+                open_ops_desk("market")
+                return ""})
         "permits":
             panel_body.text = "Permits office: any single module of 100 MW or more needs a large-load permit for its site. Reputation improves approval odds."
             for i in range(Catalog.site_count()):
@@ -1130,7 +1146,7 @@ func _open(b: Dictionary) -> void:
             _open_facility(int(b["facility_idx"]), actions, money)
         "land_office":
             var ids: Array = Catalog.sites_in(region_id)
-            panel_body.text = "Land market today: %s per acre (it moves with the economy; each parcel prices at its own multiple). BUY = freehold, the land is yours. LEASE = a small signing fee and yearly ground rent; the owner keeps the land and you can buy it out later. Sell any site here or from its own panel." % money.call(float(world.get("land_price_per_acre")))
+            panel_body.text = "Land market today: %s per %s (it moves with the economy; each parcel prices at its own multiple). BUY = freehold, the land is yours. LEASE = a small signing fee and yearly ground rent; the owner keeps the land and you can buy it out later. Sell any site here or from its own panel." % [money.call(Units.per_land(float(world.get("land_price_per_acre")))), Units.land_unit()]
             for i in ids:
                 var sname := String(Catalog.site_def(i)["name"])
                 var site: Dictionary = _w("rgn_site", [i])
@@ -1199,7 +1215,19 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "LEASE TO FILL ROOM", "call": _wa("rgn_lease_miners", [int(_w("rgn_miner_room"))])})
             for n2 in [1000, 1000000000]:
                 actions.append({"label": "RETURN %s" % ("ALL" if n2 > 100000 else _group(n2)), "call": _wa("rgn_return_leased", [n2]), "disabled": leased <= 0})
+    # v0.217 Service runs: load parts or miners at a store, unload at a site.
+    if world.has_method("runs_actions"):
+        var run_kind := String(b["kind"])
+        var run_site := int(b.get("site_idx", -1)) if run_kind == "site" else -1
+        var extra: Array = []
+        for raw in world.call("runs_actions", run_kind, run_site):
+            var ra: Dictionary = raw
+            extra.append({"label": String(ra["label"]), "call": _wa(String(ra["method"]), ra["args"])})
+        if not extra.is_empty():
+            actions = extra + actions
     _set_actions(actions)
+    if world.has_method("runs_place_note") and panel_msg.text == "":
+        panel_msg.text = String(world.call("runs_place_note", String(b["kind"]), int(b.get("site_idx", -1)) if String(b["kind"]) == "site" else -1))
     if String(b["kind"]) == "tech_hub":
         panel_body.size.y = 120.0
         panel_grid.position.y = 166.0
@@ -1243,35 +1271,68 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
     var s: Dictionary = _w("rgn_lot_state", [id])
     var acres := float(_w("rgn_lot_acres", [id]))
     var cash := float((world.get("player") as Dictionary).get("cash", 0.0))
-    panel_title.text = "%s  //  %.1f ACRES OF OPEN LAND" % [String(ld["name"]).to_upper(), acres]
+    panel_title.text = "%s  //  %s OF OPEN LAND" % [String(ld["name"]).to_upper(), Units.land(acres).to_upper()]
     if not bool(s["owned"]):
         var price := float(_w("rgn_lot_price", [id]))
-        panel_body.text = "Unclaimed land owned by %s: nobody has built here. BUY it for %s (%.1f acres at %s an acre, x%.1f for the location), then build one business on it. Once open it earns every day: its revenue less upkeep and the power it draws. Hover the lot to see what would pay best here." % [
-            String(ld["owner"]), money.call(price), acres, money.call(float(world.get("land_price_per_acre"))), float(ld.get("mult", 1.0))]
+        panel_body.text = "Unclaimed land owned by %s: nobody has built here. BUY it for %s (%s at %s a %s, x%.1f for the location), then build one business on it. Once open it earns every day: its revenue less upkeep and the power it draws. Hover the lot to see what would pay best here." % [
+            String(ld["owner"]), money.call(price), Units.land(acres), money.call(Units.per_land(float(world.get("land_price_per_acre")))), Units.land_unit(), float(ld.get("mult", 1.0))]
         actions.append({"label": "BUY THE LOT\n%s" % money.call(price), "call": _wa("rgn_buy_lot", [id]), "disabled": cash < price})
         return
     var biz := String(s["biz"])
     if biz == "":
-        panel_body.text = "Your lot, empty. Pick a business to build: COST • DAYS TO BUILD • NET A MONTH once it is open (revenue less upkeep and power at today's price). Where it stands matters: freight pays best by the port, offices on Partner Ridge, solar in the desert, an AI hall in the compute parks."
+        panel_body.text = "Your lot, empty. Pick a business to build: COST • DAYS TO BUILD • NET A MONTH once it is open (revenue less upkeep and power at today's price). Every business starts at Lv1 and grows in place, one level at a time, as far as this lot has room (UP TO). Where it stands matters: freight pays best by the port, offices on Partner Ridge, solar in the desert, an AI hall in the compute parks."
         for bid in LotCatalog.ids():
-            var bd: Dictionary = LotCatalog.business(String(bid))
-            var q: Dictionary = _w("rgn_biz_quote", [id, String(bid)])
-            actions.append({"label": "%s\n%s • %dd • %s/mo" % [String(bd["name"]).to_upper(), money.call(float(q["cost"])), int(q["days"]), money.call(float(q["net"]))],
+            var q: Dictionary = _w("rgn_biz_quote", [id, String(bid), 1])
+            var top := LotCatalog.max_level(ld, String(bid))
+            var levels := LotCatalog.level_count(String(bid))
+            if String(bid) == "training":
+                var elsewhere := String(_w("franchise_facility_lot", [])) != ""
+                actions.append({"label": "TRAINING ROOM (up to Lv%d of %d)\n%s • %dd • staff XP" % [top, levels, money.call(float(q["cost"])), int(q["days"])],
+                    "call": _wa("rgn_build_business", [id, "training"]), "disabled": cash < float(q["cost"]) or elsewhere})
+                continue
+            actions.append({"label": "%s (up to Lv%d of %d)\n%s • %dd • %s/mo" % [String(q["name"]).to_upper(), top, levels, money.call(float(q["cost"])), int(q["days"]), money.call(float(q["net"]))],
                 "call": _wa("rgn_build_business", [id, String(bid)]), "disabled": cash < float(q["cost"])})
         actions.append({"label": "SELL THE LOT\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
         return
-    var b: Dictionary = LotCatalog.business(biz)
-    var q2: Dictionary = _w("rgn_biz_quote", [id, biz])
+    var level := int(s["level"])
+    var b: Dictionary = LotCatalog.level_spec(biz, level)
+    var running := int(s["running"])
+    var q2: Dictionary = _w("rgn_biz_quote", [id, biz, maxi(1, running)])
     var status := "OPEN"
-    if not bool(s["open"]):
+    if bool(s["upgrading"]):
+        status = "UPGRADING TO Lv%d • %d%% • done in %d days (Lv%d keeps running)" % [level, int(float(s["progress"]) * 100.0), int(ceil(float(s["days_left"]))), running]
+    elif not bool(s["open"]):
         status = "UNDER CONSTRUCTION • %d%% • opens in %d days" % [int(float(s["progress"]) * 100.0), int(ceil(float(s["days_left"])))]
     panel_title.text = "%s  //  %s" % [String(LotCatalog.title(biz, String(world.call("_rgn_company")))), String(ld["name"]).to_upper()]
-    panel_body.text = "%s  •  %s\n%s\nRevenue %s a month • upkeep %s • power %s • NET %s a month%s." % [
-        String(b["name"]), status, String(b["blurb"]), money.call(float(q2["revenue"])), money.call(float(q2["upkeep"])), money.call(float(q2["energy"])),
+    panel_body.text = "%s Lv%d of %d  •  %s\n%s\nRevenue %s a month • upkeep %s • power %s • NET %s a month%s." % [
+        String(b["name"]), level, int(s["levels"]), status, String(b["blurb"]), money.call(float(q2["revenue"])), money.call(float(q2["upkeep"])), money.call(float(q2["energy"])),
         money.call(float(q2["net"])), "" if bool(s["open"]) else " once open"]
+    _level_lot(id, biz, s, actions, money, cash)
     var armed := String(world.get("rgn_demolish_armed")) == id
     actions.append({"label": ("CONFIRM: DEMOLISH\nno money back" if armed else "DEMOLISH\n%s" % String(b["name"]).to_upper()), "call": _wa("rgn_demolish_business", [id])})
     actions.append({"label": "SELL LOT AND BUSINESS\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
+
+## What stands on the lot can grow: the next level if the lot has room for
+## it, or the lots that do.
+func _level_lot(id: String, biz: String, s: Dictionary, actions: Array, money: Callable, cash: float) -> void:
+    var level := int(s["level"])
+    var top := int(s["max_level"])
+    if biz == "training":
+        var spec := LotCatalog.training_spec(level)
+        panel_body.text += "\nStaff XP x%.2f at Lv%d." % [float(spec["mult"]), level]
+    panel_body.text += " This lot has room up to Lv%d of %d." % [top, int(s["levels"])]
+    if float(s["days_left"]) > 0.0 or level >= int(s["levels"]):
+        return
+    if level + 1 > top:
+        var lots_for: Array = _w("rgn_lots_for_level", [biz, level + 1])
+        var shown: Array = lots_for.slice(0, 3)
+        var more := "" if lots_for.size() <= 3 else " +%d more" % (lots_for.size() - 3)
+        panel_body.text += " Lv%d needs a bigger lot: %s%s." % [level + 1, ", ".join(shown), more]
+        return
+    var q: Dictionary = _w("rgn_biz_quote", [id, biz, level + 1])
+    var gain := "XP x%.2f" % float(LotCatalog.training_spec(level + 1)["mult"]) if biz == "training" else "%s/mo" % money.call(float(q["net"]))
+    actions.append({"label": "UPGRADE: %s Lv%d\n%s • %dd • %s" % [String(q["name"]).to_upper(), level + 1, money.call(float(q["cost"])), int(ceil(float(q["days"]))), gain],
+        "call": _wa("rgn_upgrade_business", [id]), "disabled": cash < float(q["cost"])})
 
 func _open_site(i: int, actions: Array, money: Callable) -> void:
     var biome: Dictionary = Catalog.site_def(i)
@@ -1279,8 +1340,8 @@ func _open_site(i: int, actions: Array, money: Callable) -> void:
     var cap := float(_w("rgn_site_cap", [i]))
     if not bool(site["claimed"]):
         var lq: Dictionary = _w("rgn_lease_quote", [i])
-        panel_body.text = "%s\nOwned by %s.  Power x%.2f • uptime %+.1f%% • build cost x%.2f • up to %s.\nBUY the %d-acre site outright for %s, or GROUND-LEASE it: %s to sign and about %s a year in rent while %s keeps the land." % [
-            String(biome["note"]), String(biome.get("seller", "")), float(biome["power"]), float(biome["uptime"]) * 100.0, float(biome["capex"]), Sites.format_mw(cap), 20,
+        panel_body.text = "%s\nOwned by %s.  Power x%.2f • uptime %+.1f%% • build cost x%.2f • up to %s.\nBUY the %s site outright for %s, or GROUND-LEASE it: %s to sign and about %s a year in rent while %s keeps the land." % [
+            String(biome["note"]), String(biome.get("seller", "")), float(biome["power"]), float(biome["uptime"]) * 100.0, float(biome["capex"]), Sites.format_mw(cap), Units.land(20.0, 0),
             money.call(float(_w("rgn_claim_cost", [i]))), money.call(float(lq["fee"])), money.call(float(lq["rent"])), String(biome.get("seller", "the owner"))]
         actions.append({"label": "BUY THE LAND\n%s" % money.call(float(_w("rgn_claim_cost", [i]))), "call": _wa("rgn_claim_site", [i])})
         actions.append({"label": "GROUND-LEASE IT\n%s + %s/yr" % [money.call(float(lq["fee"])), money.call(float(lq["rent"]))], "call": _wa("rgn_lease_site", [i])})
@@ -1322,7 +1383,11 @@ func _group(n: int) -> String:
 func _process(delta: float) -> void:
     var motion := Vector2.ZERO
     var typing := get_viewport().gui_get_focus_owner() != null
-    if not typing and not world_map.visible:
+    if world != null:
+        walker.speed_scale = float(world.call("vehicle_speed_scale"))
+    if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible) \
+            and not (is_instance_valid(leaderboard) and leaderboard.visible) and not (is_instance_valid(stock_desk) and stock_desk.visible) \
+            and not (is_instance_valid(news_desk) and news_desk.visible):
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
         if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -1340,9 +1405,12 @@ func _process(delta: float) -> void:
     camera.position = rep_pos
     var near := _nearest_building()
     if near.is_empty():
-        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  hover the mouse to see who owns what  •  G world map  •  - / = zoom  •  green signs lead to other regions"
+        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  V ride / get off (SHIFT+V dealer)  •  G world map  •  - / = zoom  •  green signs lead to other regions"
     else:
         prompt_label.text = "E  •  %s" % _building_name(near)
+    if flash_time > 0.0:
+        flash_time -= delta
+        prompt_label.text = flash_text
     if gate_cooldown > 0.0:
         gate_cooldown -= delta
     else:
@@ -1352,6 +1420,11 @@ func _process(delta: float) -> void:
                 travel_to(String(g["to"]))
                 break
     _update_hover(delta)
+    if world != null and world.has_method("runs_tick"):
+        # The rush clock runs while you drive, not while a panel is open.
+        if not panel.visible and not (is_instance_valid(ops_desk) and ops_desk.visible) and not (is_instance_valid(shop_catalog) and shop_catalog.visible):
+            world.call("runs_tick", delta)
+        _runs_hud()
     queue_redraw()
 
 ## Same movement as HQ City (player_walker.gd): the walker slides along walls,
@@ -1359,7 +1432,13 @@ func _process(delta: float) -> void:
 ## moved, so the feet never cycle while the body is stopped against a wall.
 func _step_walk(raw: Vector2, delta: float) -> void:
     walker.facing = facing
+    var was_at := rep_pos
+    var speed_before: float = walker.velocity.length()
     rep_pos = walker.tick(delta, rep_pos, raw, self)
+    if world != null and world.has_method("runs_motion") and bool(world.call("runs_motion", speed_before, walker.velocity.length())):
+        _flash("BUMP! Cargo at %d%%." % int(roundf(float((world.call("runs_cargo") as Dictionary).get("condition", 1.0)) * 100.0)))
+    if world != null and world.has_method("vehicle_add_distance"):
+        world.call("vehicle_add_distance", (rep_pos - was_at).length())
     facing = walker.facing
     moving = walker.moving
     step_phase = walker.phase
@@ -1417,7 +1496,8 @@ func _blocked(pos: Vector2) -> bool:
 ## Ground footprint of a driving vehicle.
 func _truck_rect(v: Dictionary) -> Rect2:
     var l := float(v.get("len", PortScenery.TRUCK_LEN))
-    return Rect2(Vector2(float(v["x"]) - l * 0.5, float(v["y"]) - 26.0), Vector2(l, 24.0))
+    var ts := VehicleScale.SCALE
+    return Rect2(Vector2(float(v["x"]) - l * 0.5, float(v["y"]) - 26.0 * ts), Vector2(l, 24.0 * ts))
 
 ## Vehicles drive their lane and wrap round at the map ends. Each one stops
 ## for the player and keeps its distance from the vehicle ahead.
@@ -1589,6 +1669,15 @@ func _unhandled_input(event: InputEvent) -> void:
                 if not near.is_empty():
                     _open(near)
                 get_viewport().set_input_as_handled()
+            KEY_V:
+                if world != null and get_viewport().gui_get_focus_owner() == null:
+                    var msg := "" if k.shift_pressed else String(world.call("vehicle_toggle"))
+                    if msg == "":
+                        open_vehicle_shop()
+                    else:
+                        _flash(msg)
+                    _refresh_hud()
+                get_viewport().set_input_as_handled()
             KEY_ESCAPE:
                 if world_map.visible:
                     world_map.visible = false
@@ -1597,6 +1686,35 @@ func _unhandled_input(event: InputEvent) -> void:
                 get_viewport().set_input_as_handled()
             KEY_G:
                 _toggle_world_map()
+                get_viewport().set_input_as_handled()
+            KEY_J, KEY_K:
+                if get_viewport().gui_get_focus_owner() == null:
+                    open_ops_desk("service" if k.keycode == KEY_J else "market")
+                get_viewport().set_input_as_handled()
+            KEY_B:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    open_shop_catalog()
+                get_viewport().set_input_as_handled()
+            KEY_I:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(news_desk) and news_desk.visible:
+                        news_desk.call("close")
+                    else:
+                        open_news_desk("news")
+                get_viewport().set_input_as_handled()
+            KEY_O:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(stock_desk) and stock_desk.visible:
+                        stock_desk.call("close")
+                    else:
+                        open_stock_desk()
+                get_viewport().set_input_as_handled()
+            KEY_L:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(leaderboard) and leaderboard.visible:
+                        leaderboard.call("close")
+                    else:
+                        open_leaderboard()
                 get_viewport().set_input_as_handled()
             KEY_MINUS, KEY_KP_SUBTRACT:
                 set_zoom_index(zoom_index - 1)
@@ -2249,7 +2367,7 @@ func _hub_board_lines(feed: String) -> Array:
                 line2 = "%s  YOURS  •  FREEHOLD" % String(def["name"])
                 col = green
             return [
-                {"text": "LAND  %s / ACRE" % _w("_rgn_money", [float(world.get("land_price_per_acre"))]), "color": amber, "size": 15},
+                {"text": "LAND  %s / %s" % [_w("_rgn_money", [Units.per_land(float(world.get("land_price_per_acre")))]), Units.land_unit().to_upper()], "color": amber, "size": 15},
                 {"text": line2, "color": col, "size": 12},
                 {"text": "Owner of record: %s" % ("you" if bool(site.get("claimed", false)) and String(site.get("land", "own")) != "lease" else String(def.get("seller", ""))), "color": dim, "size": 12},
             ]
@@ -2361,6 +2479,11 @@ func _draw_building(b: Dictionary, font: Font, accent: Color) -> void:
 
 func _draw_player() -> void:
     draw_set_transform(Vector2.ZERO)
+    var t := float(Time.get_ticks_msec()) / 1000.0
+    var riding := String(world.call("vehicle_riding")) if world != null else ""
+    if riding != "":
+        VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving, player_texture, world.call("vehicle_driver_look"))
+        return
     # Identical to HQ City's _draw_player_figure: distance-synced walk frame,
     # step/stand/step/stand order, on-screen-size atlas, pixel-snapped feet.
     var pose := current_pose()
@@ -2378,5 +2501,102 @@ func _draw_player() -> void:
         draw_rect(Rect2(rep_pos - Vector2(12.0, 20.0), Vector2(8.0, 20.0)), Color("070b11"), true)
         draw_rect(Rect2(rep_pos - Vector2(-4.0, 20.0), Vector2(8.0, 20.0)), Color("070b11"), true)
 
+# ---------------------------------------------------------------------------
+# v0.205 Your own vehicles
+# ---------------------------------------------------------------------------
+
+## A short note in the prompt bar (vehicle on/off messages).
+func _flash(text: String) -> void:
+    flash_text = text
+    flash_time = 2.5
+    if panel.visible:
+        panel_msg.text = text
+
+## v0.217 The market and service desk, opened over this map.
+const OpsDesk = preload("res://scripts/ops_desk.gd")
+var ops_desk: CanvasLayer
+var runs_hud: Label
+
+func _runs_hud() -> void:
+    if not is_instance_valid(runs_hud):
+        runs_hud = Label.new()
+        runs_hud.position = Vector2(300.0, 118.0)
+        runs_hud.size = Vector2(840.0, 24.0)
+        runs_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        runs_hud.add_theme_font_size_override("font_size", 14)
+        runs_hud.add_theme_color_override("font_color", Color("ffcf72"))
+        runs_hud.add_theme_color_override("font_outline_color", Color.BLACK)
+        runs_hud.add_theme_constant_override("outline_size", 5)
+        runs_hud.set_meta("neon_skip", true)
+        ui.add_child(runs_hud)
+    runs_hud.text = String(world.call("runs_status_line"))
+
+func open_ops_desk(which: String) -> void:
+    if world == null:
+        return
+    if not is_instance_valid(ops_desk):
+        ops_desk = OpsDesk.new(world)
+        add_child(ops_desk)
+    ops_desk.call("open", which)
+
+## v0.218 The picture shop catalog, over the map.
+const ShopCatalog = preload("res://scripts/shop_catalog.gd")
+var shop_catalog: CanvasLayer
+
+func open_shop_catalog(category: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(shop_catalog):
+        shop_catalog = ShopCatalog.new(world)
+        add_child(shop_catalog)
+    shop_catalog.call("open", category)
+
+## v0.221 The financial leaderboard, over the map.
+const Leaderboard = preload("res://scripts/leaderboard.gd")
+var leaderboard: CanvasLayer
+
+func open_leaderboard() -> void:
+    if world == null:
+        return
+    if not is_instance_valid(leaderboard):
+        leaderboard = Leaderboard.new()
+        add_child(leaderboard)
+        leaderboard.call("setup", world)
+    leaderboard.call("open")
+
+func open_vehicle_shop() -> void:
+    if world == null:
+        return
+    if not is_instance_valid(vehicle_shop):
+        vehicle_shop = VehicleShop.new(world)
+        add_child(vehicle_shop)
+    vehicle_shop.call("open")
+
 func debug_region_ready() -> bool:
     return Catalog.REGIONS.has(region_id) and not buildings.is_empty() and is_instance_valid(panel)
+
+## v0.222 The stock desk, over the map.
+const StockDesk = preload("res://scripts/stock_desk.gd")
+var stock_desk: CanvasLayer
+
+func open_stock_desk(tab: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(stock_desk):
+        stock_desk = StockDesk.new()
+        add_child(stock_desk)
+        stock_desk.call("setup", world)
+    stock_desk.call("open", tab)
+
+## v0.223 The HASHWIRE desk and your company name, over the map.
+const NewsDesk = preload("res://scripts/news_desk.gd")
+var news_desk: CanvasLayer
+
+func open_news_desk(tab: String = "", cat: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(news_desk):
+        news_desk = NewsDesk.new()
+        add_child(news_desk)
+        news_desk.call("setup", world)
+    news_desk.call("open", tab, cat)

@@ -80,7 +80,7 @@ func _refresh_energy_status() -> void:
     var available_mw: float = _effective_available_mw()
     var temp_c: float = _facility_temperature_c()
     var stability: float = _grid_stability_ratio()
-    energy_status_label.text = "PWR %.1f / %.1f MW   |   %.0f C" % [load_mw, available_mw, temp_c]
+    energy_status_label.text = "PWR %.1f / %.1f MW   |   %s" % [load_mw, available_mw, UNITS.temperature(temp_c)]
     var status_color: Color = ENERGY_GREEN
     if stability < 1.0 or temp_c >= 60.0:
         status_color = ENERGY_YELLOW
@@ -99,7 +99,9 @@ func _machine_load_kw() -> float:
 func _effective_power_cost() -> float:
     var base: float = super._effective_power_cost()
     var legacy_discount: float = float(player.get("inventory_power_discount", 0.0))
-    return maxf(0.012, base + legacy_discount + infrastructure_inventory.deployed_power_cost_delta())
+    # v0.217 The difficulty's power slider scales the bill at its root, so
+    # market quotes, fixed contracts and the bill all agree.
+    return maxf(0.012, (base + legacy_discount + infrastructure_inventory.deployed_power_cost_delta()) * _diff_mult("power"))
 
 func _uptime() -> float:
     var base: float = super._uptime() + infrastructure_inventory.deployed_uptime_bonus()
@@ -205,7 +207,7 @@ func _open_energy_page(ids: Array[String], first_page: bool) -> void:
         lines.append(energy_market_note)
         lines.append("")
     lines.append("Cash $%d" % int(player.get("cash", 0.0)))
-    lines.append("Load %.1f MW  |  Available %.1f MW  |  Grid %.0f%%  |  Thermal %.0f C" % [_machine_load_kw() / 1000.0, _effective_available_mw(), _grid_stability_ratio() * 100.0, _facility_temperature_c()])
+    lines.append("Load %.1f MW  |  Available %.1f MW  |  Grid %.0f%%  |  Thermal %s" % [_machine_load_kw() / 1000.0, _effective_available_mw(), _grid_stability_ratio() * 100.0, UNITS.temperature(_facility_temperature_c())])
     lines.append("")
     lines.append("BUY + DEPLOY adds the source to the visible energy yard and to live site capacity. Average output reflects capacity factor; solar and wind are less firm than gas, hydro, coal, or SMR.")
     lines.append("")

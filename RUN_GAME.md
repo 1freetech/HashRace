@@ -1,35 +1,66 @@
 # Run Hash Race
 
-Hash Race does **not** need CMake, Visual Studio, WSL, or terminal commands to play the Unity prototype.
+Hash Race is a Godot 4.7.2 game. You can play a packaged build or run it
+from source.
 
-## First run
+## Play a packaged build
 
-1. Install a current Unity 6 editor through Unity Hub.
-2. In Unity Hub choose **Add project from disk** and select the cloned or downloaded `HashRace` folder.
-3. Open the project.
-4. Hash Race automatically creates `Assets/Scenes/Main.unity` the first time the editor finishes importing the project.
-5. Open `Main.unity` if it is not already open.
-6. Press the **Play** triangle at the top of Unity.
+Download the Windows or Linux build from the
+[GitHub Releases page](https://github.com/1freetech/HashRace/releases),
+extract it and start `HashRace`.
 
-The first screen is intentionally simple. It is the engineering and economy prototype, not the final art style.
+## Run from source
 
-## What you can do now
+1. Install [Godot 4.7.2](https://godotengine.org/download) (the standard
+   build; no .NET needed).
+2. In the Godot project manager choose **Import** and pick
+   `Godot/project.godot` from this repository.
+3. Press **F5** (Run Project). The game opens on campaign setup, where you
+   choose a company, region, market, power contract and goal.
 
-- Watch simulated days pass.
-- Change time to 1x, 5x, or 20x.
-- Buy the newest ASIC you have unlocked.
-- Sell hardware when you need cash.
-- Fund R&D.
-- Unlock increasingly powerful and efficient machine generations.
-- Watch Bitcoin price, network hashrate, and electricity price move over time.
-- Compete against three AI mining companies.
-- Buy rival companies when you have enough capital.
-- Race toward PH/s, 100 PH/s, sub-1 J/TH, and EH/s-scale milestones.
+From a terminal the same thing is:
 
-## If the Main scene is missing
+```bash
+godot --path Godot
+```
 
-Use the Unity menu:
+## The tutorial robot
 
-`Hash Race > Repair First Playable Setup`
+On a new campaign BOLT, the campus assistant humanoid robot, walks up to
+your character and talks you through the game. Press SPACE (or click) to finish
+a line or turn the page, and Esc to skip. Untick "Robot tutorial (BOLT)" on
+the setup screen to start without it. BOLT then parks beside your HQ: walk
+up and press E to hear the tutorial again.
 
-That command recreates the basic scene and adds it to the build settings.
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| WASD / arrow keys | Walk around the campus |
+| E / F | Inspect the equipment or person you are facing |
+| R | Repair faulty equipment you are standing at |
+| P | Pause or resume the clock |
+| , / . | Slow the clock down / speed it up |
+| G | Open the world map (or walk through a green gate) |
+| V | Get on or off your own vehicle; with none owned, or SHIFT+V, open the vehicle dealer |
+| F5 | Save the campaign |
+| F6 | Company report |
+| F7 | Franchise hub: league leaders, awards, roster and contracts, free agency, draft, training, records |
+| M | Open or close the MENU drawer |
+| B | Shop catalog: every item, land and lot for sale, and rival companies to buy |
+| U | Build mode: drag and drop the buildings on your campus |
+| L | Financial leaderboard: market cap, financials and deals |
+| O | Stock desk: IPO, issues and buybacks, stakes in rivals, subsidiaries |
+| I | HASHWIRE desk: headlines by category, brand and logo, rename your company, name changes |
+| K / J | Market desk (hashprice hedges) / service desk (delivery and service runs) |
+| Esc | Close the open panel (or skip the tutorial) |
+| SPACE | Next tutorial line, while BOLT is talking |
+
+## Checks
+
+The CI workflows in `.github/workflows/` run the headless tests and the
+screenshot proofs. A single test runs like this:
+
+```bash
+godot --headless --path Godot --script res://tests/test_live_clock_economy.gd
+```

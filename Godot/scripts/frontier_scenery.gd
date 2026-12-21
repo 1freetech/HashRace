@@ -9,6 +9,9 @@ extends RefCounted
 # draw() paints the piece standing on its base point. Pieces inside a land
 # claim are cleared by region_map.gd once a compound is built over them.
 
+const VehicleParts = preload("res://scripts/vehicle_parts.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const KINDS: Array = ["barn", "silo", "farmhouse", "windpump", "cow", "hay", "tractor", "combine", "rail_fence",
 	"powerhouse", "bridge", "dam", "cabin", "canoe", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
 	"power_pole", "signal_pole", "fingerpost", "road_sign"]
@@ -19,7 +22,9 @@ const WOOD_DARK := Color("5e4630")
 const STEEL := Color("8a9096")
 const SNOW := Color("f2f6f8")
 const SKIN: Array = [Color("f1c7a0"), Color("c98d5f"), Color("8a5a3a"), Color("e8b48a")]
-const TANKER_LEN := 190.0
+const TANKER_ART_LEN := 190.0
+## On the map (scaled with every vehicle, vehicle_scale.gd).
+const TANKER_LEN := TANKER_ART_LEN * VehicleScale.SCALE
 ## Wire attachment points on a wooden pole, relative to its base. A line
 ## running across the screen ("ew") carries its three wires at three
 ## heights on side brackets; one running up the screen ("ns") spreads them
@@ -151,16 +156,18 @@ static func footprint(d: Dictionary) -> Dictionary:
 			shadow = Rect2(Vector2(p.x - w * 0.5 + 20.0, p.y - 130.0), Vector2(w - 40.0, 110.0))
 			avoid = vis.grow(18.0)
 		"tanker":
-			vis = Rect2(p + Vector2(-TANKER_LEN * 0.5 - 8.0, -86.0), Vector2(TANKER_LEN + 16.0, 90.0))
-			solids.append(Rect2(p + Vector2(-TANKER_LEN * 0.5, -26.0), Vector2(TANKER_LEN, 24.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-TANKER_LEN * 0.5 - 8.0 * ts, -86.0 * ts), Vector2(TANKER_LEN + 16.0 * ts, 90.0 * ts))
+			solids.append(Rect2(p + Vector2(-TANKER_LEN * 0.5, -26.0 * ts), Vector2(TANKER_LEN, 24.0 * ts)))
 			avoid = vis.grow(12.0)
 		"ice_hut":
 			vis = Rect2(p + Vector2(-40.0, -150.0), Vector2(110.0, 154.0))
 			solids.append(Rect2(p + Vector2(-30.0, -24.0), Vector2(60.0, 22.0)))
 			avoid = vis.grow(10.0)
 		"snowmobile":
-			vis = Rect2(p + Vector2(-50.0, -50.0), Vector2(100.0, 54.0))
-			solids.append(Rect2(p + Vector2(-40.0, -12.0), Vector2(80.0, 10.0)))
+			var ss := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-50.0, -50.0) * ss, Vector2(100.0, 54.0) * ss)
+			solids.append(Rect2(p + Vector2(-40.0, -12.0) * ss, Vector2(80.0, 10.0) * ss))
 		"radar":
 			vis = Rect2(p + Vector2(-90.0, -250.0), Vector2(200.0, 254.0))
 			solids.append(Rect2(p + Vector2(-34.0, -14.0), Vector2(68.0, 12.0)))
@@ -285,7 +292,12 @@ static func draw_barn(canvas: CanvasItem, base: Vector2, w: float, title: String
 	var bx := -hw + 12.0
 	while bx < hw:
 		canvas.draw_line(p + Vector2(bx, -2.0), p + Vector2(bx, -wall - 40.0), Color(0.0, 0.0, 0.0, 0.1), 1.0)
+		canvas.draw_line(p + Vector2(bx + 1.0, -2.0), p + Vector2(bx + 1.0, -wall - 40.0), Color(1.0, 1.0, 1.0, 0.05), 1.0)
 		bx += 12.0
+	# Sun on the boards, shade toward the ground, weathering under the eaves.
+	BuildingParts.wall_wash(canvas, Rect2(p + Vector2(-hw, -wall), Vector2(w, wall)), 0.08, 0.2)
+	BuildingParts.grime(canvas, p.x - hw + 4.0, p.x + hw - 4.0, p.y - wall + 2.0, 30.0, int(p.x))
+	BuildingParts.eave_shadow(canvas, p.x - hw, p.x + hw, p.y - wall, 6.0)
 	var trim := PackedVector2Array()
 	for v: Vector2 in front:
 		trim.append(p + v)
@@ -308,6 +320,12 @@ static func draw_barn(canvas: CanvasItem, base: Vector2, w: float, title: String
 		canvas.draw_line(Vector2(hx + 3.0, door.position.y + 3.0), Vector2(hx + 43.0, door.end.y - 3.0), Color("f2efe6"), 2.0)
 		canvas.draw_line(Vector2(hx + 43.0, door.position.y + 3.0), Vector2(hx + 3.0, door.end.y - 3.0), Color("f2efe6"), 2.0)
 	canvas.draw_rect(Rect2(door.position + Vector2(-6.0, -6.0), Vector2(104.0, 4.0)), Color("3a3f44"), true)
+	canvas.draw_rect(Rect2(door.position + Vector2(-6.0, -6.0), Vector2(104.0, 1.0)), Color("5d656c"), true)
+	for rl: float in [-2.0, 98.0]:
+		canvas.draw_circle(door.position + Vector2(rl, -4.0), 3.0, Color("2b2f33"))
+	BuildingParts.eave_shadow(canvas, door.position.x, door.end.x, door.position.y, 10.0)
+	# Gooseneck barn lamp over the doors.
+	BuildingParts.wall_lamp(canvas, Vector2(p.x, door.position.y - 18.0), 0.0, 40.0, p.x)
 	# Hayloft door and its pulley beam.
 	var loft := Rect2(p + Vector2(-22.0, -wall - 46.0), Vector2(44.0, 38.0))
 	canvas.draw_rect(loft, Color("6e2a22"), true)
@@ -316,13 +334,15 @@ static func draw_barn(canvas: CanvasItem, base: Vector2, w: float, title: String
 	canvas.draw_rect(Rect2(p + Vector2(-4.0, -wall - 62.0), Vector2(8.0, 10.0)), Color("5e4630"), true)
 	for sx: float in [-hw + 30.0, hw - 50.0]:
 		var win := Rect2(p + Vector2(sx, -70.0), Vector2(20.0, 22.0))
-		canvas.draw_rect(win, Color("2b2f33"), true)
-		canvas.draw_rect(win, Color("f2efe6"), false, 2.0)
+		BuildingParts.window(canvas, win, Color("f2efe6"), 0.0, 2)
+		canvas.draw_rect(Rect2(Vector2(win.position.x, win.get_center().y - 1.0), Vector2(win.size.x, 2.0)), Color("f2efe6"), true)
 	if title != "":
 		var plate := Rect2(p + Vector2(-82.0, -wall + 4.0), Vector2(164.0, 16.0))
 		canvas.draw_rect(plate, Color("f2efe6"), true)
 		canvas.draw_string(font, plate.position + Vector2(0.0, 12.0), title, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 10, Color("8f2a22"))
 	canvas.draw_rect(Rect2(p + Vector2(-hw - 2.0, -6.0), Vector2(w + 4.0, 6.0)), Color("8a8478"), true)
+	canvas.draw_rect(Rect2(p + Vector2(-hw - 2.0, -6.0), Vector2(w + 4.0, 1.0)), Color("a39d90"), true)
+	BuildingParts.contact_shadow(canvas, p.x - hw - 2.0, p.x + hw + 2.0, p.y, 10.0)
 
 ## A tower silo: a shaded cylinder with hoops, a domed cap and a caged
 ## ladder up the side.
@@ -384,6 +404,8 @@ static func draw_farmhouse(canvas: CanvasItem, base: Vector2, w: float, t: float
 		canvas.draw_rect(Rect2(Vector2(x0, cy), Vector2(w, 1.0)), Color("d4d0c4"), true)
 		cy += 7.0
 	canvas.draw_rect(Rect2(Vector2(x0 + w - 6.0, top), Vector2(6.0, wall_h)), Color("d4d0c4"), true)
+	BuildingParts.wall_wash(canvas, Rect2(Vector2(x0, top), Vector2(w, wall_h)), 0.06, 0.14)
+	BuildingParts.eave_shadow(canvas, x0, x0 + w, top + 2.0, 9.0)
 	for row in range(2):
 		for col in range(4):
 			if row == 1 and col == 1:
@@ -391,18 +413,26 @@ static func draw_farmhouse(canvas: CanvasItem, base: Vector2, w: float, t: float
 			var wx := x0 + 18.0 + float(col) * (w - 36.0) / 3.0 - 12.0
 			var wy := top + 12.0 + float(row) * 50.0
 			var win := Rect2(Vector2(wx, wy), Vector2(24.0, 28.0))
-			canvas.draw_rect(win, Color("3a4c5a"), true)
-			canvas.draw_rect(Rect2(win.position + Vector2(2.0, 2.0), Vector2(8.0, 10.0)), Color(1.0, 1.0, 1.0, 0.25), true)
+			BuildingParts.pane(canvas, win, 0.25 if (row + col) % 3 == 0 else 0.0)
+			canvas.draw_rect(Rect2(Vector2(win.position.x, win.get_center().y - 1.0), Vector2(win.size.x, 2.0)), Color("f8f6ee"), true)
 			canvas.draw_rect(win, Color("f8f6ee"), false, 2.0)
+			canvas.draw_rect(Rect2(Vector2(win.position.x - 3.0, win.end.y), Vector2(win.size.x + 6.0, 3.0)), Color("ffffff"), true)
+			canvas.draw_rect(Rect2(Vector2(win.position.x - 3.0, win.end.y + 3.0), Vector2(win.size.x + 6.0, 1.0)), Color(0.0, 0.0, 0.0, 0.18), true)
 			canvas.draw_line(Vector2(win.get_center().x, win.position.y), Vector2(win.get_center().x, win.end.y), Color("f8f6ee"), 1.0)
 			canvas.draw_rect(Rect2(win.position + Vector2(-8.0, 0.0), Vector2(6.0, 28.0)), Color("2f5a4a"), true)
 			canvas.draw_rect(Rect2(win.position + Vector2(26.0, 0.0), Vector2(6.0, 28.0)), Color("2f5a4a"), true)
 	# Porch.
 	var door_x := x0 + 18.0 + (w - 36.0) / 3.0 - 12.0
+	canvas.draw_rect(Rect2(Vector2(door_x - 2.0, p.y - 46.0), Vector2(28.0, 44.0)), Color("f8f6ee"), true)
 	canvas.draw_rect(Rect2(Vector2(door_x, p.y - 44.0), Vector2(24.0, 42.0)), Color("6e4a30"), true)
+	for dp in range(2):
+		canvas.draw_rect(Rect2(Vector2(door_x + 3.0, p.y - 40.0 + float(dp) * 20.0), Vector2(18.0, 16.0)), Color("5e3e26"), false, 1.0)
+	BuildingParts.pane(canvas, Rect2(Vector2(door_x + 4.0, p.y - 39.0), Vector2(16.0, 10.0)), 0.3)
 	canvas.draw_circle(Vector2(door_x + 19.0, p.y - 22.0), 2.0, Color("e0c060"))
 	canvas.draw_rect(Rect2(Vector2(x0 + 6.0, p.y - 60.0), Vector2(w - 12.0, 8.0)), Color("6b6560"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 + 6.0, p.y - 60.0), Vector2(w - 12.0, 2.0)), Color("8d8780"), true)
+	BuildingParts.eave_shadow(canvas, x0 + 6.0, x0 + w - 6.0, p.y - 52.0, 12.0)
+	BuildingParts.wall_lamp(canvas, Vector2(door_x + 34.0, p.y - 46.0), t, 26.0, p.x)
 	var px := x0 + 10.0
 	while px < x0 + w - 8.0:
 		canvas.draw_rect(Rect2(Vector2(px, p.y - 52.0), Vector2(4.0, 48.0)), Color("f8f6ee"), true)
@@ -410,6 +440,8 @@ static func draw_farmhouse(canvas: CanvasItem, base: Vector2, w: float, t: float
 	canvas.draw_rect(Rect2(Vector2(x0 + 6.0, p.y - 22.0), Vector2(w - 12.0, 2.0)), Color("f8f6ee"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 + 2.0, p.y - 6.0), Vector2(w - 4.0, 6.0)), Color("a9a49a"), true)
 	canvas.draw_rect(Rect2(Vector2(door_x - 6.0, p.y - 2.0), Vector2(36.0, 4.0)), Color("8a8478"), true)
+	BuildingParts.downpipe(canvas, x0 + w - 3.0, top + 2.0, p.y - 6.0, Color("e8e4d8"))
+	BuildingParts.contact_shadow(canvas, x0 + 2.0, x0 + w - 2.0, p.y, 9.0)
 
 ## An old farm windpump: tapering lattice tower, a many-bladed wheel
 ## turning in the wind, the tail vane, and a round stock tank at its foot.
@@ -669,7 +701,11 @@ static func draw_powerhouse(canvas: CanvasItem, base: Vector2, w: float, intake:
 	var rx := x0 + 20.0
 	while rx < x1 - 10.0:
 		canvas.draw_rect(Rect2(Vector2(rx, top + 4.0), Vector2(4.0, wall_h - 10.0)), Color("b3ad9f"), true)
+		canvas.draw_rect(Rect2(Vector2(rx, top + 4.0), Vector2(1.0, wall_h - 10.0)), Color("d8d3c6"), true)
 		rx += 40.0
+	BuildingParts.wall_wash(canvas, Rect2(Vector2(x0, top), Vector2(w, wall_h)), 0.08, 0.18)
+	BuildingParts.grime(canvas, x0, x1, top + 2.0, 46.0, int(p.x))
+	BuildingParts.eave_shadow(canvas, x0, x1, top + 2.0, 8.0)
 	canvas.draw_rect(Rect2(Vector2(x0 - 6.0, top - 12.0), Vector2(w + 12.0, 14.0)), Color("8d887c"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 6.0, top - 12.0), Vector2(w + 12.0, 3.0)), Color("a9a49a"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 + 30.0, top - 24.0), Vector2(w - 60.0, 6.0)), Color("e0b12a"), true)
@@ -678,11 +714,13 @@ static func draw_powerhouse(canvas: CanvasItem, base: Vector2, w: float, intake:
 	for k in range(4):
 		var wx := x0 + 34.0 + float(k) * (w - 68.0) / 3.0 - 18.0
 		var win := Rect2(Vector2(wx, top + 34.0), Vector2(36.0, 66.0))
-		canvas.draw_rect(win, Color("33505e"), true)
+		canvas.draw_rect(win.grow(3.0), Color("8d887c"), true)
+		BuildingParts.pane(canvas, win, 0.15 * float(k % 2), Color("9cc0cf"), Color("23404e"))
 		for g in range(1, 4):
 			canvas.draw_rect(Rect2(Vector2(win.position.x, win.position.y + float(g) * 16.5), Vector2(win.size.x, 2.0)), Color("8d887c"), true)
 		canvas.draw_rect(Rect2(Vector2(win.get_center().x - 1.0, win.position.y), Vector2(2.0, win.size.y)), Color("8d887c"), true)
-		canvas.draw_rect(Rect2(win.position + Vector2(3.0, 3.0), Vector2(8.0, 14.0)), Color(0.75, 0.9, 1.0, 0.35), true)
+		canvas.draw_rect(Rect2(Vector2(win.position.x - 5.0, win.end.y + 3.0), Vector2(win.size.x + 10.0, 3.0)), Color("e2ddd0"), true)
+		canvas.draw_rect(Rect2(Vector2(win.position.x - 5.0, win.end.y + 6.0), Vector2(win.size.x + 10.0, 1.0)), Color(0.0, 0.0, 0.0, 0.2), true)
 	var band := Rect2(Vector2(x0 + 20.0, top + 8.0), Vector2(w - 40.0, 18.0))
 	canvas.draw_rect(band, Color("1d4f86"), true)
 	canvas.draw_string(font, band.position + Vector2(0.0, 14.0), title, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, 12, Color("ffffff"))
@@ -694,8 +732,19 @@ static func draw_powerhouse(canvas: CanvasItem, base: Vector2, w: float, intake:
 		ly += 5.0
 	canvas.draw_rect(Rect2(Vector2(x0 + 26.0, p.y - 46.0), Vector2(24.0, 44.0)), Color("5a6066"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 + 22.0, p.y - 52.0), Vector2(32.0, 4.0)), Color("8d887c"), true)
+	BuildingParts.eave_shadow(canvas, x0 + 22.0, x0 + 54.0, p.y - 48.0, 6.0)
+	BuildingParts.eave_shadow(canvas, door.position.x, door.end.x, door.position.y, 8.0)
+	canvas.draw_rect(Rect2(Vector2(x0 + 62.0, p.y - 40.0), Vector2(18.0, 24.0)), Color("e0b12a"), true)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(x0 + 71.0, p.y - 37.0), Vector2(x0 + 78.0, p.y - 25.0), Vector2(x0 + 64.0, p.y - 25.0)]), Color("2b2f33"))
+	canvas.draw_rect(Rect2(Vector2(x0 + 63.0, p.y - 22.0), Vector2(16.0, 3.0)), Color("2b2f33"), true)
+	for dpx: float in [x0 + 6.0, x1 - 5.0]:
+		BuildingParts.downpipe(canvas, dpx, top + 2.0, p.y - 6.0)
 	canvas.draw_rect(Rect2(Vector2(x1 - 10.0, top), Vector2(10.0, wall_h)), Color(0.0, 0.0, 0.0, 0.1), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 4.0, p.y - 6.0), Vector2(w + 8.0, 6.0)), Color("8d887c"), true)
+	canvas.draw_rect(Rect2(Vector2(x0 - 4.0, p.y - 6.0), Vector2(w + 8.0, 1.0)), Color("aaa598"), true)
+	for bx2: float in [door.position.x - 8.0, door.end.x + 6.0]:
+		BuildingParts.bollard(canvas, bx2, p.y, 16.0)
+	BuildingParts.contact_shadow(canvas, x0 - 4.0, x1 + 4.0, p.y, 10.0)
 
 ## The highway bridge over the river: the road and its shoulders carry on
 ## across (baked), with the deck's shadow on the water and a concrete
@@ -792,9 +841,26 @@ static func draw_cabin(canvas: CanvasItem, base: Vector2, w: float, snowy: bool,
 			canvas.draw_circle(Vector2(ex + 5.0, y + 5.0), 6.0, Color("c9a06a"))
 			canvas.draw_arc(Vector2(ex + 5.0, y + 5.0), 3.0, 0.0, TAU, 8, Color("8a6a40"), 1.0)
 		y += 10.0
+	BuildingParts.wall_wash(canvas, Rect2(Vector2(x0, top), Vector2(w, wall_h)), 0.05, 0.18)
+	BuildingParts.eave_shadow(canvas, x0, x0 + w, top, 10.0)
 	var door := Rect2(Vector2(p.x - 16.0, p.y - 56.0), Vector2(32.0, 54.0))
 	canvas.draw_rect(door, Color("5e3a20"), true)
+	var plank := door.position.x + 8.0
+	while plank < door.end.x - 2.0:
+		canvas.draw_rect(Rect2(Vector2(plank, door.position.y + 2.0), Vector2(1.0, door.size.y - 4.0)), Color("4a2c16"), true)
+		plank += 8.0
+	canvas.draw_line(door.position + Vector2(3.0, 10.0), door.position + Vector2(29.0, 44.0), Color("4a2c16"), 3.0)
+	canvas.draw_rect(Rect2(door.position + Vector2(0.0, 8.0), Vector2(32.0, 4.0)), Color("4a2c16"), true)
+	canvas.draw_rect(Rect2(door.position + Vector2(0.0, 42.0), Vector2(32.0, 4.0)), Color("4a2c16"), true)
 	canvas.draw_rect(door, Color("3e2614"), false, 2.0)
+	# A lantern on a hook beside the door, glowing a little.
+	var lan := Vector2(door.end.x + 8.0, door.position.y + 12.0)
+	var glow := BuildingParts.lamp_glow(t, float(sd))
+	canvas.draw_circle(lan + Vector2(0.0, 6.0), 16.0, Color(1.0, 0.8, 0.45, 0.10 * glow))
+	canvas.draw_line(lan + Vector2(-4.0, -4.0), lan + Vector2(0.0, -4.0), Color("2b2f33"), 2.0)
+	canvas.draw_rect(Rect2(lan + Vector2(-3.0, -2.0), Vector2(6.0, 2.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(lan + Vector2(-3.0, 0.0), Vector2(6.0, 9.0)), Color(1.0, 0.82, 0.48, 0.65 + 0.3 * glow), true)
+	canvas.draw_rect(Rect2(lan + Vector2(-3.0, 9.0), Vector2(6.0, 2.0)), Color("2b2f33"), true)
 	canvas.draw_circle(Vector2(door.end.x - 7.0, door.get_center().y), 2.0, Color("e0c060"))
 	for wx: float in [x0 + 22.0, x0 + w - 58.0]:
 		var win := Rect2(Vector2(wx, top + 18.0), Vector2(34.0, 28.0))
@@ -803,10 +869,14 @@ static func draw_cabin(canvas: CanvasItem, base: Vector2, w: float, snowy: bool,
 		canvas.draw_rect(Rect2(win.position, Vector2(win.size.x, 8.0)), Color("ffe6a8"), true)
 		canvas.draw_line(Vector2(win.get_center().x, win.position.y), Vector2(win.get_center().x, win.end.y), Color("5e3a20"), 2.0)
 		canvas.draw_line(Vector2(win.position.x, win.get_center().y), Vector2(win.end.x, win.get_center().y), Color("5e3a20"), 2.0)
+		canvas.draw_rect(Rect2(Vector2(win.position.x - 5.0, win.end.y + 3.0), Vector2(win.size.x + 10.0, 4.0)), Color("6e4a30"), true)
+		canvas.draw_rect(Rect2(Vector2(win.position.x - 5.0, win.end.y + 7.0), Vector2(win.size.x + 10.0, 2.0)), Color(0.0, 0.0, 0.0, 0.25), true)
+		canvas.draw_circle(win.get_center() + Vector2(0.0, 22.0), 24.0, Color(1.0, 0.82, 0.48, 0.05))
 	canvas.draw_rect(Rect2(Vector2(x0 + 22.0, p.y - 22.0), Vector2(36.0, 5.0)), Color("6e4a30"), true)
 	for lx: float in [x0 + 24.0, x0 + 52.0]:
 		canvas.draw_rect(Rect2(Vector2(lx, p.y - 17.0), Vector2(3.0, 14.0)), Color("4e3420"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 8.0, p.y - 4.0), Vector2(w + 16.0, 4.0)), Color("6b665c"), true)
+	BuildingParts.contact_shadow(canvas, x0 - 8.0, x0 + w + 8.0, p.y, 9.0)
 	if woodpile:
 		var wp := Vector2(x0 + w + 12.0, p.y)
 		for row in range(3):
@@ -970,40 +1040,13 @@ static func draw_oil_tanks(canvas: CanvasItem, base: Vector2, n: int, font: Font
 ## A crude tanker truck side on: cab, chrome cylinder tank with ribs,
 ## ladder and hose reel. Also drives the highway (moving).
 static func draw_tanker(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, t: float, moving: bool) -> void:
-	var p := base.round()
-	var s := 1.0 if right else -1.0
-	var x0 := p.x - TANKER_LEN * 0.5
-	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TANKER_LEN, 7.0)), SHADOW, true)
-	var tank_x0 := p.x - s * 92.0 if right else p.x - 34.0
-	var tank := Rect2(Vector2(minf(p.x - s * 92.0, p.x + s * 34.0), p.y - 62.0), Vector2(126.0, 40.0))
-	tank_x0 = tank.position.x
-	canvas.draw_rect(Rect2(Vector2(tank_x0 + 6.0, p.y - 24.0), Vector2(114.0, 6.0)), Color("2b2f33"), true)
-	canvas.draw_rect(tank, Color("c9d0d4"), true)
-	canvas.draw_circle(Vector2(tank.position.x, tank.get_center().y), 20.0, Color("c9d0d4"))
-	canvas.draw_circle(Vector2(tank.end.x, tank.get_center().y), 20.0, Color("c9d0d4"))
-	canvas.draw_rect(Rect2(Vector2(tank.position.x, tank.position.y + 6.0), Vector2(tank.size.x, 6.0)), Color("eef3f5"), true)
-	canvas.draw_rect(Rect2(Vector2(tank.position.x, tank.end.y - 8.0), Vector2(tank.size.x, 6.0)), Color("9aa2a6"), true)
-	var rx := tank.position.x + 20.0
-	while rx < tank.end.x - 6.0:
-		canvas.draw_rect(Rect2(Vector2(rx, tank.position.y), Vector2(2.0, tank.size.y)), Color("9aa2a6"), true)
-		rx += 30.0
-	canvas.draw_rect(Rect2(Vector2(tank.get_center().x - 30.0, tank.position.y - 6.0), Vector2(60.0, 6.0)), Color("8a9096"), true)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(tank.position.x, tank.get_center().y + 5.0), "CRUDE", HORIZONTAL_ALIGNMENT_CENTER, tank.size.x, 11, Color("c8402e"))
-	var cab_x := p.x + s * 64.0 - 24.0
-	var cab := Rect2(Vector2(cab_x, p.y - 64.0), Vector2(48.0, 46.0))
-	canvas.draw_rect(cab, cab_col, true)
-	var glass := Rect2(Vector2(cab.position.x + (24.0 if right else 4.0), cab.position.y + 6.0), Vector2(20.0, 16.0))
-	canvas.draw_rect(glass, Color("27384a"), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(0.0, 34.0), Vector2(48.0, 4.0)), cab_col.darkened(0.3), true)
-	canvas.draw_rect(Rect2(Vector2(cab.position.x + (0.0 if right else 42.0), p.y - 92.0), Vector2(5.0, 30.0)), Color("8a9096"), true)
-	var front_x := cab.end.x if right else cab.position.x - 4.0
-	canvas.draw_rect(Rect2(Vector2(front_x, p.y - 34.0), Vector2(4.0, 8.0)), Color("fff1b8"), true)
-	var spin := t * 8.0 if moving else 0.0
-	for wx: float in [p.x - s * 80.0, p.x - s * 52.0, p.x + s * 70.0]:
-		var c := Vector2(wx, p.y - 10.0)
-		canvas.draw_circle(c, 11.0, Color("15181a"))
-		canvas.draw_circle(c, 5.0, Color("8a8f92"))
-		canvas.draw_line(c, c + Vector2(cos(spin), sin(spin)) * 5.0, Color("4a4f54"), 1.0)
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_tanker_1x(canvas, o, right, cab_col, t, moving))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_tanker_1x(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, t: float, moving: bool) -> void:
+	# Detailed art in vehicle_parts.gd (same length as TANKER_ART_LEN).
+	VehicleParts.tanker_side(canvas, base.round(), right, cab_col, t, moving)
+
 
 # ---------------------------------------------------------------------------
 # Snow Country
@@ -1031,6 +1074,10 @@ static func draw_ice_hut(canvas: CanvasItem, base: Vector2, col: Color, t: float
 
 ## A snowmobile parked side on: track, skis, cowl and windshield.
 static func draw_snowmobile(canvas: CanvasItem, base: Vector2, col: Color, flip: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_snowmobile_1x(canvas, o, col, flip))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_snowmobile_1x(canvas: CanvasItem, base: Vector2, col: Color, flip: bool) -> void:
 	var p := base.round()
 	var s := -1.0 if flip else 1.0
 	canvas.draw_rect(Rect2(p + Vector2(-40.0, -3.0), Vector2(80.0, 5.0)), SHADOW, true)

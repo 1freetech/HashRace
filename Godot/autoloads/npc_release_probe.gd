@@ -44,6 +44,25 @@ func _run() -> void:
     if not _check(world != null and world.scene_file_path == WORLD and bool(world.call("debug_v165_runtime_ready")), "campaign did not start the actual gameplay world"):
         return
     world.set("computer_offer_next_seconds", 3600.0)
+    # A new campaign opens with BOLT's tutorial, which holds the floor until
+    # the player skips it (Esc) or reads it through. Skip it like a player.
+    for _i in range(40):
+        if bool(world.call("tutorial_talking")):
+            break
+        await tree.create_timer(0.05).timeout
+    if bool(world.call("tutorial_talking")):
+        var esc := InputEventKey.new()
+        esc.keycode = KEY_ESCAPE
+        esc.pressed = true
+        Input.parse_input_event(esc)
+        await _frames(2)
+        var esc_up := InputEventKey.new()
+        esc_up.keycode = KEY_ESCAPE
+        esc_up.pressed = false
+        Input.parse_input_event(esc_up)
+        await _frames(4)
+    if not _check(not bool(world.call("tutorial_talking")), "Esc did not skip the tutorial"):
+        return
     var before: Vector2 = world.get("rep_pos")
     for key in [KEY_S, KEY_A, KEY_W, KEY_D]:
         var pressed := InputEventKey.new()

@@ -13,6 +13,7 @@ extends RefCounted
 
 const Corner = preload("res://scripts/corner_catalog.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
 
 const KINDS: Array = ["butte", "cactus", "sage", "rock", "tumbleweed", "stake", "billboard", "gas_station", "diner",
 	"auction_tent", "coyote", "data_center", "dish", "test_rig", "smr", "greenhouse", "genset", "tech_sign"]
@@ -478,12 +479,38 @@ static func draw_gas_station(canvas: CanvasItem, base: Vector2, w: float, title:
 	canvas.draw_rect(door, Color("3d4a50"), false, 2.0)
 	canvas.draw_rect(Rect2(Vector2(k.position.x + 10.0, k.end.y - 16.0), Vector2(34.0, 16.0)), Color("e8eef2"), true)
 	canvas.draw_string(font, Vector2(k.position.x + 13.0, k.end.y - 4.0), "ICE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("2a6a9a"))
+	# v0.206 The shop's wash and shadow, a parapet lip, posters in the glass,
+	# the lamp over the door and a propane cage.
+	BuildingParts.wall_wash(canvas, Rect2(k.position + Vector2(0.0, 21.0), k.size - Vector2(0.0, 21.0)), 0.08, 0.16)
+	BuildingParts.eave_shadow(canvas, k.position.x, k.end.x, k.position.y + 21.0, 6.0)
+	canvas.draw_rect(Rect2(k.position - Vector2(2.0, 3.0), Vector2(k.size.x + 4.0, 3.0)), Color("8a2a1e"), true)
+	canvas.draw_rect(Rect2(glass.position + Vector2(4.0, 6.0), Vector2(18.0, 12.0)), Color("ffd23a"), true)
+	canvas.draw_rect(Rect2(glass.position + Vector2(6.0, 10.0), Vector2(14.0, 2.0)), Color("c8402e"), true)
+	canvas.draw_rect(Rect2(glass.position + Vector2(glass.size.x * 0.5, glass.size.y - 18.0), Vector2(16.0, 14.0)), Color("f2f0ea"), true)
+	canvas.draw_rect(Rect2(glass.position + Vector2(glass.size.x * 0.5 + 3.0, glass.size.y - 14.0), Vector2(10.0, 6.0)), Color("2a6a9a"), true)
+	canvas.draw_rect(Rect2(Vector2(glass.position.x - 2.0, glass.end.y), Vector2(glass.size.x + 4.0, 2.0)), Color("d8d0b8"), true)
+	canvas.draw_rect(Rect2(door.position + Vector2(10.0, 28.0), Vector2(4.0, 2.0)), Color("d5dadd"), true)
+	BuildingParts.wall_lamp(canvas, Vector2(door.get_center().x, door.position.y - 3.0), t, 26.0, 0.5)
+	var cage := Rect2(Vector2(k.position.x + 48.0, k.end.y - 22.0), Vector2(30.0, 22.0))
+	canvas.draw_rect(cage, Color(0.85, 0.87, 0.88, 0.5), true)
+	for ck in range(3):
+		var tx := cage.position.x + 3.0 + float(ck) * 9.0
+		canvas.draw_rect(Rect2(Vector2(tx, cage.position.y + 6.0), Vector2(7.0, 16.0)), Color("e8ecee"), true)
+		canvas.draw_rect(Rect2(Vector2(tx + 2.0, cage.position.y + 3.0), Vector2(3.0, 3.0)), Color("8a9096"), true)
+	var cxm := cage.position.x
+	while cxm <= cage.end.x:
+		canvas.draw_rect(Rect2(Vector2(cxm, cage.position.y), Vector2(1.0, cage.size.y)), Color("6d7478"), true)
+		cxm += 5.0
+	canvas.draw_rect(cage, Color("5d6469"), false, 1.0)
+	canvas.draw_rect(Rect2(cage.position + Vector2(8.0, -6.0), Vector2(14.0, 5.0)), Color("2a5d8f"), true)
+	BuildingParts.contact_shadow(canvas, k.position.x, k.end.x, k.end.y, 6.0)
 	# Concrete under the canopy, with stains.
 	var cx0 := p.x - w * 0.5 + 6.0
 	var cx1 := p.x + w * 0.08
 	for ix in _pump_islands(p, w):
 		var x := float(ix)
-		canvas.draw_rect(Rect2(Vector2(x - 40.0, p.y - 20.0), Vector2(26.0, 10.0)), Color(0.2, 0.18, 0.16, 0.18), true)
+		BuildingParts.stain(canvas, Vector2(x - 27.0, p.y - 26.0), 12.0, 3.0)
+		BuildingParts.stain(canvas, Vector2(x + 24.0, p.y - 28.0), 7.0, 2.0)
 		# Island curb, two pumps back to back, the column.
 		canvas.draw_rect(Rect2(Vector2(x - 38.0, p.y - 50.0), Vector2(76.0, 14.0)), Color("d8d4c8"), true)
 		canvas.draw_rect(Rect2(Vector2(x - 38.0, p.y - 38.0), Vector2(76.0, 2.0)), Color("e2b43c"), true)
@@ -497,6 +524,23 @@ static func draw_gas_station(canvas: CanvasItem, base: Vector2, w: float, title:
 			canvas.draw_rect(Rect2(pump.position + Vector2(5.0, 13.0), Vector2(6.0, 2.0)), Color("64ff8c"), true)
 			canvas.draw_rect(Rect2(pump.position + Vector2(6.0, 26.0), Vector2(8.0, 4.0)), Color("3a3f44"), true)
 			canvas.draw_line(pump.position + Vector2(side * -2.0 + (0.0 if side < 0.0 else 20.0), 24.0), pump.position + Vector2(side * -6.0 + (0.0 if side < 0.0 else 20.0), 40.0), Color("2a2f33"), 2.0)
+			# v0.206 Shading, the card reader, three grade buttons, the
+			# nozzle in its holster and a kick plate.
+			BuildingParts.wall_wash(canvas, Rect2(pump.position + Vector2(0.0, 8.0), pump.size - Vector2(0.0, 8.0)), 0.06, 0.18)
+			canvas.draw_rect(Rect2(Vector2(pump.end.x - 2.0, pump.position.y), Vector2(2.0, pump.size.y)), Color(0.0, 0.0, 0.0, 0.15), true)
+			canvas.draw_rect(Rect2(pump.position + Vector2(4.0, 21.0), Vector2(5.0, 3.0)), Color("1a1d20"), true)
+			for gb in range(3):
+				var gcol: Color = [Color("e2b43c"), Color("3d7a4a"), Color("2a5d8f")][gb]
+				canvas.draw_rect(Rect2(pump.position + Vector2(3.0 + float(gb) * 5.0, 32.0), Vector2(3.0, 2.0)), gcol, true)
+			var hx := pump.position.x + (1.0 if side < 0.0 else pump.size.x - 5.0)
+			canvas.draw_rect(Rect2(Vector2(hx, pump.position.y + 22.0), Vector2(4.0, 8.0)), Color("2a2f33"), true)
+			canvas.draw_rect(Rect2(Vector2(hx + (-1.0 if side < 0.0 else 3.0), pump.position.y + 20.0), Vector2(2.0, 3.0)), Color("b8bec2"), true)
+			canvas.draw_rect(Rect2(Vector2(pump.position.x, pump.end.y - 4.0), Vector2(pump.size.x, 4.0)), Color("9aa0a6"), true)
+		# Bin and squeegee bucket at the island's ends.
+		canvas.draw_rect(Rect2(Vector2(x + 30.0, p.y - 62.0), Vector2(8.0, 12.0)), Color("3d4a50"), true)
+		canvas.draw_rect(Rect2(Vector2(x + 29.0, p.y - 63.0), Vector2(10.0, 2.0)), Color("5d6a70"), true)
+		canvas.draw_rect(Rect2(Vector2(x - 38.0, p.y - 58.0), Vector2(8.0, 8.0)), Color("2a5d8f"), true)
+		canvas.draw_line(Vector2(x - 34.0, p.y - 58.0), Vector2(x - 30.0, p.y - 70.0), Color("3a3f44"), 1.0)
 	# Canopy fascia, striped, with its soffit lights.
 	var canopy := Rect2(Vector2(cx0, p.y - 152.0), Vector2(cx1 - cx0, 24.0))
 	canvas.draw_rect(Rect2(canopy.position + Vector2(0.0, canopy.size.y), Vector2(canopy.size.x, 6.0)), Color("9a968c"), true)
@@ -506,9 +550,19 @@ static func draw_gas_station(canvas: CanvasItem, base: Vector2, w: float, title:
 	canvas.draw_rect(Rect2(canopy.position + Vector2(0.0, 8.0), Vector2(canopy.size.x, 8.0)), red, true)
 	canvas.draw_rect(Rect2(canopy.position, Vector2(canopy.size.x, 2.0)), Color("ffffff"), true)
 	canvas.draw_string(font, canopy.position + Vector2(10.0, 15.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, cream)
+	# v0.206 The light the soffit throws down over the islands, the canopy's
+	# shadow line and a soft highlight on its fascia.
+	var g := BuildingParts.lamp_glow(t, 0.3)
+	var pool := PackedVector2Array([Vector2(canopy.position.x + 4.0, canopy.end.y + 6.0), Vector2(canopy.end.x - 4.0, canopy.end.y + 6.0), Vector2(canopy.end.x + 6.0, p.y - 36.0), Vector2(canopy.position.x - 6.0, p.y - 36.0)])
+	canvas.draw_polygon(pool, PackedColorArray([Color(1.0, 0.95, 0.75, 0.16 * g), Color(1.0, 0.95, 0.75, 0.16 * g), Color(1.0, 0.95, 0.75, 0.0), Color(1.0, 0.95, 0.75, 0.0)]))
+	BuildingParts.eave_shadow(canvas, canopy.position.x, canopy.end.x, canopy.end.y + 6.0, 6.0)
+	canvas.draw_rect(Rect2(canopy.position + Vector2(0.0, canopy.size.y - 2.0), Vector2(canopy.size.x, 2.0)), Color("d8ccb0"), true)
 	# Price sign on its pole at the road.
 	var sx := p.x - w * 0.5 + 4.0
 	canvas.draw_rect(Rect2(Vector2(sx - 3.0, p.y - 150.0), Vector2(6.0, 150.0)), STEEL_DARK, true)
+	canvas.draw_rect(Rect2(Vector2(sx - 3.0, p.y - 150.0), Vector2(2.0, 150.0)), STEEL, true)
+	canvas.draw_rect(Rect2(Vector2(sx - 7.0, p.y - 8.0), Vector2(14.0, 8.0)), CONCRETE, true)
+	canvas.draw_rect(Rect2(Vector2(sx - 7.0, p.y - 8.0), Vector2(14.0, 2.0)), Color("ddd9cf"), true)
 	var sign := Rect2(Vector2(sx - 30.0, p.y - 210.0), Vector2(60.0, 66.0))
 	canvas.draw_rect(Rect2(sign.position + Vector2(3.0, 4.0), sign.size), Color(0.0, 0.0, 0.0, 0.25), true)
 	canvas.draw_rect(sign, red, true)
@@ -530,11 +584,19 @@ static func draw_diner(canvas: CanvasItem, base: Vector2, w: float, title: Strin
 	var wall := Rect2(Vector2(x0, p.y - 86.0), Vector2(w, 86.0))
 	canvas.draw_rect(wall, Color("e8dcc0"), true)
 	canvas.draw_rect(Rect2(Vector2(wall.end.x - 18.0, wall.position.y), Vector2(18.0, wall.size.y)), Color("d4c6a6"), true)
+	# v0.206 Stucco: a light speckle and the sky wash down the wall.
+	for k in range(int(w * 0.6)):
+		var hs := _hash(k, int(p.x), 9)
+		canvas.draw_rect(Rect2(Vector2(x0 + float(hs % int(w)), wall.position.y + 12.0 + float((hs / 7) % 70)), Vector2(1.0, 1.0)), Color(0.55, 0.48, 0.36, 0.22), true)
+	BuildingParts.wall_wash(canvas, wall, 0.10, 0.16)
+	BuildingParts.eave_shadow(canvas, x0, wall.end.x, wall.position.y, 8.0)
 	# Roof slab seen from slightly above, parapet and chrome stripe.
 	canvas.draw_rect(Rect2(Vector2(x0 - 6.0, wall.position.y - 16.0), Vector2(w + 12.0, 16.0)), Color("9a8e78"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 6.0, wall.position.y - 16.0), Vector2(w + 12.0, 3.0)), Color("b8ac94"), true)
 	canvas.draw_rect(Rect2(Vector2(x0, wall.position.y + 4.0), Vector2(w, 4.0)), Color("c9d2d6"), true)
 	canvas.draw_rect(Rect2(Vector2(x0, wall.position.y + 8.0), Vector2(w, 2.0)), Color("2aa8a0"), true)
+	canvas.draw_rect(Rect2(Vector2(x0, wall.position.y + 4.0), Vector2(w, 1.0)), Color("f4f8fa"), true)
+	canvas.draw_rect(Rect2(Vector2(x0, wall.position.y + 7.0), Vector2(w, 1.0)), Color("8e989c"), true)
 	# Window band with booth backs and heads inside.
 	var band := Rect2(Vector2(x0 + 10.0, wall.position.y + 18.0), Vector2(w - 70.0, 34.0))
 	canvas.draw_rect(band, Color("f6e6a8"), true)
@@ -546,20 +608,51 @@ static func draw_diner(canvas: CanvasItem, base: Vector2, w: float, title: Strin
 		canvas.draw_rect(Rect2(Vector2(bx + 25.0, band.position.y), Vector2(3.0, band.size.y)), Color("c9d2d6"), true)
 	canvas.draw_rect(band, Color("c9d2d6"), false, 2.0)
 	canvas.draw_line(band.position + Vector2(8.0, 4.0), band.position + Vector2(22.0, 26.0), Color(1.0, 1.0, 1.0, 0.4), 2.0)
+	# Pendant lamps over the booths, a neon OPEN sign in the glass and a
+	# chrome sill under the band.
+	for k in range(int(band.size.x / 60.0)):
+		var lx := band.position.x + 18.0 + float(k) * 60.0
+		canvas.draw_line(Vector2(lx, band.position.y), Vector2(lx, band.position.y + 6.0), Color("5a5048"), 1.0)
+		canvas.draw_rect(Rect2(Vector2(lx - 4.0, band.position.y + 6.0), Vector2(8.0, 3.0)), Color("c8402e"), true)
+		canvas.draw_rect(Rect2(Vector2(lx - 3.0, band.position.y + 9.0), Vector2(6.0, 1.0)), Color(1.0, 0.95, 0.7, 0.9), true)
+	var open_on := fmod(t + 0.4, 4.0) < 3.5
+	var ob := Rect2(Vector2(band.end.x - 34.0, band.position.y + 4.0), Vector2(28.0, 11.0))
+	canvas.draw_rect(ob, Color(0.1, 0.1, 0.12, 0.6), true)
+	canvas.draw_rect(ob, Color("ff5a8a") if open_on else Color("6a3a4a"), false, 1.0)
+	canvas.draw_string(font, ob.position + Vector2(3.0, 9.0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("ff8ab0") if open_on else Color("7a4a5a"))
+	canvas.draw_rect(Rect2(Vector2(band.position.x - 4.0, band.end.y + 2.0), Vector2(band.size.x + 8.0, 3.0)), Color("e2e8ea"), true)
+	canvas.draw_rect(Rect2(Vector2(band.position.x - 4.0, band.end.y + 5.0), Vector2(band.size.x + 8.0, 1.0)), Color(0.0, 0.0, 0.0, 0.2), true)
 	# Door and awning.
 	var door := Rect2(Vector2(wall.end.x - 52.0, p.y - 62.0), Vector2(30.0, 62.0))
 	canvas.draw_rect(door, Color("5f8ea0"), true)
 	canvas.draw_rect(door, Color("c9d2d6"), false, 2.0)
+	BuildingParts.window(canvas, Rect2(door.position + Vector2(4.0, 6.0), Vector2(22.0, 24.0)), Color("c9d2d6"), 0.6)
+	canvas.draw_rect(Rect2(door.position + Vector2(4.0, 36.0), Vector2(22.0, 2.0)), Color("e6e6e0"), true)
 	canvas.draw_rect(Rect2(door.position + Vector2(22.0, 30.0), Vector2(3.0, 6.0)), Color("e6e6e0"), true)
 	var aw := Rect2(Vector2(door.position.x - 12.0, door.position.y - 14.0), Vector2(54.0, 12.0))
 	for s in range(6):
 		canvas.draw_rect(Rect2(Vector2(aw.position.x + float(s) * 9.0, aw.position.y), Vector2(9.0, aw.size.y)), Color("c8402e") if s % 2 == 0 else Color("f2ead8"), true)
 	canvas.draw_rect(Rect2(Vector2(aw.position.x, aw.end.y), Vector2(aw.size.x, 3.0)), Color("8a2a1e"), true)
 	canvas.draw_rect(Rect2(Vector2(x0, p.y - 10.0), Vector2(w, 10.0)), Color("c9d2d6"), true)
+	canvas.draw_rect(Rect2(Vector2(x0, p.y - 10.0), Vector2(w, 2.0)), Color("eef2f4"), true)
+	canvas.draw_rect(Rect2(Vector2(x0, p.y - 2.0), Vector2(w, 2.0)), Color("8e989c"), true)
+	# Wall sconces by the door and a newspaper box.
+	BuildingParts.wall_lamp(canvas, Vector2(door.position.x - 8.0, door.position.y + 10.0), t, 24.0, 0.0)
+	BuildingParts.wall_lamp(canvas, Vector2(door.end.x + 8.0, door.position.y + 10.0), t, 24.0, 1.3)
+	var nb := Rect2(Vector2(x0 + 14.0, p.y - 24.0), Vector2(14.0, 22.0))
+	canvas.draw_rect(nb, Color("2a5d8f"), true)
+	canvas.draw_rect(Rect2(nb.position + Vector2(2.0, 3.0), Vector2(10.0, 7.0)), Color("d8dcd6"), true)
+	canvas.draw_rect(Rect2(nb.position, Vector2(3.0, nb.size.y)), Color("3d7ab0"), true)
+	# Kitchen exhaust hood and vent stacks on the roof.
+	BuildingParts.stack(canvas, x0 + w - 60.0, wall.position.y - 16.0, 18.0)
+	BuildingParts.stack(canvas, x0 + w - 44.0, wall.position.y - 16.0, 12.0)
+	var hood := Rect2(Vector2(x0 + w - 36.0, wall.position.y - 30.0), Vector2(26.0, 14.0))
+	canvas.draw_rect(hood, Color("b8bec2"), true)
+	canvas.draw_rect(Rect2(hood.position, Vector2(hood.size.x, 2.0)), Color("dfe3e6"), true)
+	BuildingParts.vent(canvas, Rect2(hood.position + Vector2(4.0, 5.0), Vector2(18.0, 7.0)), Color("9aa0a6"))
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, p.y, 7.0)
 	# Rooftop cooler.
-	canvas.draw_rect(Rect2(Vector2(x0 + 24.0, wall.position.y - 34.0), Vector2(40.0, 20.0)), Color("a9b0b4"), true)
-	canvas.draw_rect(Rect2(Vector2(x0 + 28.0, wall.position.y - 30.0), Vector2(32.0, 2.0)), Color("6d7478"), true)
-	canvas.draw_rect(Rect2(Vector2(x0 + 28.0, wall.position.y - 24.0), Vector2(32.0, 2.0)), Color("6d7478"), true)
+	BuildingParts.condenser(canvas, Rect2(Vector2(x0 + 24.0, wall.position.y - 36.0), Vector2(40.0, 22.0)), t, p.x)
 	# Neon sign on two posts above the roof.
 	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 24.0
 	var sign := Rect2(Vector2(roundf(p.x - tw * 0.5 + 16.0), wall.position.y - 62.0), Vector2(tw, 28.0))
@@ -666,6 +759,10 @@ static func draw_data_center(canvas: CanvasItem, base: Vector2, w: float, title:
 	for k in range(int(w / 12.0)):
 		var on := (_hash(k, int(t * 2.0), 3) % 7) != 0
 		canvas.draw_rect(Rect2(Vector2(x0 + 6.0 + float(k) * 12.0, wall.position.y + 80.0), Vector2(4.0, 2.0)), Color("64ff8c") if on else Color("2a4a34"), true)
+	# v0.206 Light down the panels, rain streaks under the frieze.
+	BuildingParts.wall_wash(canvas, Rect2(Vector2(x0, wall.position.y + 30.0), Vector2(w, wall_h - 44.0)), 0.10, 0.16)
+	BuildingParts.grime(canvas, x0, wall.end.x, wall.position.y + 30.0, 20.0, int(p.x))
+	BuildingParts.eave_shadow(canvas, x0, wall.end.x, wall.position.y + 30.0, 6.0)
 	# Loading dock and roller doors at the east end, entrance at the west.
 	var dock_x := wall.end.x - 150.0
 	canvas.draw_rect(Rect2(Vector2(dock_x - 6.0, p.y - 20.0), Vector2(150.0, 20.0)), Color("6d7478"), true)
@@ -675,6 +772,9 @@ static func draw_data_center(canvas: CanvasItem, base: Vector2, w: float, title:
 		for ly in range(9):
 			canvas.draw_rect(Rect2(Vector2(door.position.x, door.position.y + 3.0 + float(ly) * 6.0), Vector2(door.size.x, 1.0)), Color("8e9499"), true)
 		canvas.draw_rect(Rect2(Vector2(door.position.x - 4.0, door.end.y), Vector2(4.0, 20.0)), Color("e2b43c"), true)
+		BuildingParts.wall_wash(canvas, door, 0.06, 0.2)
+		canvas.draw_rect(door.grow(2.0), Color("6d7478"), false, 2.0)
+		BuildingParts.wall_lamp(canvas, Vector2(door.get_center().x, door.position.y - 8.0), t, 30.0, float(k))
 	var ent := Rect2(Vector2(x0 + 40.0, p.y - 62.0), Vector2(46.0, 48.0))
 	canvas.draw_rect(Rect2(Vector2(ent.position.x - 10.0, ent.position.y - 8.0), Vector2(ent.size.x + 20.0, 8.0)), Color("3a3f50"), true)
 	canvas.draw_rect(ent, Color("4f7d8e"), true)
@@ -699,6 +799,21 @@ static func draw_data_center(canvas: CanvasItem, base: Vector2, w: float, title:
 		# Heat shimmer above the fans.
 		var f := fmod(t * 0.8 + float(k) * 0.3, 1.0)
 		canvas.draw_line(Vector2(ch.position.x + 18.0, ch.position.y - 4.0 - f * 16.0), Vector2(ch.position.x + 24.0, ch.position.y - 10.0 - f * 16.0), Color(1.0, 1.0, 1.0, 0.25 * (1.0 - f)), 2.0)
+	# v0.206 Entrance glass, its lamp, cameras on both corners, downpipes,
+	# bollards at the door, the backup generator's stacks and the building's
+	# shadow on the slab.
+	BuildingParts.window(canvas, Rect2(ent.position + Vector2(3.0, 3.0), Vector2(17.0, 30.0)), Color("2f3d44"), 0.25)
+	BuildingParts.window(canvas, Rect2(ent.position + Vector2(26.0, 3.0), Vector2(17.0, 30.0)), Color("2f3d44"), 0.25)
+	BuildingParts.wall_lamp(canvas, Vector2(ent.get_center().x, ent.position.y - 12.0), t, 28.0, 2.0)
+	BuildingParts.camera(canvas, Vector2(x0 + 8.0, wall.position.y + 38.0), 1.0, t)
+	BuildingParts.camera(canvas, Vector2(wall.end.x - 8.0, wall.position.y + 38.0), -1.0, t + 0.5)
+	BuildingParts.downpipe(canvas, x0 + 6.0, wall.position.y, p.y - 14.0)
+	BuildingParts.downpipe(canvas, wall.end.x - 6.0, wall.position.y, p.y - 14.0)
+	BuildingParts.bollard(canvas, ent.position.x - 14.0, p.y, 16.0)
+	BuildingParts.bollard(canvas, ent.end.x + 18.0, p.y, 16.0)
+	for k in range(2):
+		BuildingParts.stack(canvas, wall.end.x - 18.0 - float(k) * 10.0, wall.position.y - 8.0, 22.0 + float(k) * 6.0, Color("7d858a"))
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, p.y, 8.0)
 
 ## A satellite dish on a concrete plinth: the tilted reflector, its rim and
 ## feed horn on three struts, and a slow blinking beacon.
@@ -849,21 +964,57 @@ static func draw_greenhouse(canvas: CanvasItem, base: Vector2, w: float, title: 
 	var wall := Rect2(Vector2(x0, p.y - wall_h), Vector2(w, wall_h))
 	var glow := 0.08 + 0.04 * sin(t * 0.7 + float(sd))
 	canvas.draw_rect(wall, Color(0.78, 0.9, 0.86, 1.0), true)
-	# Plants inside: three rows of green with red fruit.
+	# Light falls from the glass roof: brighter up top inside.
+	BuildingParts.wall_wash(canvas, wall, 0.18, 0.10)
+	# Grow lights hanging under the roof truss.
+	for k in range(int(w / 40.0)):
+		var lx := x0 + 20.0 + float(k) * 40.0
+		canvas.draw_line(Vector2(lx, wall.position.y + 2.0), Vector2(lx, wall.position.y + 10.0), Color(0.3, 0.32, 0.3, 0.6), 1.0)
+		canvas.draw_rect(Rect2(Vector2(lx - 8.0, wall.position.y + 10.0), Vector2(16.0, 2.0)), Color("8a9094"), true)
+		canvas.draw_rect(Rect2(Vector2(lx - 7.0, wall.position.y + 13.0), Vector2(14.0, 1.0)), Color(1.0, 0.55, 0.85, 0.9), true)
+	# Plants inside: three staggered rows of tomato vines on stakes and
+	# trellis wire, leaves in clumps, with red and ripening fruit.
 	for row in range(3):
 		var y := wall.position.y + 24.0 + float(row) * 14.0
-		canvas.draw_rect(Rect2(Vector2(x0 + 6.0, y), Vector2(w - 12.0, 10.0)), Color("4f8a3a").darkened(0.1 * float(row)), true)
+		var leaf := Color("4f8a3a").darkened(0.12 * float(row))
+		canvas.draw_rect(Rect2(Vector2(x0 + 6.0, y + 9.0), Vector2(w - 12.0, 2.0)), Color("6b4a2e").darkened(0.1 * float(row)), true)
+		canvas.draw_rect(Rect2(Vector2(x0 + 6.0, y - 1.0), Vector2(w - 12.0, 1.0)), Color(0.85, 0.85, 0.8, 0.35), true)
 		for k in range(int((w - 12.0) / 10.0)):
 			var hh := _hash(k, row, sd)
+			var cx := x0 + 11.0 + float(k) * 10.0 + float(row % 2) * 3.0
+			if cx > wall.end.x - 8.0:
+				continue
+			canvas.draw_rect(Rect2(Vector2(cx, y - 1.0), Vector2(1.0, 11.0)), Color("8a7a5a"), true)
+			canvas.draw_circle(Vector2(cx - 1.0, y + 3.0 + float(hh % 3)), 4.0, leaf)
+			canvas.draw_circle(Vector2(cx + 2.0, y + 6.0), 3.5, leaf.darkened(0.12))
+			canvas.draw_circle(Vector2(cx - 2.0, y + 1.0 + float(hh % 2)), 2.0, leaf.lightened(0.18))
 			if hh % 3 == 0:
-				canvas.draw_rect(Rect2(Vector2(x0 + 8.0 + float(k) * 10.0, y + 2.0 + float(hh % 5)), Vector2(3.0, 3.0)), Color("e0483a"), true)
+				canvas.draw_rect(Rect2(Vector2(cx - 3.0 + float(hh % 4), y + 2.0 + float(hh % 5)), Vector2(3.0, 3.0)), Color("e0483a"), true)
+				canvas.draw_rect(Rect2(Vector2(cx - 3.0 + float(hh % 4), y + 2.0 + float(hh % 5)), Vector2(1.0, 1.0)), Color("ff9a8a"), true)
+			elif hh % 5 == 1:
+				canvas.draw_rect(Rect2(Vector2(cx + 1.0, y + 4.0), Vector2(3.0, 3.0)), Color("e0a03a"), true)
 	canvas.draw_rect(wall, Color(1.0, 0.6, 0.85, glow), true)
 	# Mullions and the base wall.
 	var mx := x0
 	while mx <= wall.end.x:
 		canvas.draw_rect(Rect2(Vector2(mx, wall.position.y), Vector2(2.0, wall_h)), Color("e8ecea"), true)
 		mx += 20.0
+	for ty: float in [wall.position.y + 22.0, wall.position.y + 44.0]:
+		canvas.draw_rect(Rect2(Vector2(x0, ty), Vector2(w, 1.0)), Color(0.92, 0.94, 0.93, 0.8), true)
+	# Sky reflections sweeping across the panes.
+	var wp := PackedVector2Array([wall.position, Vector2(wall.end.x, wall.position.y), wall.end, Vector2(x0, wall.end.y)])
+	var rx0 := x0 + fmod(float(sd) * 53.0, w * 0.5)
+	for k in range(3):
+		var sx := rx0 + float(k) * w * 0.31
+		var streak := PackedVector2Array([Vector2(sx, wall.position.y), Vector2(sx + 14.0 - float(k) * 4.0, wall.position.y), Vector2(sx - 22.0 - float(k) * 4.0, wall.end.y), Vector2(sx - 36.0, wall.end.y)])
+		for c in Geometry2D.intersect_polygons(streak, wp):
+			canvas.draw_colored_polygon(c, Color(1.0, 1.0, 1.0, 0.16))
 	canvas.draw_rect(Rect2(Vector2(x0, p.y - 12.0), Vector2(w, 12.0)), Color("b8b4a8"), true)
+	canvas.draw_rect(Rect2(Vector2(x0, p.y - 12.0), Vector2(w, 2.0)), Color("d2cec2"), true)
+	var bj := x0 + 16.0
+	while bj < wall.end.x:
+		canvas.draw_rect(Rect2(Vector2(bj, p.y - 10.0), Vector2(1.0, 10.0)), Color("a29e92"), true)
+		bj += 32.0
 	canvas.draw_rect(Rect2(Vector2(x0, wall.position.y), Vector2(w, 3.0)), Color("f2f4f2"), true)
 	# Ridged roof spans.
 	var spans := maxi(2, int(w / 64.0))
@@ -877,6 +1028,19 @@ static func draw_greenhouse(canvas: CanvasItem, base: Vector2, w: float, title: 
 		canvas.draw_line(a, peak, Color("f2f4f2"), 2.0)
 		canvas.draw_line(peak, b, Color("d0d8d6"), 2.0)
 		canvas.draw_line(peak + Vector2(-sw * 0.22, 15.0), peak + Vector2(-sw * 0.1, 6.0), Color(1.0, 1.0, 1.0, 0.6), 2.0)
+		# Glazing bars down each slope, the gutter between spans, and a
+		# ridge vent propped open on every other span.
+		for g in range(1, 4):
+			var f := float(g) / 4.0
+			canvas.draw_line(a.lerp(peak, f), Vector2(a.lerp(peak, f).x, wall.position.y), Color(0.95, 0.97, 0.96, 0.5), 1.0)
+			canvas.draw_line(b.lerp(peak, f), Vector2(b.lerp(peak, f).x, wall.position.y), Color(0.85, 0.9, 0.9, 0.5), 1.0)
+		canvas.draw_rect(Rect2(Vector2(a.x - 2.0, wall.position.y - 2.0), Vector2(4.0, 4.0)), Color("a8b0ae"), true)
+		if (s + sd) % 2 == 0:
+			var v0 := peak.lerp(a, 0.08)
+			var v1 := peak.lerp(a, 0.42)
+			var lift := Vector2(-3.0, -7.0)
+			canvas.draw_colored_polygon(PackedVector2Array([v0, v1, v1 + lift, v0 + lift]), Color(0.9, 0.97, 0.96, 0.9))
+			canvas.draw_line(v1, v1 + lift, Color("8a9290"), 1.0)
 	# Door and the heat pipe.
 	var door := Rect2(Vector2(wall.end.x - 40.0, p.y - 52.0), Vector2(26.0, 40.0))
 	canvas.draw_rect(door, Color(0.6, 0.78, 0.74, 1.0), true)
@@ -884,6 +1048,24 @@ static func draw_greenhouse(canvas: CanvasItem, base: Vector2, w: float, title: 
 	canvas.draw_rect(Rect2(Vector2(x0 - 30.0, p.y - 22.0), Vector2(34.0, 8.0)), Color("c8c2b0"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 30.0, p.y - 22.0), Vector2(34.0, 2.0)), Color("e2ddd0"), true)
 	canvas.draw_rect(Rect2(Vector2(x0 - 26.0, p.y - 14.0), Vector2(3.0, 14.0)), STEEL_DARK, true)
+	# v0.206 Exhaust fans in the gable wall, the door's push bar and glass,
+	# a water butt by the door, and the shadow at the base.
+	for k in range(2):
+		var fc := Vector2(x0 + 22.0 + float(k) * 34.0, wall.position.y + 12.0)
+		canvas.draw_rect(Rect2(fc - Vector2(12.0, 9.0), Vector2(24.0, 18.0)), Color("7d858a"), true)
+		canvas.draw_circle(fc, 8.0, Color("2f3438"))
+		for b in range(3):
+			var ang := t * 7.0 + float(k) + TAU * float(b) / 3.0
+			canvas.draw_line(fc, fc + Vector2(cos(ang), sin(ang)) * 7.0, Color("a0a8ae"), 2.0)
+		canvas.draw_circle(fc, 2.0, Color("c9cdd0"))
+	canvas.draw_rect(Rect2(door.position + Vector2(3.0, 4.0), Vector2(door.size.x - 6.0, 16.0)), Color(1.0, 1.0, 1.0, 0.25), true)
+	canvas.draw_rect(Rect2(door.position + Vector2(3.0, 24.0), Vector2(door.size.x - 6.0, 2.0)), Color("c9cdd0"), true)
+	var butt := Rect2(Vector2(door.end.x + 3.0, p.y - 20.0), Vector2(12.0, 20.0))
+	canvas.draw_rect(butt, Color("3d6a4a"), true)
+	canvas.draw_rect(Rect2(butt.position, Vector2(3.0, butt.size.y)), Color("5a8a64"), true)
+	canvas.draw_rect(Rect2(butt.position - Vector2(1.0, 2.0), Vector2(14.0, 3.0)), Color("2a4a34"), true)
+	BuildingParts.downpipe(canvas, door.end.x + 9.0, wall.position.y, butt.position.y - 2.0, Color("a8b0ae"))
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, p.y, 7.0)
 	if title != "":
 		var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 14.0
 		var sign := Rect2(Vector2(x0 + 10.0, p.y - 40.0), Vector2(tw, 16.0))

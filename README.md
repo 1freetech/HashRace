@@ -4,9 +4,104 @@ Hash Race is a 2D Bitcoin mining strategy simulation built with Godot. Players b
 
 ## Gameplay
 
-v0.200 release candidate combines the F7 HASHWIRE story journal and tutorial with a mixed-model ASIC fleet, site-specific power placement and used-lot sales, founder relationships, real-time clock and contextual economic events. The negotiation deal sheet presents terms and supports bounded quantities on actual rival ASIC lots. The single campaign slot remains compatible with v0.199.
+Source version v0.224. The halving campaign: choose a starting company, region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives the mining economics, distressed rivals and recovery-phase prices.
 
-v0.199 adds the halving campaign: choose a starting region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives modeled mining economics, distressed rivals and recovery-phase purchase prices. F5 saves locally, confirmed turns autosave, and LOAD SAVED CAMPAIGN restores the strategic state from setup. F6 reports phase, estimated operating margin, payback and break-even power cost. Save/load uses a backup slot and synchronizes equipment reliability dates before saving. The live regression exercises the first real subsidy cut and exact player/rival state restoration.
+Time runs on a real-time clock that you pause or speed up (live, an hour, a day or a week per second). Each block is about 10 seconds at live speed and the books settle at midnight. Power prices, solar, wind and heat follow the hour of the day, and world events (energy crises, heatwaves, fee spikes, chip breakthroughs) come and go. Rival companies are run by founders who remember what you did to them: outbid one at auction and they undercut your power deals, rescue one and they become an ally. At night the street lights, windows and powered equipment light up. Your suit has two colors: the main suit color and a second color for the white armor plates and headphone ear cups. Pick both on the setup screen and change them any time from the Wardrobe. On a new campaign BOLT, a humanoid assistant robot, walks up to your character and talks you through the game (SPACE for the next line, Esc to skip); afterwards it parks by the HQ, where E replays the tutorial.
+
+v0.201 adds the franchise layer (F7, or FRANCHISE + LEAGUE in the drawer). League Leaders ranks all ten companies on 27 stats in eight categories (computing, efficiency, energy, hardware, finance, infrastructure, personnel, research) for this season, last season, career and all-time records. Each calendar year closes with nine stat-based awards, from Hashrate Champion to Company of the Year; trophies fill a case beside your HQ and raise reputation, prospect quality and your lender terms. You start with a founding crew of three and grow the roster with your fleet: every employee has OVR, POT, age, experience, ten attributes and a specialty, earns XP from operations, repairs, builds, incidents, research and training, and spends 100 XP per attribute point. A training facility (Lv1-5, $25K to $25M) multiplies XP, rivals build their own, and staff age, win staff awards, earn certifications, retire and enter the Hall of Fame. Staff effects are bounded: they lift uptime, cut faults, interest and build time, and earn patents, but never change machine specs or exceed power limits. See [docs/FRANCHISE.md](docs/FRANCHISE.md).
+
+v0.202 opens the front office. Every employee signs a contract of 1 to 20 years: talent decides how long anyone would offer, and each person's story decides what they want (a security seeker wants a long deal, a prove-it type a short one, others chase money, trophies, a training lab, a team to lead, loyalty or a small company where their work matters). Each free agent and draftee has a unique scouting report. Free agency runs all year: rivals bid on the people who fill their needs, and each agent signs the offer that suits them best on their decision day. You negotiate contracts face to face on the same screen as company deals (their ask depends on the best competing offer, the term and what your company offers them), or sign at their ask, and you can extend anyone in the last two years of a deal; when a contract runs out, they go to market. The draft follows graduation: the class is announced on 1 March, the draft is held on 1 June with the worst record picking first, scouting visits reveal a prospect's real ceiling and work ethic, and undrafted graduates become free agents. BOLT gives a tour of the front office the first time you open it and calls you over when the draft class is announced.
+
+v0.203 puts the training facility on your land. It is a building on a lot you own, one per company: build a Training Room on any owned lot and grow it in place up to the Advanced Technology Institute (Lv5) if the lot is big enough (Lv2 needs 1.4 acres, Lv5 3.6 acres and a wide frontage; only three lots hold it). Each level takes weeks to months to build, costs upkeep and power, and staff train at the level below while an upgrade is going up. The lot menu and the TRAINING tab show which lots fit which level.
+
+v0.204 applies the same rule to every lot business. Diners, repair shops, offices, freight depots, greenhouses and AI halls grow up to Lv3 (Truck Stop and Travel Plaza, Office Block and Office Campus, Logistics Hub, AI Supercluster...). Solar farms grow from 1.5 to 11 MW, hosting yards from 1 to 11 MW and battery storage from 4 to 32 MWh. Each level needs a lot with room for it (acres and frontage for buildings; space for the panels, battery units or containers), takes longer to build and earns more, and the level below keeps running while the next goes up. The lot menu shows how far each business can grow there. See docs/LOT_BUSINESSES.md.
+
+v0.205 gets you round the maps faster on your own wheels. Buy them at the vehicle dealer (SHIFT+V): a motorcycle (2.6x walking speed, $14,000) or a company car (3.3x, $42,000). V gets on and off, and you steer with WASD in HQ City and on every region map. On the motorcycle you sit on the seat with your hands on the grips and your sneakers on the pegs. Every vehicle in the game (traffic, buses, freight trucks, tankers and your own) shares one scale sized against the characters. Parked cars are gone from the lots; freight trucks still come and go. See docs/VEHICLES.md.
+
+v0.206 adds detail to the vehicles and the lot buildings. Vehicles get shaded bodies, glass that reflects the sky, and proper wheels, lamps and mirrors. The warehouse, glass tower, data centre, greenhouse, diner and gas station get lit and shaded walls, downpipes, lamps, vents, framed windows and their own fittings. Sizes and footprints are unchanged. See docs/VEHICLES.md.
+
+v0.207 drops the e-bike and rebuilds the motorcycle as a detailed naked sport bike. The rider on it is made from your own sprite, so your hair, suit, pads, gloves and sneakers stay exactly as they look on foot. See docs/VEHICLES.md.
+
+v0.208 adds a riding pose to the character sheet. On the motorcycle your character now sits properly, with knees up, sneakers on the pegs and gloves on the grips, in your own outfit. The county hall, grid buildings, farm buildings, powerhouse, chip fab, docked semis and partner offices get the same detail pass as the lot buildings, and the leftover bus stop signs are gone. See docs/VEHICLES.md.
+
+v0.209 adds a car range at the dealer: City Hatchback, Company Sedan, Pickup Truck, Executive SUV, Electric Sedan and Sports Coupe. Each has its own art and goes faster the more it costs. Contracts now carry a dollar value, for example 5 yrs, $82.5K ($15.7K a year + $4.0K bonus), everywhere deals appear, and any term from 1 to 20 years can be offered. See docs/VEHICLES.md and docs/FRANCHISE.md.
+
+v0.210 makes the front office feel like a real league. Salaries follow real engineering pay: about $56K a year at 55 OVR and $165K at 80. Releasing someone mid-contract pays a buyout of half what is still owed, and that shows as dead money. Rivals spend only what their mining margins allow. You can change the contract term at the negotiation table. Rivals also try to poach your best people: you get 10 days to counter face to face or match their ask, or they leave and you collect a transfer fee. See docs/FRANCHISE.md.
+
+v0.211 lets you poach staff from rivals. The new RIVALS tab in the franchise hub shows each rival's roster. You can bid for someone face to face or at their ask, and the card shows the transfer fee and how likely their company is to match. If the rival doesn't match within 7 days, the person joins you and you pay the rival the fee. See docs/FRANCHISE.md.
+
+v0.212 adds morale and a payroll view. Each employee has a mood that drifts with their pay against the market, your prestige and your training facility. It also changes with events: teammates poached or cut, new deals, and bids you didn't counter. Mood changes their working rating, XP gain, how loyal they are when rivals call and how much they ask. Unhappy people will reopen their deal at any time. The new PAYROLL tab shows payroll against a soft cap that grows with your fleet, a 50% luxury tax on anything over it, committed salary for the next six seasons, and who earns what against their market value. See docs/FRANCHISE.md.
+
+v0.213 adds more front-office tools and finishes the vehicle work.
+- Front office: retention bonuses and team offsites lift morale. Rival staff have moods too, and unhappy ones are easier to lure. Deals can carry clauses (team option, uptime bonus, no-poach). Rival rosters are deeper. A new INBOX tab collects everything waiting on you, and the PAYROLL tab forecasts next season.
+- Vehicles: you can see yourself at the wheel in your own colours. You can respray or sell what you own. Traffic shows the new car models, and vehicles cost upkeep and fuel to run.
+
+See docs/FRANCHISE.md and docs/VEHICLES.md.
+
+v0.214 adds a units setting. MENU > UNITS switches between metric (km, km/h, °C, hectares) and imperial (miles, mph, °F, acres). It changes the vehicle dealer (top speed, fuel cost per distance, distance ridden), the temperature on the HUD and facility panels, and land on the region map, lots and franchise screens. The choice is saved in your settings, not the save game, so it carries over to every career. See docs/VEHICLES.md.
+
+v0.215 redraws every car in detail. Bodies are smooth curves with glossy paint (sky reflections, a bright shoulder line, a horizon reflection, dark rockers). The glass is see-through: you can see the cabin with seats, headrests, the steering wheel and dashboard. Wheels have rim lips, brake discs, calipers and spokes in each model's own style, and the lamps, mirrors, plates, wipers and trim are detailed. You now drive in person: your own character, in your own outfit, is seen through the side glass, windscreen or rear window. Traffic cars, vans, trucks and buses have drivers too, and buses carry passengers. See docs/VEHICLES.md.
+
+v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tank, tail and side panel, chrome on the swing arm, fork and can, heat-tinted headers, and a finned engine with a trellis frame. The wheels have drilled discs, Y spokes and radial calipers. Up close you can see the chain and sprocket, a piggyback shock, a stitched seat, a projector headlamp and a TFT dash. See docs/VEHICLES.md.
+
+v0.224 adds logos and brand reputation. Open MENU > BRAND & NAME, or the BRAND & LOGO tab of the HASHWIRE desk (I):
+- **48 logos in 16 colors.** Pick from Hex Block, Bolt, Pickaxe, Gear, Crown, Circuit, Turbine, Rocket and many more. Four monogram logos use your company's initials, so they change when you rename. Click a logo or a color to preview it next to your name. A new logo costs $25K plus $8K a claimed site; a color change is free.
+- **Where it shows.** Your logo hangs beside your name on your HQ sign, and every company's logo appears on the leaderboard and beside its HASHWIRE headlines. Every rival has its own logo in its own color.
+- **Brand reputation (0-100).** It builds every month with your standing (DOMINANT +4 down to DISTRESSED -4), plus 1 a month once you've kept the same name and logo for a year. It adds up to 5% to your market cap and cuts what new hires ask for by up to 8%. A rename keeps 75% of it, and a new logo keeps 85%.
+
+See docs/BRAND_IDENTITY.md.
+
+v0.223 lets you rename your company at any time and sorts the news:
+- **Rename.** Use MENU > RENAME CO., or the YOUR NAME tab of the HASHWIRE desk (I). It costs $40K plus $12K a claimed site, and the new name shows up everywhere straight away. As you type, a live read shows how it will land. Investors like a name that sounds like a miner. Hype words ("AI", "Quantum", "Moon") pop the share price, then it sags. A long name, ALL CAPS or renaming again within a year all count against you. Staff morale moves with the name. HASHWIRE runs the story with an analyst's take, and a rival founder comments on it.
+- **Trademark claims.** A name too close to a rival's gets you sued. Settle, or rename within 30 days. Otherwise a court fines you twice the settlement and puts your old name back.
+- **Rivals rebrand too.** A buyer may take a merged name after a takeover. Distressed rivals rebrand to leave their troubles behind, and dominant ones go "Global". A rival's share count stays the same through a rename.
+- **Categories.** Every HASHWIRE headline is filed under DEALS, STOCK, REBRANDS, STAFF or MARKETS. The ticker tags each one, and the desk filters by category. NAME CHANGES lists every company with its former names. The franchise inbox sorts into STAFF, CONTRACTS and CORPORATE; CORPORATE holds trademark claims, hostile bids, your rename's market reaction and rival rebrands.
+
+See docs/COMPANY_NAMES_AND_NEWS.md.
+
+v0.222 adds a stock market and subsidiaries. Press O, or STOCK DESK in the shop's COMPANIES page or on the leaderboard:
+- **Go public.** Once your market cap passes $20M and your standing is STABLE or better, IPO 10 to 40% of the company. Banks price it 10% under fair value and take 7%. A listed company can ISSUE 5 or 10% more stock (once every 90 days) or BUY BACK 2 or 5%, and pays $180K a year in listing costs.
+- **Rival raids.** STRONG and DOMINANT rivals buy up your public float. At 20% they launch a hostile bid with a 30-day deadline. Hold 50% or more and it fails; otherwise they take board seats and skim 8% of every profitable month. Buy their stake back at a 25% premium (greenmail) or bring in a WHITE KNIGHT: a friendly fund buys new shares at a discount, diluting the raider below 20%.
+- **Stakes in rivals.** The MARKET tab buys 1 or 5% of any rival, with the price moving as your stake grows. A stake cuts the buyout price, at 50% you hold the votes and a merger always passes, and if someone else takes the company over you're paid your share.
+- **Subsidiaries.** Companies you buy now become subsidiaries that keep their brand, staff and sites. They earn brand hosting income but pay their own HQ costs. RENAME them, FOLD IN to bring the staff onto your roster and save 0.5% of your power bill per company (up to 2%), or SELL OFF to spin one back out as an independent rival.
+
+See docs/STOCK_MARKET.md.
+
+v0.221 adds land listings, company valuations and acquisitions:
+- **Land & lots.** A LAND & LOTS page in the shop (B) lists every mining site on the region maps and every open business lot, with a picture, the power price, grid, room to grow, seller and the best business for each lot. BUY, LEASE or (for leased sites) BUY THE LAND from the card.
+- **Financial leaderboard.** Press L, or LEADERBOARD in the shop, to rank every company by market cap. VALUATION shows market cap, share price, 30-day and 1-year change, a trend line, EV, book value, P/E and standing. FINANCIALS shows cash, debt, BTC, hashrate, fleet J/TH, power, land, sites, profit a month and miners. DEALS lists your acquisitions and rival takeovers. A bar shows each company's share of the industry. Click a column to sort.
+- **Buy out or merge with rivals.** The shop's COMPANIES page (and the BUY OUT buttons on the leaderboard) sells every rival. BUY OUT pays market cap plus a 30% control premium and always goes through. A MERGER OFFER is cheaper, but the board votes and you can only ask once a month. Either way you take over their cash, debt, BTC, miners, power, land and region sites. Distressed companies sell at a discount, and each company you already own adds 20% to the next price. The founder cashes out and may come back with a new company.
+
+See docs/FINANCE_LEADERBOARD.md.
+
+v0.220 adds a build mode, 2D and top-down. Press U, or open MENU > BUILD MODE, to move the buildings on your campus: generators, coolers, the AI rack, the hydro loop, the substation, the transformer, the fuel tank and the backup generator. Drag one and drop it, or click it to pick it up and click again to put it down. The ghost turns green where it fits and red where it doesn't, with the reason (road, water, another building, outside your lot, no crew access). R rotates, X sends it to storage, right-click or Esc cancels, and WASD pans the view. A tray along the bottom lists everything on the campus and in storage, and you can place stored buildings straight from it. Spots are kept in the save. In the shop catalog, MOVE ON CAMPUS opens build mode with that item in hand. See docs/BUILD_MODE.md.
+
+v0.219 turns the catalog into a market:
+- **Compare.** Pin up to three items (P) and see them side by side, with the better value in each row in green.
+- **Per-site quotes.** QUOTE AT prices miner profit and payback at any of your power pools, and miners you buy there run there.
+- **Delivery and stock.** Big plant is built to order (5 to 30 days). Stock sells out, and rivals buy it too. EXPEDITE halves the wait for 35% more.
+- **Used & refurb.** Cheaper second-hand miner lots each month, priced by condition. Worn machines cost a little uptime, and a repair lab halves that. SELL BACK clears out your least efficient machines.
+- **Finance.** Items over $200k can be bought for 20% down and 36 monthly payments at your lender's rate.
+- **Next steps.** A header line names your tightest limit (slots, power, cooling) and badges the items that fix it. Each item lists what it needs and what it leads to. The cooling retrofits are sold in the catalog.
+- **Price trends.** Weekly sparklines on every miner.
+- **Site plan.** A live view of your campus with the new plant drawn where it will stand.
+
+See docs/SHOP_CATALOG.md.
+
+v0.218 adds a picture shop catalog. Press B, or open MENU > SHOP CATALOG, in HQ City or on any region map. Every item you can buy (all 19 ASIC models, the infrastructure, and the 7 vehicles) is sorted into ten categories. Each card shows a picture, its key stat and its price, and you can sort by price or name. Picking a card opens a large animated picture with full specs, a short buyer's guide, what you already own and the buy buttons. Items that have campus art use it; every miner and every item without art has its own detailed drawing. See docs/SHOP_CATALOG.md.
+
+v0.217 adds difficulty, a hashprice market and service runs.
+
+- **Difficulty.** Pick Easy, Medium, Hard or Expert, or set nine sliders yourself: starting cash, market swings, power and hardware prices, loan interest, rival strength, crises, breakdowns and rush time. Choose at campaign setup or later from MENU > DIFFICULTY.
+- **Market desk (K).** It charts hashprice ($/PH/day) and what moves it. You can sell your hashrate forward (swaps) or buy a floor under it (puts), and buy cheap miners from rivals in fire sales.
+- **Service runs (J).** Sites call in faults that take part of the site offline and get worse the longer they wait. Drive to the Supply Port for parts and haul them to the site, or send a crew. Bigger vehicles carry more, and hard knocks break crates. Beat the rush clock for a bonus. Pickup deals let you haul discounted ASICs yourself.
+
+See docs/MARKETS_SERVICE_DIFFICULTY.md.
+
+F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
+
+v0.200 release candidate combines the HASHWIRE story journal (now on Y; F7 is the franchise hub) and tutorial with a mixed-model ASIC fleet, site-specific power placement and used-lot sales, founder relationships, real-time clock and contextual economic events. The negotiation deal sheet presents terms and supports bounded quantities on actual rival ASIC lots. The single campaign slot remains compatible with v0.199.
+
 
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.
 
@@ -25,6 +120,8 @@ Authored PNG, JPG and SVG files under `Godot/art/` are game-source assets. Valid
 An asset counts as integrated only when a fresh run of the actual game visibly renders it. Source images, concept art, imports, or code references alone are not proof.
 
 ## Visual rules
+
+Every dialogue, description and HUD box is neon on black: neon orange titles, names and warnings, neon green text, black panels with neon borders. `Godot/autoloads/neon_ui.gd` applies this to every control as it appears, so new UI picks it up without extra styling.
 
 Campus composition comes before decorative detail. Infrastructure must be grounded, correctly scaled, inside world boundaries, and separated from characters, labels and unrelated objects. Roads are sparse industrial service roads. The zoomed-out silhouette should read as a mining and energy campus without relying on labels.
 

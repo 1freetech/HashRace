@@ -6,6 +6,9 @@ extends RefCounted
 # footprint() gives a piece's collision, the area kept free of trees, its
 # shadow and the screen rect used for culling; draw() paints it.
 
+const VehicleParts = preload("res://scripts/vehicle_parts.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
+const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 const TANK_TEX: Texture2D = preload("res://art/energy/fuel_tank_atlas.png")
 const COOLER_TEX: Texture2D = preload("res://art/energy/dry_cooler_atlas.png")
@@ -35,7 +38,9 @@ const CRANE_BACK := 80.0
 ## Customs hold blocks: columns wide.
 const HOLD_COLS := 2
 const CAB_COLORS: Array = [Color("e6e6e0"), Color("c8402e"), Color("2a5d8f"), Color("ff7a1a"), Color("3d7a4a"), Color("2b2f33")]
-const TRUCK_LEN := 176.0
+const TRUCK_ART_LEN := 176.0
+## On the map (scaled with every vehicle, vehicle_scale.gd).
+const TRUCK_LEN := TRUCK_ART_LEN * VehicleScale.SCALE
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
 const YELLOW := Color("e0b12a")
 
@@ -94,8 +99,9 @@ static func footprint(d: Dictionary) -> Dictionary:
 			vis = Rect2(p + Vector2(-26.0, -46.0 - l), Vector2(52.0, 50.0 + l))
 			solids.append(Rect2(p + Vector2(-21.0, -30.0 - l), Vector2(42.0, l + 28.0)))
 		"truck":
-			vis = Rect2(p + Vector2(-TRUCK_LEN * 0.5 - 4.0, -84.0), Vector2(TRUCK_LEN + 20.0, 90.0))
-			solids.append(Rect2(p + Vector2(-TRUCK_LEN * 0.5 + 2.0, -24.0), Vector2(TRUCK_LEN - 4.0, 22.0)))
+			var ts := VehicleScale.SCALE
+			vis = Rect2(p + Vector2(-TRUCK_LEN * 0.5 - 4.0 * ts, -84.0 * ts), Vector2(TRUCK_LEN + 20.0 * ts, 90.0 * ts))
+			solids.append(Rect2(p + Vector2(-TRUCK_LEN * 0.5 + 2.0 * ts, -24.0 * ts), Vector2(TRUCK_LEN - 4.0 * ts, 22.0 * ts)))
 		"scrap":
 			var w := float(d.get("w", 200.0))
 			var h := float(d.get("h", 100.0))
@@ -605,6 +611,12 @@ static func draw_warehouse(canvas: CanvasItem, base: Vector2, w: float, wall_h: 
 	canvas.draw_rect(Rect2(Vector2(wall.end.x - 8.0, wall.position.y), Vector2(8.0, wall.size.y)), Color("aaa38f"), true)
 	canvas.draw_rect(Rect2(Vector2(wall.position.x, y - 12.0), Vector2(w, 12.0)), Color("8f918a"), true)
 	canvas.draw_rect(Rect2(Vector2(wall.position.x, y - 12.0), Vector2(w, 2.0)), Color("a9aba3"), true)
+	# v0.206 Sky light down the cladding, the drip line and rain streaks
+	# under the eave, and the plinth's shadow on the yard.
+	BuildingParts.wall_wash(canvas, Rect2(wall.position, Vector2(w, wall.size.y - 12.0)), 0.12, 0.14)
+	BuildingParts.grime(canvas, x0, wall.end.x - 8.0, wall.position.y + 2.0, 26.0, sd)
+	BuildingParts.eave_shadow(canvas, x0, wall.end.x, wall.position.y + 2.0, 7.0)
+	BuildingParts.contact_shadow(canvas, x0, wall.end.x, y, 8.0)
 	var band := Rect2(Vector2(x0 + 24.0, wall.position.y + 8.0), Vector2(w - 48.0, 22.0))
 	canvas.draw_rect(band, Color("1b2328"), true)
 	canvas.draw_rect(Rect2(band.position, Vector2(6.0, band.size.y)), accent, true)
@@ -618,29 +630,58 @@ static func draw_warehouse(canvas: CanvasItem, base: Vector2, w: float, wall_h: 
 	while dx + door_w < wall.end.x - 60.0:
 		var door := Rect2(Vector2(dx, y - 12.0 - door_h), Vector2(door_w, door_h))
 		var open := _hash(n, sd, 11) % 3 == 0
-		canvas.draw_rect(door.grow(3.0), Color("6d7076"), true)
+		# Steel frame, black dock seal down both sides and across the head.
+		canvas.draw_rect(door.grow(5.0), Color("5a5d62"), true)
+		canvas.draw_rect(door.grow(3.0), Color("1c1e20"), true)
+		canvas.draw_rect(Rect2(door.position - Vector2(3.0, 3.0), Vector2(door_w + 6.0, 1.0)), Color("3a3d40"), true)
 		if open:
 			canvas.draw_rect(door, Color("1b1f23"), true)
 			canvas.draw_rect(Rect2(door.position, Vector2(door_w, 10.0)), Color("8a9095"), true)
 			canvas.draw_rect(Rect2(Vector2(door.position.x + 6.0, door.end.y - 18.0), Vector2(16.0, 18.0)), Color("b08550"), true)
 			canvas.draw_rect(Rect2(Vector2(door.position.x + 24.0, door.end.y - 12.0), Vector2(14.0, 12.0)), Color("c9a23a"), true)
+			# Racking deep inside, the lit bay and the dock leveller lip.
+			canvas.draw_rect(Rect2(Vector2(door.position.x + 4.0, door.position.y + 16.0), Vector2(door_w - 8.0, 2.0)), Color("c8642e"), true)
+			canvas.draw_rect(Rect2(Vector2(door.position.x + 4.0, door.position.y + 26.0), Vector2(door_w - 8.0, 2.0)), Color("c8642e"), true)
+			canvas.draw_rect(Rect2(Vector2(door.position.x + 2.0, door.position.y + 10.0), Vector2(door_w - 4.0, 4.0)), Color(1.0, 0.92, 0.7, 0.25), true)
+			canvas.draw_rect(Rect2(Vector2(door.position.x, door.end.y - 2.0), Vector2(door_w, 2.0)), Color("9aa0a4"), true)
 		else:
 			canvas.draw_rect(door, Color("8a9095"), true)
 			var ly := door.position.y + 4.0
 			while ly < door.end.y:
 				canvas.draw_rect(Rect2(Vector2(door.position.x, ly), Vector2(door_w, 1.0)), Color("737a80"), true)
+				canvas.draw_rect(Rect2(Vector2(door.position.x, ly + 1.0), Vector2(door_w, 1.0)), Color("a2a8ad"), true)
 				ly += 5.0
+			BuildingParts.wall_wash(canvas, door, 0.08, 0.2)
+			canvas.draw_rect(Rect2(Vector2(door.position.x + door_w * 0.5 - 4.0, door.end.y - 6.0), Vector2(8.0, 2.0)), Color("3a3f44"), true)
 		canvas.draw_rect(Rect2(Vector2(door.position.x - 4.0, y - 22.0), Vector2(5.0, 10.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(door.end.x - 1.0, y - 22.0), Vector2(5.0, 10.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(door.position.x - 2.0, door.position.y - 9.0), Vector2(6.0, 4.0)), Color("ffe08a") if open else Color("6b6650"), true)
 		canvas.draw_string(font, Vector2(door.position.x, door.position.y - 4.0), str(n + 1), HORIZONTAL_ALIGNMENT_CENTER, door_w, 10, Color("3a3f44"))
 		dx += 74.0
 		n += 1
-	# Staff door and office window at the right end.
+	# Staff door under a small canopy, the office window, and its lamp.
 	var od := Rect2(Vector2(wall.end.x - 46.0, y - 52.0), Vector2(22.0, 40.0))
+	canvas.draw_rect(od.grow(2.0), Color("2a3540"), true)
 	canvas.draw_rect(od, Color("3d5d75"), true)
-	canvas.draw_rect(Rect2(od.position + Vector2(4.0, 4.0), Vector2(14.0, 14.0)), Color("9fd8ff"), true)
-	canvas.draw_rect(Rect2(Vector2(wall.end.x - 50.0, wall.position.y + 40.0), Vector2(36.0, 14.0)), Color("9fd8ff"), true)
+	canvas.draw_rect(Rect2(od.position, Vector2(2.0, od.size.y)), Color("4f7590"), true)
+	BuildingParts.window(canvas, Rect2(od.position + Vector2(5.0, 5.0), Vector2(12.0, 12.0)), Color("2a3540"), 0.3)
+	canvas.draw_rect(Rect2(Vector2(od.end.x - 6.0, od.position.y + 22.0), Vector2(3.0, 5.0)), Color("d5dadd"), true)
+	canvas.draw_rect(Rect2(Vector2(od.position.x - 6.0, od.position.y - 8.0), Vector2(od.size.x + 12.0, 4.0)), Color("5d666b"), true)
+	BuildingParts.eave_shadow(canvas, od.position.x - 4.0, od.end.x + 4.0, od.position.y - 4.0, 5.0)
+	BuildingParts.window(canvas, Rect2(Vector2(wall.end.x - 50.0, wall.position.y + 40.0), Vector2(36.0, 14.0)), Color("6d7076"), 0.5, 3)
+	# Downpipes at the corners and between every couple of doors.
+	BuildingParts.downpipe(canvas, x0 + 8.0, wall.position.y, y - 12.0)
+	BuildingParts.downpipe(canvas, wall.end.x - 14.0, wall.position.y, y - 12.0)
+	var px := x0 + 34.0 + 74.0 * 2.0 - 14.0
+	while px < wall.end.x - 90.0:
+		BuildingParts.downpipe(canvas, px, wall.position.y, y - 12.0)
+		px += 74.0 * 2.0
+	# Bollards guarding the staff door, an extinguisher box and a camera.
+	BuildingParts.bollard(canvas, od.position.x - 8.0, y, 16.0)
+	BuildingParts.bollard(canvas, od.end.x + 6.0, y, 16.0)
+	canvas.draw_rect(Rect2(Vector2(wall.end.x - 22.0, y - 40.0), Vector2(8.0, 12.0)), Color("c8402e"), true)
+	canvas.draw_rect(Rect2(Vector2(wall.end.x - 21.0, y - 39.0), Vector2(6.0, 2.0)), Color("f2ead8"), true)
+	BuildingParts.camera(canvas, Vector2(x0 + 14.0, wall.position.y + 38.0), 1.0, float(sd))
 
 ## Semi backed onto a dock door: trailer roof running up to the wall, the
 ## tractor facing the viewer. base = front bumper centre on the ground.
@@ -655,7 +696,17 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 	var ry := tr.position.y + 8.0
 	while ry < tr.end.y - 4.0:
 		canvas.draw_rect(Rect2(Vector2(tr.position.x + 3.0, ry), Vector2(w - 6.0, 1.0)), Color("c3c6bf"), true)
+		canvas.draw_rect(Rect2(Vector2(tr.position.x + 3.0, ry + 1.0), Vector2(w - 6.0, 1.0)), Color("e4e6e0"), true)
 		ry += 10.0
+	BuildingParts.wall_wash(canvas, tr, 0.08, 0.1)
+	# Amber clearance lamps down both sides and the rear door seam at the dock.
+	var my := tr.position.y + 14.0
+	while my < tr.end.y - 6.0:
+		canvas.draw_rect(Rect2(Vector2(tr.position.x - 1.0, my), Vector2(2.0, 3.0)), Color("f0a030"), true)
+		canvas.draw_rect(Rect2(Vector2(tr.end.x - 1.0, my), Vector2(2.0, 3.0)), Color("f0a030"), true)
+		my += 28.0
+	canvas.draw_rect(Rect2(Vector2(tr.position.x + 2.0, tr.position.y), Vector2(w - 4.0, 3.0)), Color("8d918a"), true)
+	canvas.draw_rect(Rect2(Vector2(p.x - 0.5, tr.position.y), Vector2(1.0, 3.0)), Color("5a5e58"), true)
 	for ty: float in [tr.position.y + 10.0, tr.position.y + 26.0]:
 		canvas.draw_rect(Rect2(Vector2(tr.position.x - 3.0, ty), Vector2(3.0, 11.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(tr.end.x, ty), Vector2(3.0, 11.0)), Color("15181a"), true)
@@ -663,56 +714,57 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 	for ty: float in [cab.position.y + 6.0, cab.end.y - 14.0]:
 		canvas.draw_rect(Rect2(Vector2(cab.position.x - 3.0, ty), Vector2(3.0, 10.0)), Color("15181a"), true)
 		canvas.draw_rect(Rect2(Vector2(cab.end.x, ty), Vector2(3.0, 10.0)), Color("15181a"), true)
+	# Fifth-wheel deck and the air lines between cab and trailer.
+	canvas.draw_rect(Rect2(Vector2(p.x - 14.0, cab.position.y - 6.0), Vector2(28.0, 8.0)), Color("2b2f33"), true)
+	canvas.draw_line(Vector2(p.x - 6.0, cab.position.y - 6.0), Vector2(p.x - 4.0, cab.position.y + 2.0), Color("c8402e"), 1.0)
+	canvas.draw_line(Vector2(p.x + 6.0, cab.position.y - 6.0), Vector2(p.x + 4.0, cab.position.y + 2.0), Color("2a5d8f"), 1.0)
 	canvas.draw_rect(cab, cab_col.darkened(0.25), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 0.0), Vector2(40.0, 16.0)), cab_col.lightened(0.12), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 11.0)), Color("27384a"), true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 3.0)), Color("6d8aa3"), true)
+	# Roof with its wind fairing: lit at the back, shading toward the screen.
+	var roof_r := Rect2(cab.position + Vector2(2.0, 0.0), Vector2(40.0, 16.0))
+	canvas.draw_polygon(PackedVector2Array([roof_r.position, Vector2(roof_r.end.x, roof_r.position.y), roof_r.end, Vector2(roof_r.position.x, roof_r.end.y)]),
+		PackedColorArray([cab_col.lightened(0.25), cab_col.lightened(0.2), cab_col.lightened(0.02), cab_col.lightened(0.05)]))
+	canvas.draw_rect(Rect2(roof_r.position + Vector2(6.0, 4.0), Vector2(28.0, 2.0)), Color(1.0, 1.0, 1.0, 0.22), true)
+	for mk in range(5):
+		canvas.draw_rect(Rect2(Vector2(cab.position.x + 10.0 + float(mk) * 6.0, cab.position.y + 15.0), Vector2(3.0, 2.0)), Color("f0a030"), true)
+	# Exhaust stacks behind the cab corners.
+	for sx2: float in [cab.position.x + 1.0, cab.end.x - 5.0]:
+		canvas.draw_rect(Rect2(Vector2(sx2, cab.position.y - 4.0), Vector2(4.0, 6.0)), Color("c9ced1"), true)
+		canvas.draw_rect(Rect2(Vector2(sx2 + 1.0, cab.position.y - 4.0), Vector2(2.0, 2.0)), Color("2b2f33"), true)
+	var screen := Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 11.0))
+	BuildingParts.pane(canvas, screen, 0.0, Color("8fb3c6"), Color("1f2d3a"))
+	canvas.draw_rect(Rect2(Vector2(p.x - 0.5, screen.position.y), Vector2(1.0, screen.size.y)), cab_col.darkened(0.4), true)
+	# Mirrors on their arms.
+	for side: float in [-1.0, 1.0]:
+		var mx := p.x + side * 25.0
+		canvas.draw_line(Vector2(p.x + side * 21.0, screen.position.y + 3.0), Vector2(mx, screen.position.y + 1.0), Color("2b2f33"), 1.0)
+		canvas.draw_rect(Rect2(Vector2(mx - 2.0, screen.position.y - 3.0), Vector2(4.0, 8.0)), Color("2b2f33"), true)
+		canvas.draw_rect(Rect2(Vector2(mx - 1.0, screen.position.y - 2.0), Vector2(2.0, 3.0)), Color("8fb3c6"), true)
 	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 30.0), Vector2(40.0, 10.0)), cab_col, true)
-	canvas.draw_rect(Rect2(cab.position + Vector2(12.0, 31.0), Vector2(20.0, 8.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(cab.position + Vector2(2.0, 30.0), Vector2(40.0, 1.0)), cab_col.lightened(0.3), true)
+	canvas.draw_rect(Rect2(cab.position + Vector2(12.0, 31.0), Vector2(20.0, 8.0)), Color("c9ced1"), true)
+	for gb in range(4):
+		canvas.draw_rect(Rect2(cab.position + Vector2(13.0, 32.0 + float(gb) * 2.0), Vector2(18.0, 1.0)), Color("2b2f33"), true)
+	canvas.draw_rect(Rect2(Vector2(cab.position.x + 1.0, cab.end.y - 2.0), Vector2(42.0, 2.0)), Color("3a3f44"), true)
 	canvas.draw_rect(Rect2(Vector2(cab.position.x + 3.0, cab.end.y - 4.0), Vector2(6.0, 3.0)), Color("fff1b8"), true)
 	canvas.draw_rect(Rect2(Vector2(cab.end.x - 9.0, cab.end.y - 4.0), Vector2(6.0, 3.0)), Color("fff1b8"), true)
 
 ## Container truck seen side on, for the roads. base = ground centre.
 static func draw_road_truck(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, box_col: Color, t: float, moving: bool) -> void:
+	VehicleScale.draw(canvas, base, func(o: Vector2) -> void: _draw_road_truck_1x(canvas, o, right, cab_col, box_col, t, moving))
+
+## Unscaled art (see vehicle_scale.gd).
+static func _draw_road_truck_1x(canvas: CanvasItem, base: Vector2, right: bool, cab_col: Color, box_col: Color, t: float, moving: bool) -> void:
 	var p := base.round()
-	var x0 := p.x - TRUCK_LEN * 0.5
-	var x1 := p.x + TRUCK_LEN * 0.5
-	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 3.0), Vector2(TRUCK_LEN, 7.0)), SHADOW, true)
-	var cab_w := 42.0
-	var cab_x := x1 - cab_w if right else x0
+	var x0 := p.x - TRUCK_ART_LEN * 0.5
+	var x1 := p.x + TRUCK_ART_LEN * 0.5
+	VehicleParts.ground_shadow(canvas, p + Vector2(0.0, -1.0), TRUCK_ART_LEN * 0.5 + 4.0, 5.0)
 	var box_x := x0 + 2.0 if right else x1 - 2.0 - BOX_W
-	canvas.draw_rect(Rect2(Vector2(x0 + 2.0, p.y - 20.0), Vector2(TRUCK_LEN - 4.0, 6.0)), Color("2b2f33"), true)
-	box_face(canvas, Rect2(Vector2(box_x, p.y - 20.0 - BOX_H), Vector2(BOX_W, BOX_H)), box_col)
-	box_roof(canvas, Rect2(Vector2(box_x, p.y - 20.0 - BOX_H - 8.0), Vector2(BOX_W, 8.0)), box_col)
-	var cab := Rect2(Vector2(cab_x, p.y - 64.0), Vector2(cab_w, 46.0))
-	canvas.draw_rect(cab, cab_col, true)
-	canvas.draw_rect(Rect2(cab.position, Vector2(cab_w, 4.0)), cab_col.lightened(0.3), true)
-	canvas.draw_rect(Rect2(Vector2(cab.position.x, cab.end.y - 6.0), Vector2(cab_w, 6.0)), cab_col.darkened(0.3), true)
-	var front_x := cab.end.x - 16.0 if right else cab.position.x + 2.0
-	canvas.draw_rect(Rect2(Vector2(front_x, cab.position.y + 8.0), Vector2(14.0, 14.0)), Color("27384a"), true)
-	canvas.draw_rect(Rect2(Vector2(front_x, cab.position.y + 8.0), Vector2(14.0, 3.0)), Color("6d8aa3"), true)
-	var door_x := cab.position.x + (8.0 if right else cab_w - 10.0)
-	canvas.draw_rect(Rect2(Vector2(door_x, cab.position.y + 6.0), Vector2(1.0, 34.0)), cab_col.darkened(0.35), true)
-	var nose_x := cab.end.x - 3.0 if right else cab.position.x
-	canvas.draw_rect(Rect2(Vector2(nose_x, cab.end.y - 14.0), Vector2(3.0, 5.0)), Color("fff1b8"), true)
-	var ex := cab.position.x - 5.0 if right else cab.end.x + 2.0
-	canvas.draw_rect(Rect2(Vector2(ex, cab.position.y - 10.0), Vector2(3.0, 30.0)), Color("c9cdd0"), true)
-	if moving:
-		var f := fmod(t * 1.8, 1.0)
-		var drift := -f * 18.0 if right else f * 18.0
-		canvas.draw_circle(Vector2(ex + 1.0 + drift, cab.position.y - 14.0 - f * 14.0), 3.0 + f * 5.0, Color(0.5, 0.52, 0.54, 0.4 * (1.0 - f)))
-	var axles: Array = [cab.position.x + 11.0, cab.end.x - 11.0]
-	if right:
-		axles.append_array([box_x + 14.0, box_x + 32.0])
-	else:
-		axles.append_array([box_x + BOX_W - 14.0, box_x + BOX_W - 32.0])
-	var spin := t * 9.0 if moving else 0.0
-	for ax: float in axles:
-		var c := Vector2(roundf(ax), p.y - 8.0)
-		canvas.draw_circle(c, 8.0, Color("15181a"))
-		canvas.draw_circle(c, 3.5, Color("8a8f92"))
-		var a := spin + ax * 0.1
-		canvas.draw_line(c + Vector2(cos(a), sin(a)) * 3.0, c + Vector2(cos(a), sin(a)) * 7.0, Color("3a3f44"), 1.0)
+	var box := Rect2(Vector2(box_x, p.y - 20.0 - BOX_H), Vector2(BOX_W, BOX_H))
+	box_face(canvas, box, box_col)
+	box_roof(canvas, Rect2(Vector2(box_x, box.position.y - 8.0), Vector2(BOX_W, 8.0)), box_col)
+	# Tractor, chassis and wheels in detail (vehicle_parts.gd).
+	VehicleParts.truck_side(canvas, p, right, cab_col, box, t, moving)
+
 
 # ---------------------------------------------------------------------------
 # Scrap yard

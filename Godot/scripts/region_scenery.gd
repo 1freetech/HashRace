@@ -11,6 +11,7 @@ extends RefCounted
 # Everything that stands up is drawn per frame, depth-sorted with the player.
 
 const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
+const BuildingParts = preload("res://scripts/building_parts.gd")
 const Scenery = preload("res://scripts/campus_scenery.gd")
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
 const FACILITY_TEX: Texture2D = preload("res://art/buildings/facility_buildings_sheet.svg")
@@ -659,6 +660,20 @@ static func draw_facility(canvas: CanvasItem, b: Dictionary, accent: Color) -> v
 			_paint_frame_rect(canvas, dest, unit, accent_rect, accent.darkened(0.05))
 	elif int(b.get("frame", 4)) == FacilitySheet.FRAME_RIVAL_HQ:
 		_paint_frame_rect(canvas, dest, unit, Rect2(17.0, 76.0, 126.0, 3.0), accent.darkened(0.05))
+	# v0.208 Ground the sprite: a soft line where the walls meet the apron,
+	# the entrance lit by a pair of lamps, and bollards either side of it.
+	BuildingParts.contact_shadow(canvas, x0, x1, ground_y - 2.0, 6.0)
+	var entry: Vector2 = p["door"]
+	var tt := float(Time.get_ticks_msec()) / 1000.0
+	var glow := BuildingParts.lamp_glow(tt, entry.x)
+	var pool := PackedVector2Array()
+	for i in range(16):
+		var a := TAU * float(i) / 16.0
+		pool.append(Vector2(entry.x + cos(a) * unit.x * 16.0, ground_y + 1.0 + sin(a) * unit.y * 4.0))
+	canvas.draw_colored_polygon(pool, Color(1.0, 0.86, 0.55, 0.10 * glow))
+	for side: float in [-1.0, 1.0]:
+		var bx := roundf(entry.x + side * unit.x * 15.0)
+		BuildingParts.bollard(canvas, bx, roundf(apron.end.y - 2.0), roundf(unit.y * 6.0))
 	if bool(b.get("pennant", true)):
 		var pole := Vector2(roundf(x1 + unit.x * 4.0), roundf(ground_y - 2.0))
 		canvas.draw_rect(Rect2(pole + Vector2(0.0, -30.0), Vector2(2.0, 30.0)), Color("2a3036"), true)

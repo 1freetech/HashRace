@@ -20,6 +20,8 @@ var scouter_eye_button: Button
 var outfit_buttons: Array[Button] = []
 var hair_style_button: Button
 var hair_color_button: Button
+var suit_color_button: Button
+var suit_secondary_button: Button
 
 func _initialize_player() -> void:
     super._initialize_player()
@@ -48,6 +50,10 @@ func _initialize_player() -> void:
     player["scouter_color_idx"] = scouter_color_idx
     player["scouter_eye_idx"] = scouter_eye_idx
     player["suit_color_idx"] = suit_color_idx
+    var suit_secondary_idx: int = CharacterCustomization.DEFAULT_SUIT_SECONDARY
+    if get_tree().has_meta("hashrace_character_suit_secondary"):
+        suit_secondary_idx = clampi(int(get_tree().get_meta("hashrace_character_suit_secondary")), 0, CharacterCustomization.SUIT_SECONDARY_COLORS.size() - 1)
+    player["suit_secondary_idx"] = suit_secondary_idx
     var hair_style_idx: int = CharacterCustomization.DEFAULT_HAIR_STYLE
     var hair_color_idx: int = CharacterCustomization.DEFAULT_HAIR_COLOR
     if get_tree().has_meta("hashrace_character_hair_style"):
@@ -91,8 +97,8 @@ func _try_install_wardrobe() -> void:
     add_child(wardrobe_layer)
 
     wardrobe_panel = Panel.new()
-    wardrobe_panel.position = Vector2(900.0, 110.0)
-    wardrobe_panel.size = Vector2(516.0, 720.0)
+    wardrobe_panel.position = Vector2(900.0, 50.0)
+    wardrobe_panel.size = Vector2(516.0, 770.0)
     var style := StyleBoxFlat.new()
     style.bg_color = Color("06141df5")
     style.border_width_left = 3
@@ -129,9 +135,11 @@ func _try_install_wardrobe() -> void:
     scouter_eye_button = _wardrobe_button(266.0, 158.0, 232.0, "", Callable(self, "_cycle_scouter_eye"))
     hair_style_button = _wardrobe_button(18.0, 208.0, 232.0, "", Callable(self, "_cycle_hair_style"))
     hair_color_button = _wardrobe_button(266.0, 208.0, 232.0, "", Callable(self, "_cycle_hair_color"))
+    suit_color_button = _wardrobe_button(18.0, 258.0, 232.0, "", Callable(self, "_cycle_suit_color"))
+    suit_secondary_button = _wardrobe_button(266.0, 258.0, 232.0, "", Callable(self, "_cycle_suit_secondary"))
 
     var outfits_header := Label.new()
-    outfits_header.position = Vector2(18.0, 258.0)
+    outfits_header.position = Vector2(18.0, 308.0)
     outfits_header.size = Vector2(480.0, 28.0)
     outfits_header.text = "OUTFIT SKINS // BUY WITH GAME CASH"
     outfits_header.add_theme_font_size_override("font_size", 13)
@@ -140,18 +148,18 @@ func _try_install_wardrobe() -> void:
 
     outfit_buttons.clear()
     for i in range(CharacterCustomization.OUTFITS.size()):
-        var button := _wardrobe_button(18.0, 292.0 + float(i) * 50.0, 480.0, "", Callable(self, "_choose_outfit").bind(i))
+        var button := _wardrobe_button(18.0, 342.0 + float(i) * 50.0, 480.0, "", Callable(self, "_choose_outfit").bind(i))
         outfit_buttons.append(button)
 
     wardrobe_feedback = Label.new()
-    wardrobe_feedback.position = Vector2(18.0, 598.0)
+    wardrobe_feedback.position = Vector2(18.0, 648.0)
     wardrobe_feedback.size = Vector2(480.0, 44.0)
     wardrobe_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     wardrobe_feedback.add_theme_font_size_override("font_size", 11)
     wardrobe_feedback.add_theme_color_override("font_color", Color("ffcf72"))
     wardrobe_panel.add_child(wardrobe_feedback)
 
-    var close := _wardrobe_button(18.0, 652.0, 480.0, "CLOSE WARDROBE", Callable(self, "_hide_wardrobe"))
+    var close := _wardrobe_button(18.0, 702.0, 480.0, "CLOSE WARDROBE", Callable(self, "_hide_wardrobe"))
     close.add_theme_color_override("font_color", Color("d8f8e3"))
 
     wardrobe_layer.visible = false
@@ -213,6 +221,28 @@ func _cycle_hair_color() -> void:
     player["hair_color_idx"] = next_idx
     get_tree().set_meta("hashrace_character_hair_color", next_idx)
     wardrobe_feedback.text = "Hair color: %s." % CharacterCustomization.hair_color_name(next_idx)
+    _refresh_wardrobe()
+    queue_redraw()
+
+func _cycle_suit_color() -> void:
+    var next_idx: int = (int(player.get("suit_color_idx", CharacterCustomization.DEFAULT_SUIT_COLOR)) + 1) % CharacterCustomization.SUIT_COLORS.size()
+    player["suit_color_idx"] = next_idx
+    get_tree().set_meta("hashrace_character_suit_color", next_idx)
+    wardrobe_feedback.text = "Suit color: %s. Identity customization is free." % String(CharacterCustomization.suit_color(next_idx)["name"])
+    _refresh_wardrobe()
+    queue_redraw()
+
+func _cycle_suit_secondary() -> void:
+    var next_idx: int = (int(player.get("suit_secondary_idx", CharacterCustomization.DEFAULT_SUIT_SECONDARY)) + 1) % CharacterCustomization.SUIT_SECONDARY_COLORS.size()
+    set_suit_secondary(next_idx)
+
+## Secondary suit color: the white armour plates and headphone ear cups.
+func set_suit_secondary(index: int) -> void:
+    var next_idx: int = clampi(index, 0, CharacterCustomization.SUIT_SECONDARY_COLORS.size() - 1)
+    player["suit_secondary_idx"] = next_idx
+    get_tree().set_meta("hashrace_character_suit_secondary", next_idx)
+    if is_instance_valid(wardrobe_feedback):
+        wardrobe_feedback.text = "Suit 2nd color: %s. Armor plates and ear cups follow it." % String(CharacterCustomization.suit_secondary(next_idx)["name"])
     _refresh_wardrobe()
     queue_redraw()
 
@@ -278,6 +308,9 @@ func _refresh_wardrobe() -> void:
     if is_instance_valid(hair_style_button):
         hair_style_button.text = "HAIR: %s" % CharacterCustomization.hair_style_name(int(player.get("hair_style_idx", 0)))
         hair_color_button.text = "HAIR COLOR: %s" % CharacterCustomization.hair_color_name(int(player.get("hair_color_idx", 0)))
+    if is_instance_valid(suit_color_button):
+        suit_color_button.text = "SUIT: %s" % String(CharacterCustomization.suit_color(int(player.get("suit_color_idx", CharacterCustomization.DEFAULT_SUIT_COLOR)))["name"])
+        suit_secondary_button.text = "SUIT 2ND: %s" % String(CharacterCustomization.suit_secondary(int(player.get("suit_secondary_idx", CharacterCustomization.DEFAULT_SUIT_SECONDARY)))["name"])
 
     for i in range(outfit_buttons.size()):
         var button: Button = outfit_buttons[i]
@@ -413,6 +446,9 @@ func debug_character_scouter_eye() -> int:
 
 func debug_character_suit_color() -> int:
     return int(player.get("suit_color_idx", -1))
+
+func debug_character_suit_secondary() -> int:
+    return int(player.get("suit_secondary_idx", -1))
 
 func debug_paid_outfits_use_game_cash() -> bool:
     for i in range(1, CharacterCustomization.OUTFITS.size()):

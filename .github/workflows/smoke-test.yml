@@ -76,6 +76,27 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_live_rival_founders.gd 2>&1 | tee /tmp/hashrace-founders.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE FOUNDERS FAIL" /tmp/hashrace-founders.log; then exit 1; fi
           grep -q "LIVE FOUNDERS PASS" /tmp/hashrace-founders.log
+      - name: Validate franchise, league leaders, awards and staff development
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_franchise.gd 2>&1 | tee /tmp/hashrace-franchise.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE FAIL" /tmp/hashrace-franchise.log; then exit 1; fi
+          grep -q "FRANCHISE PASS" /tmp/hashrace-franchise.log
+      - name: Validate contracts, free agency and the draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_front_office.gd 2>&1 | tee /tmp/hashrace-front-office.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRONT OFFICE FAIL" /tmp/hashrace-front-office.log; then exit 1; fi
+          grep -q "FRONT OFFICE PASS" /tmp/hashrace-front-office.log
+      - name: Validate salaries, buyouts and poaching
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_poaching.gd 2>&1 | tee /tmp/hashrace-poaching.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|POACHING FAIL" /tmp/hashrace-poaching.log; then exit 1; fi
+          grep -q "POACHING PASS" /tmp/hashrace-poaching.log
       - name: Validate real-time clock, hours of the day and living economy
         shell: bash
         run: |
@@ -83,6 +104,36 @@ jobs:
           timeout 240s godot --headless --path Godot --script res://tests/test_live_clock_economy.gd 2>&1 | tee /tmp/hashrace-clock.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LIVE CLOCK FAIL" /tmp/hashrace-clock.log; then exit 1; fi
           grep -q "LIVE CLOCK PASS" /tmp/hashrace-clock.log
+      - name: Validate tutorial robot
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_tutorial_bot.gd 2>&1 | tee /tmp/hashrace-tutorial.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TUTORIAL BOT FAIL" /tmp/hashrace-tutorial.log; then exit 1; fi
+          grep -q "TUTORIAL BOT PASS" /tmp/hashrace-tutorial.log
+      - name: Validate suit secondary color (armor plates and ear cups)
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_suit_secondary.gd 2>&1 | tee /tmp/hashrace-suit2.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|SUIT SECONDARY FAIL" /tmp/hashrace-suit2.log; then exit 1; fi
+          grep -q "SUIT SECONDARY PASS" /tmp/hashrace-suit2.log
+      - name: Validate rival representatives stand on dry land
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_npc_shore_placement.gd 2>&1 | tee /tmp/hashrace-shore.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-shore.log; then exit 1; fi
+          grep -q "SHORE PLACEMENT PASS" /tmp/hashrace-shore.log
+      - name: Validate every company has a clear oil pad
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_oil_pad_sites.gd 2>&1 | tee /tmp/hashrace-oil-pad.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|No clear oil system pad" /tmp/hashrace-oil-pad.log; then exit 1; fi
+          test "$(grep -c "Oil pad for company" /tmp/hashrace-oil-pad.log)" -eq 10
+      - name: Validate campus representative motion
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://scripts/validate_campus_npc_motion.gd 2>&1 | tee /tmp/hashrace-npc-motion.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/hashrace-npc-motion.log; then exit 1; fi
+          grep -q "CAMPUS NPC MOTION PROOF PASS" /tmp/hashrace-npc-motion.log
       - name: Validate company standing from own books
         shell: bash
         run: |
@@ -161,6 +212,76 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://scripts/validate_v193_regions.gd 2>&1 | tee /tmp/hashrace-regions.log
           if grep -E "SCRIPT ERROR|Parse Error" /tmp/hashrace-regions.log; then exit 1; fi
           grep -q "HASH RACE V193 REGIONS PASS" /tmp/hashrace-regions.log
+      - name: Validate personal vehicles and the shared vehicle scale
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_vehicles.gd 2>&1 | tee /tmp/hashrace-vehicles.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|VEHICLES FAIL" /tmp/hashrace-vehicles.log; then exit 1; fi
+          grep -q "VEHICLES PASS" /tmp/hashrace-vehicles.log
+      - name: Validate metric and imperial display units
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s godot --headless --path Godot --script res://tests/test_units.gd 2>&1 | tee /tmp/hashrace-units.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|UNITS FAIL" /tmp/hashrace-units.log; then exit 1; fi
+          grep -q "UNITS PASS" /tmp/hashrace-units.log
+      - name: Validate difficulty, hashprice hedges and service runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v217_markets_runs.gd 2>&1 | tee /tmp/hashrace-v217.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V217 FAIL" /tmp/hashrace-v217.log; then exit 1; fi
+          grep -q "V217 PASS" /tmp/hashrace-v217.log
+      - name: Validate the picture shop catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v218_shop.gd 2>&1 | tee /tmp/hashrace-v218.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V218 FAIL" /tmp/hashrace-v218.log; then exit 1; fi
+          grep -q "V218 PASS" /tmp/hashrace-v218.log
+      - name: Validate shop delivery, finance, used market and compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v219_shop_market.gd 2>&1 | tee /tmp/hashrace-v219.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V219 FAIL" /tmp/hashrace-v219.log; then exit 1; fi
+          grep -q "V219 PASS" /tmp/hashrace-v219.log
+      - name: Validate build mode drag and drop placement
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v220_build_mode.gd 2>&1 | tee /tmp/hashrace-v220.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V220 FAIL" /tmp/hashrace-v220.log; then exit 1; fi
+          grep -q "V220 PASS" /tmp/hashrace-v220.log
+      - name: Validate land listings, valuation leaderboard and acquisitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v221_finance.gd 2>&1 | tee /tmp/hashrace-v221.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V221 FAIL" /tmp/hashrace-v221.log; then exit 1; fi
+          grep -q "V221 PASS" /tmp/hashrace-v221.log
+      - name: Validate stock market, IPO and subsidiaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v222_stock.gd 2>&1 | tee /tmp/hashrace-v222.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V222 FAIL" /tmp/hashrace-v222.log; then exit 1; fi
+          grep -q "V222 PASS" /tmp/hashrace-v222.log
+      - name: Validate company renames, rival rebrands and categorized news
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v223_names.gd 2>&1 | tee /tmp/hashrace-v223.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V223 FAIL" /tmp/hashrace-v223.log; then exit 1; fi
+          grep -q "V223 PASS" /tmp/hashrace-v223.log
+      - name: Validate logos and brand reputation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v224_brand.gd 2>&1 | tee /tmp/hashrace-v224.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V224 FAIL" /tmp/hashrace-v224.log; then exit 1; fi
+          grep -q "V224 PASS" /tmp/hashrace-v224.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |
@@ -263,6 +384,50 @@ jobs:
           timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_founders.gd 2>&1 | tee /tmp/hashrace-founders-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FOUNDERS PROOF FAIL" /tmp/hashrace-founders-proof.log; then exit 1; fi
           grep -q "FOUNDERS PROOF PASS" /tmp/hashrace-founders-proof.log
+      - name: Render franchise hub and HQ trophy case proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_franchise.gd 2>&1 | tee /tmp/hashrace-franchise-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRANCHISE PROOF FAIL" /tmp/hashrace-franchise-proof.log; then exit 1; fi
+          grep -q "FRANCHISE PROOF PASS" /tmp/hashrace-franchise-proof.log
+          test -s visual-proof/franchise-leaders.png
+      - name: Render lot businesses by level proof (training, diner, office, solar, AI...)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_lot_levels.gd 2>&1 | tee /tmp/hashrace-lot-levels-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|LOT LEVELS PROOF FAIL" /tmp/hashrace-lot-levels-proof.log; then exit 1; fi
+          grep -q "LOT LEVELS PROOF PASS" /tmp/hashrace-lot-levels-proof.log
+          test -s visual-proof/lot-ne2-training-lv5.png
+          test -s visual-proof/lot-se2-solar-lv5.png
+      - name: Render personal vehicles proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_vehicles.gd 2>&1 | tee /tmp/hashrace-vehicles-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|VEHICLES PROOF FAIL" /tmp/hashrace-vehicles-proof.log; then exit 1; fi
+          grep -q "VEHICLES PROOF PASS" /tmp/hashrace-vehicles-proof.log
+          test -s visual-proof/vehicles-region-with-traffic.png
+          test -s visual-proof/vehicles-region-motorcycle-right.png
+      - name: Render detailed vehicle and building art gallery
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_art_gallery.gd 2>&1 | tee /tmp/hashrace-art-gallery.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|ART GALLERY FAIL" /tmp/hashrace-art-gallery.log; then exit 1; fi
+          grep -q "ART GALLERY PASS" /tmp/hashrace-art-gallery.log
+          test -s visual-proof/art-vehicles.png
+          test -s visual-proof/art-riders.png
+          test -s visual-proof/art-buildings.png
+      - name: Render front office proof (free agency, contract talks, draft)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_front_office.gd 2>&1 | tee /tmp/hashrace-front-office-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|FRONT OFFICE PROOF FAIL" /tmp/hashrace-front-office-proof.log; then exit 1; fi
+          grep -q "FRONT OFFICE PROOF PASS" /tmp/hashrace-front-office-proof.log
+          test -s visual-proof/front-office-draft-day.png
       - name: Render real-time clock proof (day, evening peak, night)
         shell: bash
         run: |
@@ -270,6 +435,13 @@ jobs:
           timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_clock.gd 2>&1 | tee /tmp/hashrace-clock-proof.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CLOCK PROOF FAIL" /tmp/hashrace-clock-proof.log; then exit 1; fi
           grep -q "CLOCK PROOF PASS" /tmp/hashrace-clock-proof.log
+      - name: Render tutorial robot proof (approach, dialogue, parked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s xvfb-run -a godot --audio-driver Dummy --path Godot --rendering-method gl_compatibility --script res://scripts/capture_tutorial_bot.gd 2>&1 | tee /tmp/hashrace-tutorial-proof.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|TUTORIAL PROOF FAIL" /tmp/hashrace-tutorial-proof.log; then exit 1; fi
+          grep -q "TUTORIAL PROOF PASS" /tmp/hashrace-tutorial-proof.log
       - name: Render and validate negotiation scene proof
         shell: bash
         run: |

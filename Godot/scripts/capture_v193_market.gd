@@ -73,12 +73,17 @@ func _run() -> void:
     # Distressed: cash collapsed and losing money.
     var weak_idx := -1
     var strong_idx := -1
+    # The collapse lands on the rival running the oldest, least efficient fleet.
+    var worst_eff := INF
     for i in range(rivals.size()):
         if bool(Dictionary(rivals[i]).get("merged", false)):
             continue
-        if weak_idx < 0:
+        var eff := float(Dictionary(world.call("_v193_rival_position", rivals[i]).get("parts", {})).get("efficiency", 0.0))
+        if eff < worst_eff:
+            worst_eff = eff
             weak_idx = i
-        elif strong_idx < 0:
+    for i in range(rivals.size()):
+        if i != weak_idx and strong_idx < 0 and not bool(Dictionary(rivals[i]).get("merged", false)):
             strong_idx = i
     var weak: Dictionary = rivals[weak_idx]
     weak["v193_start_cash"] = maxf(float(weak["cash"]), 200000.0)
