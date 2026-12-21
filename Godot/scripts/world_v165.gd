@@ -2630,12 +2630,14 @@ func _end_quarter() -> void:
         _shop_after_settle(advanced)
         val_sample()
         _stock_after_settle(advanced)
+        _v225_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
             _clock_alert("HALVING at block %s: the subsidy is now %s BTC. Check your margin (F6)." % [_rgn_group(rgn_block_height()), _rgn_btc_text(block_subsidy_btc)], "pause")
             run_halvings += cuts
             run_last_halving = elapsed_campaign_days
+            _legacy_on_halving()
             _rgn_news("HALVING: subsidy cut; liquidation pricing now active.")
             for model in AsicCatalog.generation(run_halvings):
                 _rgn_news("NEW GENERATION: %s ships: %.0f TH/s at %.1f J/TH, %s." % [String(model["name"]), float(model["th"]), float(model["jth"]), _rgn_money(_asic_list_price(model))])
@@ -3547,6 +3549,7 @@ func _run_setup() -> void:
                     run_top_rival = i
             if run_region != "center":
                 call_deferred("rgn_travel_to", run_region)
+            call_deferred("legacy_apply_charter", String(tree.get_meta("hashrace_run_charter", "standard")))
             _refresh_ui()
         campaign_story.initialize(elapsed_campaign_days, int(player.get("machines", 0)))
         if run_active:
@@ -7907,6 +7910,17 @@ func _try_install_wardrobe() -> void:
         (b as Button).position.x = 137.0
         (b as Button).size.x = 119.0
         (b as Button).add_theme_font_size_override("font_size", 11)
+    # v0.225 The career screen (scorecard, milestones, fleet companies)
+    # shares the market desk's row.
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text).begins_with("MARKET & SERVICE"):
+            (child as Button).size.x = 119.0
+            (child as Button).text = "MARKET DESK [K]"
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var cr := _add_menu_button("CAREER  [Z]", 582.0, Callable(self, "open_career_desk").bind(""))
+    (cr as Button).position.x = 137.0
+    (cr as Button).size.x = 119.0
+    (cr as Button).add_theme_font_size_override("font_size", 11)
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -7949,6 +7963,14 @@ func vehicle_sell(kind: String) -> String:
     if not owned.has(kind):
         return "You don't own that."
     var refund := roundf(float(VEHICLES.info(kind)["price"]) * VEHICLES.RESALE / 100.0) * 100.0
+    if VEHICLES.is_work(kind) and vehicle_count(kind) > 1:
+        var fleet: Dictionary = player["fleet"]
+        fleet[kind] = vehicle_count(kind) - 1
+        player["cash"] = float(player.get("cash", 0.0)) + refund
+        _refresh_ui()
+        return "Sold a %s for %s: %d left in the fleet." % [String(VEHICLES.info(kind)["name"]), _rgn_money(refund), int(fleet[kind])]
+    if player.get("fleet", {}) is Dictionary:
+        (player.get("fleet", {}) as Dictionary).erase(kind)
     owned.erase(kind)
     player["vehicles"] = owned
     if vehicle_riding() == kind:
@@ -7963,7 +7985,7 @@ func vehicle_sell(kind: String) -> String:
 func vehicle_upkeep_per_year() -> float:
     var t := 0.0
     for k in vehicle_owned():
-        t += VEHICLES.upkeep(String(k))
+        t += VEHICLES.upkeep(String(k)) * float(vehicle_count(String(k)))
     return t
 
 ## Running costs: upkeep for the days that passed plus fuel for the
@@ -7995,12 +8017,24 @@ func vehicle_buy(kind: String) -> String:
     if v.is_empty():
         return "No such vehicle."
     var owned := vehicle_owned()
-    if owned.has(kind):
+    # v0.225 Luxury cars and the heavy truck wait on a milestone.
+    var lock := VEHICLES.lock_key(kind)
+    if lock != "" and not legacy_unlocked(lock):
+        return "LOCKED: the %s unlocks with the %s milestone (%s)" % [String(v["name"]), String(LEGACY.source_of(lock).get("name", "?")), String(LEGACY.source_of(lock).get("how", ""))]
+    if owned.has(kind) and not VEHICLES.is_work(kind):
         return "You already own the %s." % String(v["name"])
     var price := float(v["price"])
     if float(player.get("cash", 0.0)) < price:
         return "The %s costs %s." % [String(v["name"]), _rgn_money(price)]
     player["cash"] = float(player["cash"]) - price
+    if VEHICLES.is_work(kind):
+        # Work vehicles: run as many as you like.
+        var fleet: Dictionary = player.get("fleet", {})
+        fleet[kind] = vehicle_count(kind) + 1
+        player["fleet"] = fleet
+        if owned.has(kind):
+            _refresh_ui()
+            return "Bought another %s for %s: %d in the fleet." % [String(v["name"]), _rgn_money(price), int(fleet[kind])]
     owned.append(kind)
     player["vehicles"] = owned
     player["riding"] = kind
@@ -8082,6 +8116,13 @@ func _unhandled_input(event: InputEvent) -> void:
                 news_desk.call("close")
             else:
                 open_news_desk("news")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_Z and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(career_desk) and career_desk.visible:
+                career_desk.call("close")
+            else:
+                open_career_desk("")
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and k.keycode == KEY_O and run_ready and get_viewport().gui_get_focus_owner() == null:
@@ -8573,7 +8614,8 @@ func runs_crew_quote(id: String) -> Dictionary:
     var job := runs_job(id)
     if job.is_empty() or String(job["type"]) != "fault":
         return {}
-    return SERVICE_RUNS.crew_quote(job, franchise_fault_mult())
+    var q: Dictionary = SERVICE_RUNS.crew_quote(job, franchise_fault_mult())
+    return fleet_crew_adjust(job, q)
 
 func runs_dispatch_crew(id: String) -> String:
     var job := runs_job(id)
@@ -9185,9 +9227,11 @@ func _shop_vehicle_entries() -> Array:
     var owned := vehicle_owned()
     var riding := vehicle_riding()
     var cash := float(player.get("cash", 0.0))
-    for kind in VEHICLES.ORDER:
+    for kind in VEHICLES.ALL:
         var v := VEHICLES.info(String(kind))
         var have := owned.has(kind)
+        var lock_key := VEHICLES.lock_key(String(kind))
+        var locked := lock_key != "" and not legacy_unlocked(lock_key)
         var specs: Array = [
             ["Top speed", UNITS.speed(VEHICLES.top_kmh(String(kind)))],
             ["Speed on the map", "%.1f× walking" % VEHICLES.speed(String(kind))],
@@ -9196,15 +9240,19 @@ func _shop_vehicle_entries() -> Array:
             ["Fuel", UNITS.per_distance(VEHICLES.fuel_per_km(String(kind)))],
         ]
         var actions: Array = []
-        if not have:
-            actions.append({"label": "BUY", "op": "vehicle_buy", "arg": 0, "enabled": cash >= float(v["price"])})
-        elif riding != kind:
+        if locked:
+            pass
+        elif not have or VEHICLES.is_work(String(kind)):
+            actions.append({"label": "BUY" if not have else "BUY ANOTHER", "op": "vehicle_buy", "arg": 0, "enabled": cash >= float(v["price"])})
+        if have and riding != kind:
             actions.append({"label": "RIDE IT", "op": "vehicle_ride", "arg": 0, "enabled": true})
         out.append({"key": "vehicle:" + String(kind), "kind": "vehicle", "id": String(kind), "cat": "VEHICLES", "name": String(v["name"]), "price": float(v["price"]),
             "art": "vehicle", "color": vehicle_color(String(kind)) if have else Color(v["color"]), "tag": "%s top  •  %d crates" % [UNITS.speed(VEHICLES.top_kmh(String(kind))), VEHICLES.cargo(String(kind))],
-            "specs": specs, "desc": String(v["blurb"]), "lock": "", "needs": "", "next": "Service runs: bigger vehicles haul more crates (J)." if VEHICLES.cargo(String(kind)) >= 8 else "",
-            "owned": ("Yours, and you're riding it." if riding == kind else "Yours: in the garage.") if have else "Not owned.",
-            "owned_count": 1 if have else 0, "actions": actions})
+            "specs": specs, "desc": String(v["blurb"]), "lock": ("Milestone: %s" % String(LEGACY.source_of(lock_key).get("name", ""))) if locked else "",
+            "needs": String(LEGACY.source_of(lock_key).get("how", "")) if locked else "",
+            "next": "Service runs: bigger vehicles haul more crates (J). Trucks and vans can grow into companies of their own (Z)." if VEHICLES.cargo(String(kind)) >= 8 else "",
+            "owned": ("%d in the fleet%s." % [vehicle_count(String(kind)), ", and you're riding one" if riding == kind else ""]) if have and VEHICLES.is_work(String(kind)) else (("Yours, and you're riding it." if riding == kind else "Yours: in the garage.") if have else "Not owned."),
+            "owned_count": vehicle_count(String(kind)), "actions": actions})
     return out
 
 # --- what to buy next ----------------------------------------------------------
@@ -10013,7 +10061,7 @@ func val_company(idx: int) -> Dictionary:
             if bool((s as Dictionary).get("claimed", false)):
                 sites += 1
         out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
-            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value(), "daily": daily,
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value(), "daily": daily + fleet_cos_daily(),
             "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
             "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
             "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
@@ -10149,6 +10197,9 @@ func acq_quote(idx: int) -> Dictionary:
     if stake > 0.0:
         tender *= 1.0 - stake
         merger *= 1.0 - stake
+    if legacy_charter() == "raider":
+        tender *= 0.9
+        merger *= 0.9
     if stake >= VALUATION.CONTROL_STAKE:
         chance = 100.0
     var offers: Dictionary = player.get("acq_offers", {})
@@ -10434,7 +10485,7 @@ func stock_insider_share() -> float:
 
 ## Shares the public trades (not yours, not a rival's).
 func stock_float() -> float:
-    return maxf(0.0, stock_shares() - float(stock_state()["insider"]) - stock_held_by_rivals())
+    return maxf(0.0, stock_shares() - float(stock_state()["insider"]) - stock_held_by_rivals() - activist_shares())
 
 func stock_price() -> float:
     return float(val_company(-1)["price"])
@@ -10448,6 +10499,9 @@ func stock_holders() -> Array:
         var idx := int(String(key).substr(1))
         var n := float(st["holders"][key])
         out.append({"name": String(rivals[idx]["name"]), "shares": n, "share": n / total, "kind": "rival", "idx": idx})
+    for fund in (st.get("activists", {}) as Dictionary).keys():
+        var fs := float((st["activists"][fund] as Dictionary)["shares"])
+        out.append({"name": String(fund), "shares": fs, "share": fs / total, "kind": "activist", "idx": -1})
     if stock_public():
         out.append({"name": "Public float", "shares": stock_float(), "share": stock_float() / total, "kind": "public", "idx": -1})
     return out
@@ -10460,7 +10514,7 @@ func stock_ipo_quote(i: int) -> Dictionary:
     var v := val_company(-1)
     var n := VALUATION.ipo_new_shares(stock_shares(), f)
     var price := float(v["price"]) * (1.0 - VALUATION.IPO_DISCOUNT)
-    var raise := n * price * (1.0 - VALUATION.IPO_FEE)
+    var raise := n * price * (1.0 - VALUATION.IPO_FEE * (0.5 if legacy_charter() == "public" else 1.0))
     var why := ""
     if stock_public():
         why = "You're already listed."
@@ -10661,7 +10715,7 @@ func _stock_raid_month() -> void:
         if not String(_v193_rival_position(r)["band"]) in ["STRONG", "DOMINANT"]:
             continue
         var roll := stock_raid_roll_override if stock_raid_roll_override >= 0.0 else _econ_roll()
-        if roll >= VALUATION.RAID_CHANCE:
+        if roll >= VALUATION.RAID_CHANCE * (2.0 if run_market == "hashwar" else 1.0):
             continue
         var step := lerpf(VALUATION.RAID_STEP_MIN, VALUATION.RAID_STEP_MAX, _econ_roll())
         var n := minf(stock_shares() * step, stock_float())
@@ -10673,9 +10727,11 @@ func _stock_raid_month() -> void:
         var share := float(st["holders"][key]) / stock_shares()
         _v193_post("%s buys %.1f%% of %s stock" % [String(r["name"]), share * 100.0, String(player.get("name", "your"))])
         _rgn_news("%s has built a %.1f%% stake in your company." % [String(r["name"]), share * 100.0])
-        if share >= VALUATION.RAID_BID_STAKE:
-            st["bid"] = {"idx": idx, "start": elapsed_campaign_days, "deadline": elapsed_campaign_days + VALUATION.RAID_DEADLINE_DAYS}
-            var text := "HOSTILE BID: %s holds %.0f%% of your stock and wants board seats. Defend within %d days (O: stock desk)." % [String(r["name"]), share * 100.0, int(VALUATION.RAID_DEADLINE_DAYS)]
+        if share >= stock_bid_stake():
+            st["bid"] = {"idx": idx, "start": elapsed_campaign_days, "deadline": elapsed_campaign_days + VALUATION.RAID_DEADLINE_DAYS,
+                "tender": price * (1.0 + TAKEOVER_PREMIUM)}
+            var text := "HOSTILE BID: %s holds %.0f%% of your stock and offers your shareholders $%.2f a share (%.0f%% over the market). If they reach 50%% in %d days, they take the company. Defend (O: stock desk)." % [
+                String(r["name"]), share * 100.0, price * (1.0 + TAKEOVER_PREMIUM), TAKEOVER_PREMIUM * 100.0, int(VALUATION.RAID_DEADLINE_DAYS)]
             _rgn_news(text)
             _clock_alert(text, "pause")
         return
@@ -10692,11 +10748,22 @@ func _stock_resolve_bid() -> void:
     var key := _val_key(idx)
     var share := float((st["holders"] as Dictionary).get(key, 0.0)) / stock_shares()
     var name := String(rivals[idx]["name"])
-    if share < VALUATION.RAID_BID_STAKE:
+    # v0.225 The tender offer: some of the public float sells to the raider,
+    # and hostile activist funds sell them everything.
+    var tender := takeover_tender_outcome(idx, bid)
+    if share < stock_bid_stake():
         _rgn_news("%s's bid lapsed: their stake fell to %.1f%%." % [name, share * 100.0])
-    elif stock_insider_share() >= 0.5:
-        _rgn_news("You voted down %s's bid: the founders hold %.0f%%." % [name, stock_insider_share() * 100.0])
+        _takeover_defended("lapsed")
+    elif takeover_pacman_blocks(idx):
+        _rgn_news("%s withdrew: you own %.0f%% of them, and they can't buy a company that is buying them." % [name, stock_stake_share(idx) * 100.0])
+        _v193_post("%s abandons its bid for %s" % [name, String(player.get("name", "Your"))])
+        _takeover_defended("counter-bid")
+    elif takeover_vote_share() >= 0.5:
+        _rgn_news("You voted down %s's bid: the founders and friendly funds hold %.0f%%." % [name, takeover_vote_share() * 100.0])
         _v193_post("%s shareholders reject %s's bid" % [String(player.get("name", "Your")), name])
+        _takeover_defended("vote")
+    elif float(tender["after"]) >= 0.5:
+        _takeover_complete(idx, tender)
     else:
         st["board"][key] = true
         var text := "%s WINS BOARD SEATS: they now take %.0f%% of every profitable month until you buy them out." % [name.to_upper(), VALUATION.BOARD_SKIM * 100.0]
@@ -10721,6 +10788,7 @@ func stock_greenmail(idx: int) -> String:
     (st["board"] as Dictionary).erase(key)
     if int((st["bid"] as Dictionary).get("idx", -1)) == idx:
         st["bid"] = {}
+        _takeover_defended("greenmail")
     st["shares"] = stock_shares() - float(q["shares"])
     player["cash"] = float(player["cash"]) - float(q["cost"])
     rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + float(q["cost"])
@@ -10736,9 +10804,9 @@ func stock_knight_quote() -> Dictionary:
     if bid.is_empty():
         return {"ok": false, "why": "No bid to fight.", "new_shares": 0.0, "price": 0.0, "raise": 0.0}
     var held := float((st["holders"] as Dictionary).get(_val_key(int(bid["idx"])), 0.0))
-    var n := maxf(0.0, held / (VALUATION.RAID_BID_STAKE - 0.005) - stock_shares())
+    var n := maxf(0.0, held / (stock_bid_stake() - 0.005) - stock_shares())
     var price := stock_price() * (1.0 - VALUATION.KNIGHT_DISCOUNT)
-    return {"ok": n > 0.0, "why": "" if n > 0.0 else "They're already under %.0f%%." % (VALUATION.RAID_BID_STAKE * 100.0), "new_shares": n, "price": price, "raise": n * price,
+    return {"ok": n > 0.0, "why": "" if n > 0.0 else "They're already under %.0f%%." % (stock_bid_stake() * 100.0), "new_shares": n, "price": price, "raise": n * price,
         "insider_after": float(st["insider"]) / (stock_shares() + n)}
 
 func stock_white_knight() -> String:
@@ -10749,11 +10817,12 @@ func stock_white_knight() -> String:
     var idx := int(st["bid"]["idx"])
     st["shares"] = stock_shares() + float(q["new_shares"])
     st["bid"] = {}
+    _takeover_defended("white knight")
     player["cash"] = float(player["cash"]) + float(q["raise"])
     _v193_post("White knight: %s issues stock to a friendly investor, blocking %s" % [String(player.get("name", "You")), String(rivals[idx]["name"])])
     _refresh_ui()
     return "WHITE KNIGHT: a friendly fund bought %s new shares at $%.2f (%s). %s is below %.0f%% and the bid is dead. You own %.1f%%." % [
-        _rgn_group(int(q["new_shares"])), float(q["price"]), _rgn_money(float(q["raise"])), String(rivals[idx]["name"]), VALUATION.RAID_BID_STAKE * 100.0, stock_insider_share() * 100.0]
+        _rgn_group(int(q["new_shares"])), float(q["price"]), _rgn_money(float(q["raise"])), String(rivals[idx]["name"]), stock_bid_stake() * 100.0, stock_insider_share() * 100.0]
 
 # --- monthly ----------------------------------------------------------------------------
 
@@ -10779,6 +10848,7 @@ func _stock_month() -> void:
             player["cash"] = float(player["cash"]) - skim
             rivals[idx]["cash"] = float(rivals[idx].get("cash", 0.0)) + skim
     _stock_raid_month()
+    _activist_month()
     stock_mark_all()
     _sub_month()
     _brand_month()
@@ -11379,7 +11449,7 @@ func _name_seed(n: String) -> int:
 func brand_logo() -> int:
     var st := brand_state()
     if not st.has("logo"):
-        st["logo"] = _name_seed(String(player.get("name", ""))) % LOGO.COUNT
+        st["logo"] = _name_seed(String(player.get("name", ""))) % LOGO.BASE
         st["palette"] = 0
         st["logo_day"] = elapsed_campaign_days
     return int(st["logo"])
@@ -11426,7 +11496,7 @@ func company_logo(idx: int) -> Dictionary:
         return {"id": brand_logo(), "p": pal[1], "q": pal[2]}
     var r: Dictionary = rivals[idx]
     var seed := _name_seed(String(r.get("orig_name", r["name"])))
-    return {"id": int(r.get("logo", (seed + idx * 7) % LOGO.COUNT)), "p": company_color(idx), "q": Color("0b1016")}
+    return {"id": int(r.get("logo", (seed + idx * 7) % LOGO.BASE)), "p": company_color(idx), "q": Color("0b1016")}
 
 ## Whose name is this text? -1 you, a rival index, or -99 nobody.
 func logo_owner(text: String) -> int:
@@ -11465,6 +11535,9 @@ func logo_change_cost() -> float:
 func brand_set_logo(id: int, palette: int) -> String:
     id = posmod(id, LOGO.COUNT)
     palette = posmod(palette, LOGO.PALETTES.size())
+    if not legacy_unlocked(LOGO.logo_unlock(id)) or not legacy_unlocked(LOGO.palette_unlock(palette)):
+        var need := LOGO.logo_unlock(id) if not legacy_unlocked(LOGO.logo_unlock(id)) else LOGO.palette_unlock(palette)
+        return "LOCKED: earn the %s milestone (%s)" % [String(LEGACY.source_of(need).get("name", "?")), String(LEGACY.source_of(need).get("how", ""))]
     var st := brand_state()
     var old_id := brand_logo()
     if id == old_id and palette == brand_palette():
@@ -11715,3 +11788,577 @@ func _release_deal_terms(context: Dictionary, position: Dictionary) -> Dictionar
         "sheet_you_get": "{qty} • " + String(lot["name"]),
         "sheet_they_want": "Cash to stabilize operations" if band in ["DISTRESSED", "STRETCHED"] else "Cash for the next upgrade cycle"}, true)
     return out
+
+# ==========================================================================
+# v0.225 Legacy (milestones, unlocks and the scorecard), the work fleet and
+# the companies it grows into, activist funds, and takeovers that can end a
+# campaign.
+# ==========================================================================
+
+const LEGACY = preload("res://systems/legacy.gd")
+const FLEET_BIZ = preload("res://systems/fleet_business.gd")
+const CAREER_DESK = preload("res://scripts/career_desk.gd")
+var career_desk: CanvasLayer
+var legacy_cache: Dictionary = {}
+## Tests set this in [0, 1) to force (0) or block (0.99) an activist fund.
+var activist_roll_override := -1.0
+
+## A hostile bidder offers your shareholders this much over the market.
+const TAKEOVER_PREMIUM := 0.30
+## Own this much of the bidder and their bid dies (the counter-bid).
+const PACMAN_STAKE := 0.25
+const PACMAN_PREMIUM := 0.10
+const ACTIVISTS := ["Ironclad Capital", "Vantage Activist Partners", "Northgate Holdings"]
+const ACTIVIST_CHANCE := 0.16
+const ACTIVIST_DEMAND_DAYS := 60.0
+const ACTIVIST_SETTLE_PREMIUM := 0.15
+
+func open_career_desk(tab: String = "") -> void:
+    if not is_instance_valid(career_desk):
+        career_desk = CAREER_DESK.new()
+        add_child(career_desk)
+        career_desk.call("setup", self)
+    career_desk.call("open", tab)
+
+# --- legacy --------------------------------------------------------------------------
+
+func legacy_profile() -> Dictionary:
+    if legacy_cache.is_empty():
+        legacy_cache = LEGACY.load_profile()
+    return legacy_cache
+
+func legacy_reload() -> void:
+    legacy_cache = {}
+
+func legacy_unlocked(unlock: String) -> bool:
+    return unlock == "" or LEGACY.unlocked(legacy_profile(), unlock)
+
+func legacy_charter() -> String:
+    return String(player.get("charter", "standard")) if not player.is_empty() else "standard"
+
+## This campaign's tallies.
+func career_state() -> Dictionary:
+    if not player.has("career"):
+        player["career"] = {"peak_th": 0.0, "year": 0, "year_profit": 0.0, "best_year": 0.0, "best_year_no": 0, "defended": 0,
+            "halving_debt": false, "awards": 0, "best_season_awards": 0, "finished": false, "seen_win": false, "earned": [], "ipo": false}
+    return player["career"]
+
+## Rivals you bought out or merged with.
+func legacy_buyouts() -> int:
+    var n := 0
+    for r in rivals:
+        if int((r as Dictionary).get("acquired_by", -1)) == -2:
+            n += 1
+    return n
+
+func _legacy_on_halving() -> void:
+    if player.is_empty():
+        return
+    if float(player.get("debt", 0.0)) > maxf(0.0, float(player.get("cash", 0.0))):
+        career_state()["halving_debt"] = true
+
+func _legacy_awards_scan() -> void:
+    var cs := career_state()
+    var total := 0
+    var best := 0
+    for h in (franchise.get("history", []) as Array):
+        var n := 0
+        for a in ((h as Dictionary).get("awards", []) as Array):
+            if String((a as Dictionary).get("key", "")) == "player":
+                n += 1
+        total += n
+        best = maxi(best, n)
+    cs["awards"] = total
+    cs["best_season_awards"] = best
+
+## Which milestones this campaign has met right now.
+func legacy_conditions() -> Dictionary:
+    var cs := career_state()
+    var value := float(val_company(-1).get("mcap", 0.0))
+    return {
+        "first_ipo": stock_public() or bool(cs.get("ipo", false)),
+        "first_buyout": legacy_buyouts() >= 1,
+        "three_buyouts": legacy_buyouts() >= 3,
+        "fend_off": int(cs["defended"]) >= 1,
+        "halving_in_debt": bool(cs["halving_debt"]),
+        "award_sweep": int(cs["best_season_awards"]) >= 5,
+        "road_warrior": int(player.get("runs_done", 0)) >= 25,
+        "logistics": not fleet_co("logistics").is_empty(),
+        "repair_co": not fleet_co("repair").is_empty(),
+        "objective": run_won,
+        "exahash": maxf(float(cs["peak_th"]), _hashrate_th()) >= 1.0e6,
+        "unicorn": value >= 1.0e9,
+        "best_year": maxf(float(cs["best_year"]), float(cs["year_profit"])) >= 25.0e6,
+        "finish": bool(cs["finished"]) and String(player.get("taken_over", "")) == "",
+    }
+
+## Earns every milestone met for the first time (on any campaign).
+func _legacy_check() -> void:
+    if player.is_empty():
+        return
+    var prof := legacy_profile()
+    var cond := legacy_conditions()
+    for m in LEGACY.MILESTONES:
+        var id := String(m["id"])
+        if not bool(cond.get(id, false)):
+            continue
+        var cs := career_state()
+        if not (cs["earned"] as Array).has(id):
+            (cs["earned"] as Array).append(id)
+        if LEGACY.earn(prof, id, String(player.get("name", "")), elapsed_campaign_days):
+            var what: Array = []
+            for u in m["unlocks"]:
+                what.append(String(LEGACY.UNLOCKS[String(u)]["name"]))
+            var text := "MILESTONE: %s. Unlocked for every campaign: %s." % [String(m["name"]).to_upper(), ", ".join(what)]
+            _rgn_news(text)
+            _rgn_toast(text)
+
+func _v225_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var cs := career_state()
+    cs["peak_th"] = maxf(float(cs["peak_th"]), _hashrate_th())
+    if stock_public():
+        cs["ipo"] = true
+    var year := int(floor(elapsed_campaign_days / 365.0))
+    if year != int(cs["year"]):
+        if float(cs["year_profit"]) > float(cs["best_year"]):
+            cs["best_year"] = float(cs["year_profit"])
+            cs["best_year_no"] = int(cs["year"]) + 1
+        cs["year"] = year
+        cs["year_profit"] = 0.0
+    cs["year_profit"] = float(cs["year_profit"]) + float(player.get("last_profit", 0.0))
+    _legacy_awards_scan()
+    # Hash War: the network races ahead of the usual pace.
+    if run_market == "hashwar" and run_active:
+        network_hashrate_th *= exp(0.25 * days / 365.0)
+    player["fleet_days"] = float(player.get("fleet_days", 0.0)) + days
+    while float(player["fleet_days"]) >= 30.0:
+        player["fleet_days"] = float(player["fleet_days"]) - 30.0
+        _fleet_month()
+    _legacy_check()
+    if campaign_complete and not bool(cs["finished"]):
+        _legacy_finish("Campaign complete")
+    elif run_won and not bool(cs["seen_win"]):
+        cs["seen_win"] = true
+        open_career_desk("score")
+
+func legacy_stats() -> Dictionary:
+    var cs := career_state()
+    var v := val_company(-1)
+    return {"value": float(v.get("mcap", 0.0)), "peak_th": maxf(float(cs["peak_th"]), _hashrate_th()),
+        "best_year": maxf(float(cs["best_year"]), float(cs["year_profit"])), "awards": int(cs["awards"]), "buyouts": legacy_buyouts(),
+        "defended": int(cs["defended"]), "halvings": run_halvings, "ipo": stock_public() or bool(cs["ipo"]), "objective": run_won,
+        "runs_done": int(player.get("runs_done", 0)), "fleet_cos": fleet_cos().size(), "taken_over": String(player.get("taken_over", "")) != ""}
+
+## The scorecard: {stats, points, grade, outcome, met: [milestone ids]}.
+func legacy_scorecard() -> Dictionary:
+    var stats := legacy_stats()
+    var pts := LEGACY.score(stats)
+    var cond := legacy_conditions()
+    var met: Array = []
+    for m in LEGACY.MILESTONES:
+        if bool(cond.get(String(m["id"]), false)):
+            met.append(String(m["id"]))
+    var cs := career_state()
+    var outcome := String(player.get("outcome", ""))
+    if outcome == "":
+        outcome = "Objective complete: you may keep playing" if run_won else "In progress"
+    return {"stats": stats, "points": pts, "grade": LEGACY.grade(pts), "outcome": outcome, "met": met, "finished": bool(cs["finished"]),
+        "best_year_no": int(cs["best_year_no"]) if float(cs["best_year"]) >= float(cs["year_profit"]) else int(cs["year"]) + 1}
+
+## The campaign is over: score it, keep it in the profile, show it.
+func _legacy_finish(outcome: String) -> void:
+    var cs := career_state()
+    if bool(cs["finished"]):
+        return
+    cs["finished"] = true
+    player["outcome"] = outcome
+    _legacy_check()
+    var card := legacy_scorecard()
+    LEGACY.record_run(legacy_profile(), {"company": String(player.get("name", "")), "outcome": outcome, "grade": String(card["grade"]),
+        "points": int(card["points"]), "years": snappedf(elapsed_campaign_days / 365.0, 0.1), "value": float(card["stats"]["value"]),
+        "date": Time.get_date_string_from_system(), "milestones": (card["met"] as Array).size()})
+    open_career_desk("score")
+
+## A new campaign's founding charter (setup screen).
+func legacy_apply_charter(id: String) -> void:
+    if player.is_empty():
+        return
+    if not LEGACY.CHARTERS.has(id) or not legacy_unlocked(String(LEGACY.CHARTERS[id]["unlock"])):
+        id = "standard"
+    player["charter"] = id
+    if id == "standard":
+        return
+    var owned := vehicle_owned()
+    var fleet: Dictionary = player.get("fleet", {})
+    match id:
+        "freight":
+            for k in ["boxtruck", "van"]:
+                if not owned.has(k):
+                    owned.append(k)
+                fleet[k] = 1
+        "repair":
+            if not owned.has("van"):
+                owned.append("van")
+            fleet["van"] = 1
+        "raider":
+            player["cash"] = float(player.get("cash", 0.0)) + 5000000.0
+            player["debt"] = float(player.get("debt", 0.0)) + 5000000.0
+        "public":
+            brand_state()["rep"] = 45.0
+    player["vehicles"] = owned
+    player["fleet"] = fleet
+    _rgn_news("FOUNDING CHARTER: %s. %s" % [String(LEGACY.CHARTERS[id]["name"]), String(LEGACY.CHARTERS[id]["blurb"])])
+    _refresh_ui()
+
+# --- the work fleet and its companies ----------------------------------------------
+
+## How many of a vehicle you run (work vehicles come in fleets).
+func vehicle_count(kind: String) -> int:
+    if not vehicle_owned().has(kind):
+        return 0
+    if VEHICLES.is_work(kind):
+        return maxi(1, int((player.get("fleet", {}) as Dictionary).get(kind, 1)))
+    return 1
+
+func fleet_counts() -> Dictionary:
+    var out := {}
+    for k in vehicle_owned():
+        out[String(k)] = vehicle_count(String(k))
+    return out
+
+func fleet_cos() -> Array:
+    return player.get("fleet_cos", []) if not player.is_empty() else []
+
+func fleet_co(kind: String) -> Dictionary:
+    for c in fleet_cos():
+        if String((c as Dictionary)["kind"]) == kind:
+            return c
+    return {}
+
+func _fleet_facility() -> int:
+    var c := _fr_company("player") if not franchise.is_empty() else {}
+    return int(c.get("facility", 0))
+
+func _fleet_trainers() -> int:
+    var c := _fr_company("player") if not franchise.is_empty() else {}
+    var n := 0
+    for a in c.get("alumni", []):
+        if String((a as Dictionary).get("role", "")) == "Trainer":
+            n += 1
+    return n
+
+## The best diagnostics rating on your staff (50 without a roster).
+func _fleet_skill() -> float:
+    var c := _fr_company("player") if not franchise.is_empty() else {}
+    var best := 50.0
+    for e in c.get("staff", []):
+        best = maxf(best, float(((e as Dictionary).get("attrs", {}) as Dictionary).get("diagnostics", 0)))
+    return best
+
+func fleet_requirements(kind: String) -> Dictionary:
+    var relaxed := (kind == "logistics" and legacy_charter() == "freight") or (kind == "repair" and legacy_charter() == "repair")
+    return FLEET_BIZ.requirements(kind, fleet_counts(), int(player.get("runs_done", 0)), _fleet_facility(), _fleet_trainers(), relaxed)
+
+## Vehicles each company runs: logistics takes the trucks; field repair
+## takes the vans (and the box trucks, if there's no logistics company).
+func fleet_units(kind: String) -> Dictionary:
+    var counts := fleet_counts()
+    var out := {}
+    if kind == "logistics":
+        for k in FLEET_BIZ.FREIGHT.keys():
+            if int(counts.get(k, 0)) > 0:
+                out[k] = int(counts[k])
+    else:
+        out["van"] = int(counts.get("van", 0))
+        if fleet_co("logistics").is_empty() and int(counts.get("boxtruck", 0)) > 0:
+            out["boxtruck"] = int(counts["boxtruck"])
+    return out
+
+## A month's books for a company: {revenue, cost, profit, units, ...}.
+func fleet_books(co: Dictionary) -> Dictionary:
+    var units := fleet_units(String(co["kind"]))
+    if String(co["kind"]) == "logistics":
+        return FLEET_BIZ.logistics_month(units, int(co.get("level", 1)))
+    var vans := 0
+    for v in units.values():
+        vans += int(v)
+    return FLEET_BIZ.repair_month(vans, int(co.get("level", 1)), _fleet_skill())
+
+func fleet_found(kind: String) -> String:
+    var info := FLEET_BIZ.info(kind)
+    if info.is_empty():
+        return "No such business."
+    if not fleet_co(kind).is_empty():
+        return "You already run %s." % String(fleet_co(kind)["name"])
+    var req := fleet_requirements(kind)
+    if not bool(req["ok"]):
+        return String(req["why"])
+    var cost := float(info["found"])
+    if float(player.get("cash", 0.0)) < cost:
+        return "Founding it costs %s (permits, insurance, a depot and dispatch)." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var co := {"kind": kind, "name": "%s %s" % [String(player.get("name", "Your")), String(info["suffix"])], "day": elapsed_campaign_days,
+        "months": 0, "level": 1, "earned": 0.0, "last": {}}
+    var list: Array = player.get("fleet_cos", [])
+    list.append(co)
+    player["fleet_cos"] = list
+    _v193_post("%s launches %s" % [String(player.get("name", "")), String(co["name"])], "DEALS")
+    _rgn_news("NEW COMPANY: %s. %s" % [String(co["name"]), String(info["blurb"])])
+    _legacy_check()
+    _refresh_ui()
+    return "FOUNDED %s for %s. It trades from next month: %s" % [String(co["name"]).to_upper(), _rgn_money(cost), String(info["blurb"])]
+
+func fleet_rename(kind: String, name: String) -> String:
+    var co := fleet_co(kind)
+    var clean := name.strip_edges()
+    if co.is_empty() or clean.length() < 2 or clean.length() > 40:
+        return "Names need 2 to 40 characters."
+    co["name"] = clean
+    return "Renamed: %s." % clean
+
+func _fleet_month() -> void:
+    for raw in fleet_cos():
+        var co: Dictionary = raw
+        var books := fleet_books(co)
+        player["cash"] = float(player.get("cash", 0.0)) + float(books["profit"])
+        co["months"] = int(co.get("months", 0)) + 1
+        var before := int(co.get("level", 1))
+        co["level"] = FLEET_BIZ.level_for(int(co["months"]), int(books["units"]))
+        co["earned"] = float(co.get("earned", 0.0)) + float(books["profit"])
+        co["last"] = books
+        career_state()["year_profit"] = float(career_state()["year_profit"]) + float(books["profit"])
+        if int(co["level"]) > before:
+            _rgn_news("%s grows to level %d: more contracts, %.0f%% of its fleet busy." % [String(co["name"]), int(co["level"]), FLEET_BIZ.utilisation(int(co["level"])) * 100.0])
+
+func fleet_cos_daily() -> float:
+    var t := 0.0
+    for c in fleet_cos():
+        t += float(fleet_books(c)["profit"]) / 30.0
+    return t
+
+func fleet_cos_value() -> float:
+    var t := 0.0
+    for c in fleet_cos():
+        var b := fleet_books(c)
+        var units := fleet_units(String((c as Dictionary)["kind"]))
+        var price := 0.0
+        for k in units.keys():
+            price += float(VEHICLES.info(String(k)).get("price", 0.0)) * float(units[k])
+        t += FLEET_BIZ.value(float(b["profit"]), 1, price)
+    return t
+
+## Service-run crews: the logistics company drives them (cheaper, a day
+## sooner); field repair fixes boards and PSUs at half price, next day.
+func fleet_crew_adjust(job: Dictionary, q: Dictionary) -> Dictionary:
+    if q.is_empty():
+        return q
+    if not fleet_co("repair").is_empty() and String(job.get("kind", "")) in ["hashboards", "psu"]:
+        q["cost"] = float(q["cost"]) * FLEET_BIZ.REPAIR_CREW_MULT
+        q["days"] = minf(float(q["days"]), 1.0)
+        q["by"] = String(fleet_co("repair")["name"])
+    elif not fleet_co("logistics").is_empty():
+        q["cost"] = float(q["cost"]) * FLEET_BIZ.LOGI_CREW_MULT
+        q["days"] = maxf(0.5, float(q["days"]) - 1.0)
+        q["by"] = String(fleet_co("logistics")["name"])
+    return q
+
+# --- takeovers --------------------------------------------------------------------------
+
+## The stake a raider needs before it can bid (a Fortress Board needs more).
+func stock_bid_stake() -> float:
+    return VALUATION.RAID_BID_STAKE + (0.10 if legacy_charter() == "fortress" else 0.0)
+
+func activist_shares() -> float:
+    var t := 0.0
+    if player.is_empty() or not player.has("stock"):
+        return 0.0
+    for v in ((player["stock"] as Dictionary).get("activists", {}) as Dictionary).values():
+        t += float((v as Dictionary)["shares"])
+    return t
+
+## Votes on your side: the founders plus funds you've won over.
+func takeover_vote_share() -> float:
+    var st := stock_state()
+    var votes := float(st["insider"])
+    for v in (st.get("activists", {}) as Dictionary).values():
+        if bool((v as Dictionary).get("friendly", false)):
+            votes += float((v as Dictionary)["shares"])
+    return votes / maxf(1.0, stock_shares())
+
+## What happens at the deadline: how much of the float sells to the bidder
+## (the premium pulls; your brand and a rising share price hold holders
+## back) and hostile funds sell everything. {held, tendered, take, hostile,
+## after (the bidder's share once it closes), offer}
+func takeover_tender_outcome(idx: int, bid: Dictionary) -> Dictionary:
+    var st := stock_state()
+    var total := maxf(1.0, stock_shares())
+    var held := float((st["holders"] as Dictionary).get(_val_key(idx), 0.0))
+    var price := maxf(0.01, stock_price())
+    var offer := float(bid.get("tender", price * (1.0 + TAKEOVER_PREMIUM)))
+    var premium := offer / price - 1.0
+    var loyalty := (brand_rep() - 50.0) / 200.0 + clampf(float(val_company(-1).get("change_365", 0.0)) / 400.0, -0.15, 0.15)
+    var take := clampf(0.15 + premium * 1.2 - loyalty, 0.05, 0.9)
+    var tendered := stock_float() * take
+    var hostile := 0.0
+    for v in (st.get("activists", {}) as Dictionary).values():
+        if bool((v as Dictionary).get("hostile", false)):
+            hostile += float((v as Dictionary)["shares"])
+    return {"held": held / total, "tendered": tendered / total, "take": take, "hostile": hostile / total,
+        "after": (held + tendered + hostile) / total, "offer": offer}
+
+func takeover_pacman_blocks(idx: int) -> bool:
+    return stock_stake_share(idx) >= PACMAN_STAKE
+
+## The counter-bid: buy enough of the bidder to own PACMAN_STAKE of it.
+func takeover_counter_quote() -> Dictionary:
+    var bid: Dictionary = stock_state()["bid"]
+    if bid.is_empty():
+        return {"ok": false, "why": "No bid to fight.", "cost": 0.0, "shares": 0.0, "idx": -1}
+    var idx := int(bid["idx"])
+    var total := val_rival_shares(idx)
+    var n := maxf(0.0, total * PACMAN_STAKE - stock_stake_shares(idx))
+    var price := VALUATION.stake_buy_price(float(val_company(idx)["price"]), PACMAN_STAKE) * (1.0 + PACMAN_PREMIUM)
+    var cost := n * price
+    var why := ""
+    if n <= 0.0:
+        why = "You already own %.0f%% of them." % (PACMAN_STAKE * 100.0)
+    elif float(player.get("cash", 0.0)) < cost:
+        why = "Need %s cash to buy %.0f%% of %s." % [_rgn_money(cost), PACMAN_STAKE * 100.0, String(rivals[idx]["name"])]
+    return {"ok": why == "", "why": why, "cost": cost, "shares": n, "price": price, "idx": idx}
+
+func takeover_counter_bid() -> String:
+    var q := takeover_counter_quote()
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var idx := int(q["idx"])
+    var st := stock_state()
+    var key := _val_key(idx)
+    st["stakes"][key] = stock_stake_shares(idx) + float(q["shares"])
+    st["cost"][key] = float((st["cost"] as Dictionary).get(key, 0.0)) + float(q["cost"])
+    st["marks"][key] = float(val_company(idx)["price"])
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    st["bid"] = {}
+    var name := String(rivals[idx]["name"])
+    _v193_post("COUNTER-BID: %s buys %.0f%% of %s, which drops its bid" % [String(player.get("name", "")), PACMAN_STAKE * 100.0, name], "DEALS")
+    _takeover_defended("counter-bid")
+    _refresh_ui()
+    return "COUNTER-BID: you bought %.0f%% of %s for %s. A company can't buy a company that's buying it: their bid is dead, and the stake is yours to keep or sell." % [
+        PACMAN_STAKE * 100.0, name, _rgn_money(float(q["cost"]))]
+
+func _takeover_defended(how: String) -> void:
+    if player.is_empty():
+        return
+    var cs := career_state()
+    cs["defended"] = int(cs["defended"]) + 1
+    _rgn_news("TAKEOVER DEFEATED (%s). Shareholders saw you fight." % how)
+    _legacy_check()
+
+## The bidder closed above 50%: the company is theirs and the run ends.
+func _takeover_complete(idx: int, tender: Dictionary) -> void:
+    var name := String(rivals[idx]["name"])
+    var st := stock_state()
+    st["bid"] = {}
+    var payout := float(st["insider"]) * float(tender["offer"])
+    player["taken_over"] = name
+    player["takeover_payout"] = payout
+    _v193_post("%s TAKES OVER %s at $%.2f a share" % [name.to_upper(), String(player.get("name", "")).to_upper(), float(tender["offer"])], "DEALS")
+    var text := "TAKEN OVER: %s closed its offer with %.0f%% of your company (%.0f%% it held, %.0f%% tendered by the public%s). Your founders' shares are bought out for %s. The campaign is over." % [
+        name, float(tender["after"]) * 100.0, float(tender["held"]) * 100.0, float(tender["tendered"]) * 100.0,
+        (", %.0f%% from activist funds" % (float(tender["hostile"]) * 100.0)) if float(tender["hostile"]) > 0.0 else "", _rgn_money(payout)]
+    _rgn_news(text)
+    campaign_complete = true
+    if is_instance_valid(quarter_button):
+        quarter_button.disabled = true
+        quarter_button.text = "TAKEN OVER"
+    _clock_alert(text, "pause")
+    _legacy_finish("Taken over by %s" % name)
+
+# --- activist funds ----------------------------------------------------------------------
+
+## Funds buy into a lagging stock, then make a demand: buy stock back, or
+## sell a subsidiary. Meet it, or pay to settle, and they vote with you.
+## Ignore it and they turn hostile: they sell to any bidder.
+func _activist_month() -> void:
+    if not stock_public():
+        return
+    var st := stock_state()
+    if not st.has("activists"):
+        st["activists"] = {}
+    var acts: Dictionary = st["activists"]
+    for fund in acts.keys():
+        var a: Dictionary = acts[fund]
+        if String(a.get("demand", "")) == "" or bool(a.get("hostile", false)) or bool(a.get("friendly", false)):
+            continue
+        if activist_demand_met(String(fund)):
+            a["friendly"] = true
+            _rgn_news("%s is satisfied and will vote with management." % String(fund))
+            _v193_post("%s backs %s's board" % [String(fund), String(player.get("name", ""))], "STOCK")
+        elif elapsed_campaign_days >= float(a["deadline"]):
+            a["hostile"] = true
+            brand_state()["rep"] = maxf(0.0, brand_rep() - 4.0)
+            var text := "%s TURNS HOSTILE: you ignored its demand. It will sell its %.1f%% to any bidder." % [String(fund).to_upper(), float(a["shares"]) / stock_shares() * 100.0]
+            _rgn_news(text)
+            _v193_post("%s goes to war with %s's board" % [String(fund), String(player.get("name", ""))], "STOCK")
+    var v := val_company(-1)
+    var lagging := float(v.get("change_365", 0.0)) < -10.0 or String(v.get("band", "")) in ["DISTRESSED", "STRETCHED"]
+    var roll := activist_roll_override if activist_roll_override >= 0.0 else _econ_roll()
+    if roll >= ACTIVIST_CHANCE * (1.0 if lagging else 0.35):
+        return
+    var fund := ""
+    for f in ACTIVISTS:
+        if not acts.has(f):
+            fund = String(f)
+            break
+    if fund == "":
+        return
+    var n := minf(stock_shares() * lerpf(0.03, 0.06, _econ_roll()), stock_float())
+    if n < 1.0:
+        return
+    var demand := "sell_sub" if not subs().is_empty() and _econ_roll() < 0.5 else "buyback"
+    acts[fund] = {"shares": n, "demand": demand, "deadline": elapsed_campaign_days + ACTIVIST_DEMAND_DAYS, "shares_at": stock_shares(),
+        "subs_at": subs().size(), "hostile": false, "friendly": false, "day": elapsed_campaign_days}
+    var text := "ACTIVIST: %s bought %.1f%% of your stock and demands %s within %d days." % [fund, n / stock_shares() * 100.0, activist_demand_text(fund), int(ACTIVIST_DEMAND_DAYS)]
+    _rgn_news(text)
+    _v193_post("%s takes a stake in %s and demands change" % [fund, String(player.get("name", ""))], "STOCK")
+    _clock_alert(text, "pause")
+
+func activist_demand_text(fund: String) -> String:
+    var a: Dictionary = (stock_state().get("activists", {}) as Dictionary).get(fund, {})
+    match String(a.get("demand", "")):
+        "buyback":
+            return "a share buyback (retire at least 2% of your stock)"
+        "sell_sub":
+            return "the sale of a subsidiary"
+    return "nothing"
+
+func activist_demand_met(fund: String) -> bool:
+    var a: Dictionary = (stock_state().get("activists", {}) as Dictionary).get(fund, {})
+    match String(a.get("demand", "")):
+        "buyback":
+            return stock_shares() <= float(a["shares_at"]) * 0.98
+        "sell_sub":
+            return subs().size() < int(a["subs_at"])
+    return false
+
+func activist_settle_quote(fund: String) -> Dictionary:
+    var a: Dictionary = (stock_state().get("activists", {}) as Dictionary).get(fund, {})
+    if a.is_empty():
+        return {"ok": false, "cost": 0.0, "why": "No such fund."}
+    var cost := float(a["shares"]) * stock_price() * (1.0 + ACTIVIST_SETTLE_PREMIUM)
+    return {"ok": float(player.get("cash", 0.0)) >= cost, "cost": cost, "why": "" if float(player.get("cash", 0.0)) >= cost else "Need %s." % _rgn_money(cost)}
+
+## Buys the fund out at a premium and retires its shares.
+func activist_settle(fund: String) -> String:
+    var q := activist_settle_quote(fund)
+    if not bool(q["ok"]):
+        return String(q["why"])
+    var st := stock_state()
+    var a: Dictionary = st["activists"][fund]
+    st["shares"] = stock_shares() - float(a["shares"])
+    (st["activists"] as Dictionary).erase(fund)
+    player["cash"] = float(player["cash"]) - float(q["cost"])
+    _v193_post("%s buys out %s" % [String(player.get("name", "")), fund], "STOCK")
+    _refresh_ui()
+    return "SETTLED: bought %s's stake back for %s and retired it." % [fund, _rgn_money(float(q["cost"]))]

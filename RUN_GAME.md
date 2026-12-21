@@ -53,6 +53,7 @@ up and press E to hear the tutorial again.
 | O | Stock desk: IPO, issues and buybacks, stakes in rivals, subsidiaries |
 | I | HASHWIRE desk: headlines by category, brand and logo, rename your company, name changes |
 | K / J | Market desk (hashprice hedges) / service desk (delivery and service runs) |
+| Z | Career desk: scorecard, milestones and unlocks, fleet companies |
 | Esc | Close the open panel (or skip the tutorial) |
 | SPACE | Next tutorial line, while BOLT is talking |
 

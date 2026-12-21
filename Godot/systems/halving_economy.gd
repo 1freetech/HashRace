@@ -28,6 +28,10 @@ static func scenario_drift(market: String) -> float:
         "bull": return 0.15
         "bear": return -0.12
         "crash": return 0.05
+        # v0.225 Unlocked scenarios (systems/legacy.gd).
+        "supercycle": return 0.32
+        "winter": return -0.22
+        "hashwar": return 0.04
     return 0.0
 
 static func market_factor(market: String, stage: String, days: float, start_day: float = 0.0) -> float:

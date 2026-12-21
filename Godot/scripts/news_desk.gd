@@ -11,6 +11,7 @@ const DIM := Color("8a96a0")
 const INK := Color("e8eef2")
 const PINK := Color("e98bff")
 const LOGO = preload("res://systems/logo_art.gd")
+const LEGACY = preload("res://systems/legacy.gd")
 
 ## A clickable logo tile (or the big lockup when click is empty).
 class LogoView extends Control:
@@ -491,11 +492,15 @@ func _build_brand() -> void:
     body.add_child(sw_row)
     for i in range(LOGO.PALETTES.size()):
         var sw := Swatch.new()
-        sw.custom_minimum_size = Vector2(76.0, 40.0)
+        sw.custom_minimum_size = Vector2(58.0, 40.0)
         sw.p = (LOGO.PALETTES[i] as Array)[1]
         sw.q = (LOGO.PALETTES[i] as Array)[2]
         sw.selected = i == sel_pal
         sw.tooltip_text = String((LOGO.PALETTES[i] as Array)[0])
+        # v0.225 Legacy palettes wait on a milestone.
+        if not bool(world.call("legacy_unlocked", LOGO.palette_unlock(i))):
+            sw.modulate = Color(1, 1, 1, 0.25)
+            sw.tooltip_text += "  (LOCKED: earn %s)" % String(LEGACY.source_of(LOGO.palette_unlock(i)).get("name", ""))
         sw.click = _pick_pal.bind(i)
         sw_row.add_child(sw)
     # Every logo.
@@ -513,6 +518,9 @@ func _build_brand() -> void:
         t.q = pal[2]
         t.company = String(p["name"])
         t.caption = String(LOGO.NAMES[i])
+        if not bool(world.call("legacy_unlocked", LOGO.logo_unlock(i))):
+            t.caption = "LOCKED: " + String(LEGACY.source_of(LOGO.logo_unlock(i)).get("name", ""))
+            t.modulate = Color(1, 1, 1, 0.3)
         t.selected = i == sel_logo
         t.current = i == cur_logo
         t.click = _pick_logo.bind(i)

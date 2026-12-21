@@ -47,6 +47,7 @@ const DISC_HAT := Color("4a5056")
 const CALIPER_RED := Color("c8352b")
 const PLATE := Color("eceee6")
 const PLATE_INK := Color("2a2e33")
+const CARBON_HI := Color("2c3036")
 
 ## The driver sprite is drawn at this many art pixels per display-cell pixel
 ## (0.3 art = 0.6 screen px at the 2x vehicle scale): head and shoulders fit
@@ -145,6 +146,78 @@ const SIDE := {
 		"marker": [40.0, -18.0], "fuel": -36.0, "fin": 1000.0,
 		"shadow": 45.0,
 	},
+	# v0.225 The luxury grand tourer: a long bonnet, the cabin set well back,
+	# a fastback roof and chrome along the glass.
+	"grand": {
+		"body": [[-49, -11, 1], [-50.5, -17], [-50.4, -24], [-48.5, -29], [-40, -31.5], [-28, -33], [-20, -42], [-12, -45.4], [2, -45.4],
+			[9, -42.5], [19, -34], [34, -32], [44, -29.6], [49, -25], [50.4, -18], [49.8, -13], [48, -11, 1]],
+		"belt": -33.4, "roof": -45.4,
+		"windows": [[[-19.0, -42.2], [-9.0, -43.6], [-9.0, -34.0], [-24.0, -34.0]], [[-7.0, -43.6], [1.5, -43.6], [16.0, -34.0], [-7.0, -34.0]]],
+		"drv": 1, "head_x": -2.0, "wheel_x": 9.0, "sit": 0.4,
+		"pillars": [[-9.0, -43.9, 2.2, 10.0]],
+		"seams": [-21.0, -7.8, 18.4], "handles": [-14.0, 6.0],
+		"wheels": [-31.0, 31.0], "r": 8.6, "spokes": "multi", "rim": Color("dfe3e6"),
+		"head": [43.0, -28.8, 6.0, 2.6], "tail": [-50.6, -28.6, 2.6, 4.0],
+		"marker": [46.0, -21.0], "fuel": -40.0, "fin": -14.0,
+		"shadow": 52.0,
+	},
+	# The hypercar: mid-engined, very low, a teardrop canopy and active aero.
+	"hyper": {
+		"body": [[-46, -10, 1], [-47.5, -15], [-47, -22], [-44, -26], [-30, -29], [-18, -36], [-8, -37.8], [2, -37.6], [10, -34.2], [24, -25.8],
+			[38, -22.6], [45, -19], [47, -14], [46, -10, 1]],
+		"belt": -27.8, "roof": -37.8,
+		"windows": [[[-12.0, -35.8], [1.5, -36.0], [15.0, -28.4], [-19.0, -28.4]]],
+		"drv": 0, "head_x": -5.0, "wheel_x": 6.0, "sit": 2.0,
+		"pillars": [],
+		"seams": [-16.0, 14.0], "handles": [],
+		"wheels": [-28.0, 28.0], "r": 9.0, "spokes": "multi", "rim": Color("3a3f44"),
+		"head": [37.0, -21.5, 7.0, 1.8], "tail": [-47.3, -21.8, 2.4, 2.4],
+		"marker": [41.0, -16.0], "fuel": -36.0, "fin": 1000.0,
+		"shadow": 48.0,
+	},
+	# The cargo van: a high roof, one door glass, a sliding side door and no
+	# windows in the load bay.
+	"van": {
+		"body": [[-46, -12, 1], [-47, -18], [-47, -60], [-45.5, -63.5], [-42, -64.5], [20, -64.5], [24, -62.5], [34, -42], [44, -37], [47.5, -30],
+			[48, -18], [47, -12, 1]],
+		"belt": -40.0, "roof": -64.5,
+		"windows": [[[16.0, -58.0], [23.4, -58.0], [32.4, -41.0], [16.0, -41.0]]],
+		"drv": 0, "head_x": 20.5, "wheel_x": 28.0, "sit": 0.0,
+		"pillars": [[13.8, -60.0, 2.4, 19.0]],
+		"seams": [14.6, -2.0, -34.0], "handles": [8.0, -6.0],
+		"wheels": [-30.0, 30.0], "r": 8.5, "spokes": "six", "rim": Color("c8cdd1"),
+		"head": [39.0, -35.6, 6.5, 4.0], "tail": [-47.2, -44.0, 2.6, 12.0],
+		"marker": [43.0, -30.0], "fuel": -38.0, "fin": 1000.0,
+		"shadow": 50.0,
+	},
+	# The heavy-duty crew truck: four doors, a long bed, dual rear wheels.
+	"heavy": {
+		"body": [[-56, -14, 1], [-57.2, -22], [-57.2, -35, 1], [-20, -35, 1], [-19.6, -52], [-18, -55], [12, -55.2], [15.5, -53], [23, -39],
+			[42, -36.6], [50, -33], [53, -25], [53, -16], [52, -14, 1]],
+		"belt": -38.4, "roof": -55.2,
+		"windows": [[[-16.6, -52.2], [-3.4, -52.2], [-3.4, -39.0], [-16.6, -39.0]], [[-1.2, -52.2], [11.6, -52.2], [20.4, -39.0], [-1.2, -39.0]]],
+		"drv": 1, "head_x": 4.0, "wheel_x": 15.0, "sit": 0.0,
+		"pillars": [[-3.4, -52.6, 2.2, 13.6]],
+		"seams": [-19.2, -2.3, 21.0], "handles": [-11.0, 7.0],
+		"wheels": [-36.0, 32.0], "r": 10.0, "spokes": "six", "rim": Color("9aa2a8"),
+		"head": [45.0, -34.0, 7.0, 4.4], "tail": [-57.4, -34.0, 2.6, 9.0],
+		"marker": [49.0, -29.0], "fuel": -46.0, "fin": 1000.0,
+		"shadow": 58.0,
+	},
+	# The box truck: a cab-over-axle cab ahead of a 26-foot box.
+	"boxtruck": {
+		"body": [[-70, -14, 1], [-70.4, -82, 1], [-69, -84, 1], [8, -84, 1], [8.4, -62, 1], [10, -60.5], [26, -60.5], [30, -58], [38, -42], [47, -39.5],
+			[51, -33], [52, -20], [51, -14, 1]],
+		"belt": -42.0, "roof": -84.0,
+		"windows": [[[13.0, -57.5], [25.5, -57.5], [35.0, -43.0], [13.0, -43.0]]],
+		"drv": 0, "head_x": 21.0, "wheel_x": 30.0, "sit": 0.0,
+		"pillars": [],
+		"seams": [11.5, 34.0], "handles": [15.0],
+		"wheels": [-48.0, 32.0], "r": 11.0, "spokes": "six", "rim": Color("b9c0c6"),
+		"head": [45.0, -35.0, 6.5, 4.4], "tail": [-70.6, -30.0, 2.6, 10.0],
+		"marker": [48.0, -28.0], "fuel": 38.0, "fin": 1000.0,
+		"shadow": 72.0,
+	},
 }
 
 ## End views: hw = half width of the body; body_y = the shoulder (where the
@@ -157,6 +230,11 @@ const ENDS := {
 	"suv": {"hw": 33.0, "body_y": -36.0, "cab_y": -58.0, "roof_hw": 25.0, "ride": 13.0},
 	"ev": {"hw": 31.0, "body_y": -31.0, "cab_y": -48.0, "roof_hw": 18.0, "ride": 11.0},
 	"sports": {"hw": 34.0, "body_y": -25.0, "cab_y": -40.0, "roof_hw": 16.0, "ride": 10.0},
+	"grand": {"hw": 32.0, "body_y": -32.0, "cab_y": -48.0, "roof_hw": 19.0, "ride": 11.0},
+	"hyper": {"hw": 36.0, "body_y": -24.0, "cab_y": -38.0, "roof_hw": 15.0, "ride": 10.0},
+	"van": {"hw": 33.0, "body_y": -40.0, "cab_y": -68.0, "roof_hw": 30.0, "ride": 12.0},
+	"heavy": {"hw": 37.0, "body_y": -38.0, "cab_y": -60.0, "roof_hw": 25.0, "ride": 14.0},
+	"boxtruck": {"hw": 34.0, "body_y": -43.0, "cab_y": -64.0, "roof_hw": 26.0, "ride": 14.0},
 }
 
 static func has_model(model: String) -> bool:
@@ -606,6 +684,12 @@ static func side(canvas: CanvasItem, p: Vector2, right: bool, model: String, col
 	match model:
 		"pickup":
 			_pickup_bed(canvas, p, s, col)
+		"heavy":
+			_heavy_bed(canvas, p, s, col)
+		"boxtruck":
+			_box_body(canvas, p, s, col)
+		"van":
+			_van_body(canvas, p, s, col)
 		"suv":
 			_roof_rails(canvas, p, s, -41.0, 6.0, -55.8)
 		"ev":
@@ -644,8 +728,13 @@ static func side(canvas: CanvasItem, p: Vector2, right: bool, model: String, col
 	var wl0 := float(wins[0][3][0])
 	var wl1 := float(wins[wins.size() - 1][2][0])
 	canvas.draw_line(P.pt(p, s, wl0, belt - 0.2), P.pt(p, s, wl1, belt - 0.2), GLOSS_BLACK, 0.9)
-	if model in ["car", "suv"]:
+	if model in ["car", "suv", "grand"]:
 		canvas.draw_line(P.pt(p, s, wl0, belt + 0.4), P.pt(p, s, wl1, belt + 0.4), P.CHROME, 0.4)
+	if model == "grand":
+		# Chrome round the whole side glass.
+		canvas.draw_line(P.pt(p, s, -19.0, -42.6), P.pt(p, s, -9.0, -44.0), P.CHROME, 0.5)
+		canvas.draw_line(P.pt(p, s, -7.0, -44.0), P.pt(p, s, 1.8, -44.0), P.CHROME, 0.5)
+		canvas.draw_line(P.pt(p, s, 1.8, -44.0), P.pt(p, s, 16.4, -34.2), P.CHROME, 0.5)
 	# Door shut lines (a dark gap with a lit edge), handles with recesses.
 	for x in (m["seams"] as Array):
 		var xa := float(x)
@@ -708,6 +797,41 @@ static func side(canvas: CanvasItem, p: Vector2, right: bool, model: String, col
 	match model:
 		"sports":
 			_sports_details(canvas, p, s, col)
+		"hyper":
+			_hyper_details(canvas, p, s, col)
+		"grand":
+			# Side vents behind the front wheel, a chrome sill, quad tips.
+			for k in range(3):
+				canvas.draw_line(P.pt(p, s, 20.0 + float(k) * 2.0, -27.0), P.pt(p, s, 22.0 + float(k) * 2.0, -21.0), P.CHROME, 0.6)
+			canvas.draw_rect(P.rc(p, s, -21.0, -14.6, 39.0, 0.8), P.CHROME, true)
+			canvas.draw_rect(P.rc(p, s, -52.0, -14.0, 3.0, 1.6), P.CHROME, true)
+		"heavy":
+			# Gooseneck tow hitch, the running board, mud flaps, tow mirrors.
+			canvas.draw_rect(P.rc(p, s, -61.0, -16.2, 5.0, 2.2), Color("3a3f44"), true)
+			canvas.draw_circle(P.pt(p, s, -61.0, -16.6), 1.8, P.CHROME)
+			canvas.draw_rect(P.rc(p, s, w0 + r + 5.0, bottom - 0.6, (w1 - r - 4.0) - (w0 + r + 5.0), 2.0), Color("2b2f34"), true)
+			canvas.draw_rect(P.rc(p, s, w0 + r + 5.0, bottom - 0.6, (w1 - r - 4.0) - (w0 + r + 5.0), 0.4), Color("8a9096"), true)
+			for wx3 in [w0, w1]:
+				canvas.draw_rect(P.rc(p, s, float(wx3) - r - 3.0, bottom - 4.4, 1.6, 5.0), Color("15181a"), true)
+			canvas.draw_rect(P.rc(p, s, 20.0, -46.0, 1.0, 6.0), GLOSS_BLACK, true)
+			canvas.draw_rect(P.rc(p, s, 20.6, -48.6, 3.4, 5.6), Color("23272b"), true)
+		"van":
+			# The step under the sliding door and a roof rack with a ladder.
+			canvas.draw_rect(P.rc(p, s, -33.0, -13.6, 30.0, 1.6), Color("2b2f34"), true)
+			canvas.draw_rect(P.rc(p, s, -44.0, -67.0, 60.0, 1.2), Color("3a3f44"), true)
+			for x in [-42.0, -22.0, -2.0, 14.0]:
+				canvas.draw_rect(P.rc(p, s, float(x), -66.2, 1.2, 2.0), Color("3a3f44"), true)
+			canvas.draw_rect(P.rc(p, s, -38.0, -68.6, 40.0, 1.0), Color("a3abb1"), true)
+			for k5 in range(9):
+				canvas.draw_rect(P.rc(p, s, -37.0 + float(k5) * 4.6, -68.6, 0.6, 1.6), Color("a3abb1"), true)
+		"boxtruck":
+			# Chassis rails under the box, the fuel tank, a side guard.
+			canvas.draw_rect(P.rc(p, s, -66.0, -16.4, 72.0, 2.6), Color("1d2024"), true)
+			P.shaded(canvas, P.pts(p, s, [[-18.0, -22.0], [2.0, -22.0], [2.0, -15.0], [-18.0, -15.0]]), Color("c3c9ce"), Color("6a7177"), -22.0, -15.0)
+			for k6 in range(4):
+				canvas.draw_line(P.pt(p, s, -16.0 + float(k6) * 5.0, -21.6), P.pt(p, s, -16.0 + float(k6) * 5.0, -15.4), Color("8a9096"), 0.4)
+			canvas.draw_rect(P.rc(p, s, -36.0, -15.0, 15.0, 1.2), Color("c8402e"), true)
+			canvas.draw_rect(P.rc(p, s, -73.0, -13.4, 5.0, 2.0), Color("3a3f44"), true)
 		"hatch":
 			# A roof spoiler over the hatch glass.
 			P.shaded(canvas, P.pts(p, s, [[-36.0, -47.0], [-27, -47.6], [-26.5, -45.8], [-34.8, -44.8]]), col.lightened(0.25), col.darkened(0.3), -47.6, -44.8)
@@ -785,7 +909,7 @@ static func end(canvas: CanvasItem, p: Vector2, model: String, col: Color, front
 	var bottom := -ride + 1.0
 	P.ground_shadow(canvas, p + Vector2(0.0, -0.5), hw + 4.0, 4.0)
 	# Tyres under the body: tread blocks and a lit sidewall edge.
-	var tw := 9.0 if model in ["pickup", "suv", "sports"] else 8.0
+	var tw := 9.0 if model in ["pickup", "suv", "sports", "hyper", "van"] else (12.0 if model in ["heavy", "boxtruck"] else 8.0)
 	for sx: float in [-1.0, 1.0]:
 		var x0 := sx * (hw - 4.5) - tw * 0.5
 		var tr := Rect2(p + Vector2(x0, -ride - 1.0), Vector2(tw, ride + 1.0))
@@ -796,6 +920,12 @@ static func end(canvas: CanvasItem, p: Vector2, model: String, col: Color, front
 			xx += 2.0
 		var lit_x := tr.end.x - 0.8 if sx > 0.0 else tr.position.x
 		canvas.draw_rect(Rect2(Vector2(lit_x, tr.position.y + 1.5), Vector2(0.8, tr.size.y - 3.0)), Color("3b4046"), true)
+	# v0.225 The van and the box truck from behind are all load doors.
+	if not front and model in ["van", "boxtruck"]:
+		_load_doors(canvas, p, model, col, hw, float(e["cab_y"]), bottom)
+		return
+	if front and model == "boxtruck":
+		_box_behind_cab(canvas, p, col, hw)
 	# The lower body: shoulders rounding into the flanks.
 	var lower := _shape("lower|" + model, p, 1.0, [[-hw + 1.5, bottom, 1], [-hw - 0.4, bottom - 4.0], [-hw - 0.6, by + 7.0], [-hw + 0.6, by + 1.6], [-hw + 4.0, by],
 		[hw - 4.0, by], [hw - 0.6, by + 1.6], [hw + 0.6, by + 7.0], [hw + 0.4, bottom - 4.0], [hw - 1.5, bottom, 1]], 2)
@@ -818,7 +948,7 @@ static func end(canvas: CanvasItem, p: Vector2, model: String, col: Color, front
 	var half_bot := rw + (cab_base - rw) * f - 3.2
 	var half_top := rw - 2.0
 	var glass := PackedVector2Array([p + Vector2(-half_top, gl_top), p + Vector2(half_top, gl_top), p + Vector2(half_bot, gl_bot), p + Vector2(-half_bot, gl_bot)])
-	if model == "pickup" and not front:
+	if model in ["pickup", "heavy"] and not front:
 		# The cab's small back window over the tailgate.
 		glass = PackedVector2Array([p + Vector2(-half_top + 4.0, gl_top + 2.0), p + Vector2(half_top - 4.0, gl_top + 2.0), p + Vector2(half_top - 3.0, gl_top + 9.5), p + Vector2(-half_top + 3.0, gl_top + 9.5)])
 		gl_bot = gl_top + 9.5
@@ -850,7 +980,7 @@ static func end(canvas: CanvasItem, p: Vector2, model: String, col: Color, front
 		canvas.draw_line(p + Vector2(1.0, gl_bot - 0.6), p + Vector2(half_bot - 4.0, gl_bot - 1.8), RUBBER, 0.6)
 	elif model in ["hatch", "suv"]:
 		canvas.draw_line(p + Vector2(0.0, gl_bot - 0.6), p + Vector2(-half_bot * 0.6, gl_bot - 5.0), RUBBER, 0.7)
-	if not front and model != "pickup":
+	if not front and model not in ["pickup", "heavy"]:
 		# The high-level brake lamp over the back glass.
 		canvas.draw_rect(Rect2(p + Vector2(-4.0, gl_top - 1.2), Vector2(8.0, 0.9)), Color("d8322a"), true)
 	if model == "suv":
@@ -870,7 +1000,7 @@ static func end(canvas: CanvasItem, p: Vector2, model: String, col: Color, front
 		_end_back(canvas, p, model, col, hw, by, bottom)
 	# The plate and the bumper's black lower lip.
 	_plate(canvas, p + Vector2(0.0, bottom - 5.6))
-	var lip := Color("1d2024") if model in ["suv", "pickup"] else GLOSS_BLACK
+	var lip := Color("1d2024") if model in ["suv", "pickup", "heavy", "van", "boxtruck"] else GLOSS_BLACK
 	fill(canvas, _shape("lip|" + model, p, 1.0, [[-hw + 0.5, bottom - 2.4, 1], [hw - 0.5, bottom - 2.4, 1], [hw - 1.0, bottom + 1.4], [-hw + 1.0, bottom + 1.4]], 1), PackedColorArray([lip]))
 	canvas.draw_line(p + Vector2(-hw + 1.0, bottom - 2.2), p + Vector2(hw - 1.0, bottom - 2.2), Color("3a4047"), 0.4)
 
@@ -889,7 +1019,7 @@ static func _end_front(canvas: CanvasItem, p: Vector2, model: String, col: Color
 			_rounded(canvas, Rect2(p + Vector2(-12.0, low - 1.0), Vector2(24.0, 3.4)), 1.2, GLOSS_BLACK)
 			canvas.draw_rect(Rect2(p + Vector2(-3.0, low - 0.4), Vector2(6.0, 2.0)), Color("2a3138"), true)
 			canvas.draw_circle(p + Vector2(0.0, ly + 4.0), 1.4, P.CHROME)
-		"sports":
+		"sports", "hyper":
 			# Slim swept lamps, the big intakes either side, a splitter.
 			for sx2: float in [-1.0, 1.0]:
 				_lamp_end(canvas, Rect2(p + Vector2(sx2 * (hw - 9.5) - 5.5, by + 2.2), Vector2(11.0, 2.4)), sx2)
@@ -899,16 +1029,16 @@ static func _end_front(canvas: CanvasItem, p: Vector2, model: String, col: Color
 			_rounded(canvas, Rect2(p + Vector2(-8.0, low - 2.4), Vector2(16.0, 4.2)), 1.0, Color("101214"))
 			canvas.draw_circle(p + Vector2(0.0, by + 4.6), 1.6, Color("ffcf3a"))
 			canvas.draw_rect(Rect2(p + Vector2(-hw + 2.0, bottom + 0.4), Vector2(hw * 2.0 - 4.0, 1.0)), Color("101214"), true)
-		"pickup", "suv":
+		"pickup", "suv", "heavy", "van", "boxtruck":
 			# A big grille with bars, square lamp clusters, fog lamps, a
 			# skid plate under it.
-			var gw := 15.0 if model == "pickup" else 13.0
+			var gw := 15.0 if model == "pickup" else (18.0 if model in ["heavy", "boxtruck"] else (12.0 if model == "van" else 13.0))
 			var g := Rect2(p + Vector2(-gw, by + 2.6), Vector2(gw * 2.0, low - by - 4.0))
-			_rounded(canvas, g.grow(0.8), 1.2, P.CHROME if model == "pickup" else Color("2c3136"))
+			_rounded(canvas, g.grow(0.8), 1.2, P.CHROME if model in ["pickup", "heavy"] else Color("2c3136"))
 			canvas.draw_rect(g, Color("15181b"), true)
 			var yy := g.position.y + 1.0
 			while yy < g.end.y - 0.5:
-				canvas.draw_rect(Rect2(Vector2(g.position.x + 0.6, yy), Vector2(g.size.x - 1.2, 0.9)), Color("8a9096") if model == "pickup" else Color("4a5056"), true)
+				canvas.draw_rect(Rect2(Vector2(g.position.x + 0.6, yy), Vector2(g.size.x - 1.2, 0.9)), Color("8a9096") if model in ["pickup", "heavy"] else Color("4a5056"), true)
 				yy += 2.2
 			canvas.draw_rect(Rect2(g.get_center() - Vector2(3.0, 1.4), Vector2(6.0, 2.8)), P.CHROME, true)
 			canvas.draw_rect(Rect2(g.get_center() - Vector2(2.2, 0.8), Vector2(4.4, 1.6)), Color("2a5d8f") if model == "pickup" else Color("15181b"), true)
@@ -917,7 +1047,7 @@ static func _end_front(canvas: CanvasItem, p: Vector2, model: String, col: Color
 				canvas.draw_circle(p + Vector2(sx3 * (hw - 7.0), low + 0.6), 1.6, Color("fffbe8"))
 				canvas.draw_arc(p + Vector2(sx3 * (hw - 7.0), low + 0.6), 2.0, 0.0, TAU, 12, GLOSS_BLACK, 0.6)
 			canvas.draw_rect(Rect2(p + Vector2(-10.0, bottom - 0.6), Vector2(20.0, 1.6)), Color("8a9096"), true)
-		"car":
+		"car", "grand":
 			# The sedan: a chrome-framed grille with slats and a badge, swept
 			# lamp clusters, fog lamps in the bumper.
 			var g2 := Rect2(p + Vector2(-12.0, by + 4.0), Vector2(24.0, 7.0))
@@ -963,7 +1093,7 @@ static func _end_back(canvas: CanvasItem, p: Vector2, model: String, col: Color,
 			canvas.draw_rect(Rect2(p + Vector2(-hw + 3.6, by + 2.4), Vector2(hw * 2.0 - 7.2, 1.8)), Color("e0362c"), true)
 			canvas.draw_rect(Rect2(p + Vector2(-hw + 3.6, by + 2.4), Vector2(hw * 2.0 - 7.2, 0.5)), Color("ffb0a8"), true)
 			_rounded(canvas, Rect2(p + Vector2(-14.0, low + 0.4), Vector2(28.0, 3.0)), 1.0, GLOSS_BLACK)
-		"sports":
+		"sports", "hyper":
 			# The wing across the back, slim lamps, quad exhausts, diffuser.
 			canvas.draw_rect(Rect2(p + Vector2(-hw + 1.5, by - 5.4), Vector2(hw * 2.0 - 3.0, 2.6)), col.darkened(0.1), true)
 			canvas.draw_rect(Rect2(p + Vector2(-hw + 1.5, by - 5.4), Vector2(hw * 2.0 - 3.0, 0.6)), col.lightened(0.5), true)
@@ -977,7 +1107,7 @@ static func _end_back(canvas: CanvasItem, p: Vector2, model: String, col: Color,
 			fill(canvas, PackedVector2Array([p + Vector2(-hw + 6.0, low + 1.0), p + Vector2(hw - 6.0, low + 1.0), p + Vector2(hw - 9.0, bottom + 1.0), p + Vector2(-hw + 9.0, bottom + 1.0)]), PackedColorArray([Color("101214")]))
 			for k2 in range(5):
 				canvas.draw_line(p + Vector2(-8.0 + float(k2) * 4.0, low + 1.2), p + Vector2(-8.0 + float(k2) * 4.0, bottom + 0.8), Color("2b3036"), 0.5)
-		"pickup":
+		"pickup", "heavy":
 			# Tailgate with its handle and lettering, lamps up the corners.
 			canvas.draw_line(p + Vector2(-hw + 3.0, by + 1.2), p + Vector2(hw - 3.0, by + 1.2), col.lightened(0.35), 0.8)
 			canvas.draw_line(p + Vector2(-hw + 3.0, low + 1.0), p + Vector2(hw - 3.0, low + 1.0), col.darkened(0.45), 0.5)
@@ -998,7 +1128,7 @@ static func _end_back(canvas: CanvasItem, p: Vector2, model: String, col: Color,
 			canvas.draw_circle(c, 5.6, col.darkened(0.15))
 			canvas.draw_arc(c, 5.6, PI * 1.1, PI * 1.9, 12, col.lightened(0.3), 0.6)
 			canvas.draw_circle(c, 1.8, P.CHROME)
-		"car":
+		"car", "grand":
 			# The sedan: wide lamp clusters joined by a chrome strip, the
 			# boot lid's shut line, twin exhausts.
 			for sx4: float in [-1.0, 1.0]:
@@ -1015,6 +1145,133 @@ static func _end_back(canvas: CanvasItem, p: Vector2, model: String, col: Color,
 				tail_lamp(canvas, Rect2(p + Vector2(sx6 * (hw - 4.0) - 2.6, by - 6.0), Vector2(5.2, 9.0)))
 			_rounded(canvas, Rect2(p + Vector2(-3.0, by + 3.0), Vector2(6.0, 1.8)), 0.6, P.CHROME)
 	# Reflectors low on the bumper.
-	if model not in ["sports", "pickup"]:
+	if model not in ["sports", "hyper", "pickup", "heavy"]:
 		for sx7: float in [-1.0, 1.0]:
 			canvas.draw_rect(Rect2(p + Vector2(sx7 * (hw - 6.0) - 1.5, low + 1.0), Vector2(3.0, 1.0)), Color("a8201b"), true)
+
+# ---------------------------------------------------------------------------
+# v0.225 Work trucks and luxury cars
+# ---------------------------------------------------------------------------
+
+static func _heavy_bed(canvas: CanvasItem, p: Vector2, s: float, col: Color) -> void:
+	# A long bed with a rail cap, its liner, stake pockets and a headache
+	# rack behind the cab; the dually's flared rear fenders.
+	canvas.draw_rect(P.rc(p, s, -57.2, -36.8, 37.6, 2.0), col.lightened(0.3), true)
+	canvas.draw_rect(P.rc(p, s, -57.2, -37.2, 37.6, 0.5), Color("1a1d21"), true)
+	canvas.draw_rect(P.rc(p, s, -57.2, -34.8, 37.6, 0.6), col.darkened(0.4), true)
+	canvas.draw_line(P.pt(p, s, -53.0, -34.4), P.pt(p, s, -53.0, -16.0), col.darkened(0.5), 0.5)
+	canvas.draw_rect(P.rc(p, s, -55.2, -30.4, 1.2, 2.4), P.CHROME, true)
+	for x in [-54.0, -40.0, -26.0]:
+		canvas.draw_rect(P.rc(p, s, float(x), -36.6, 1.4, 0.8), Color("1a1d21"), true)
+	# Headache rack.
+	canvas.draw_rect(P.rc(p, s, -22.6, -54.0, 2.4, 19.0), Color("2b2f34"), true)
+	for y in [-52.0, -47.0, -42.0]:
+		canvas.draw_rect(P.rc(p, s, -24.0, float(y), 4.0, 0.8), Color("8a9096"), true)
+	# Dually fender flare over the rear wheels.
+	fill(canvas, _shape("dually|%d" % int(s), p, s, [[-50, -14, 1], [-49, -24], [-44, -29.4], [-28, -29.4], [-23, -24], [-22, -14, 1]], 2), PackedColorArray([col.darkened(0.08)]))
+	canvas.draw_line(P.pt(p, s, -49.0, -24.4), P.pt(p, s, -23.0, -24.4), col.lightened(0.3), 0.5)
+	for k in range(2):
+		canvas.draw_rect(P.rc(p, s, -38.0 + float(k) * 3.0, -27.6, 1.4, 1.0), P.AMBER, true)
+
+static func _box_body(canvas: CanvasItem, p: Vector2, s: float, col: Color) -> void:
+	# The box: top and bottom rails, ribs, a wide painted band for the
+	# company colours, the roll-up door's edge, marker lamps.
+	var rail := Color("c3c9ce")
+	canvas.draw_rect(P.rc(p, s, -70.4, -84.0, 78.4, 2.2), rail, true)
+	canvas.draw_rect(P.rc(p, s, -70.4, -84.0, 78.4, 0.6), Color.WHITE, true)
+	canvas.draw_rect(P.rc(p, s, -70.4, -20.0, 78.4, 3.0), rail.darkened(0.2), true)
+	for k in range(1, 9):
+		var x := -70.0 + float(k) * 8.6
+		canvas.draw_line(P.pt(p, s, x, -81.8), P.pt(p, s, x, -20.2), col.darkened(0.12), 0.5)
+		canvas.draw_line(P.pt(p, s, x + 0.5, -81.8), P.pt(p, s, x + 0.5, -20.2), col.lightened(0.12), 0.3)
+	# The livery band and the badge panel.
+	canvas.draw_rect(P.rc(p, s, -66.0, -58.0, 70.0, 10.0), Color("ff7a1a"), true)
+	canvas.draw_rect(P.rc(p, s, -66.0, -58.0, 70.0, 1.0), Color("ffb070"), true)
+	canvas.draw_rect(P.rc(p, s, -66.0, -46.6, 70.0, 2.0), Color("1f2a36"), true)
+	_rounded(canvas, P.rc(p, s, -40.0, -76.0, 22.0, 14.0), 2.0, Color("1f2a36"))
+	canvas.draw_rect(P.rc(p, s, -37.0, -73.0, 16.0, 2.4), Color("ff7a1a"), true)
+	canvas.draw_rect(P.rc(p, s, -37.0, -69.4, 10.0, 1.6), Color("dfe5ea"), true)
+	canvas.draw_rect(P.rc(p, s, -37.0, -66.6, 13.0, 1.6), Color("dfe5ea"), true)
+	canvas.draw_rect(P.rc(p, s, -70.2, -80.0, 1.6, 58.0), rail.darkened(0.3), true)
+	for x2 in [-66.0, -30.0, 4.0]:
+		canvas.draw_rect(P.rc(p, s, float(x2), -83.0, 2.0, 1.2), P.AMBER, true)
+	# The cab's back wall and the gap to the box.
+	canvas.draw_rect(P.rc(p, s, 8.0, -62.0, 2.0, 46.0), Color("1d2024"), true)
+
+static func _van_body(canvas: CanvasItem, p: Vector2, s: float, col: Color) -> void:
+	# The sliding door's rail and a livery stripe along the load bay.
+	canvas.draw_rect(P.rc(p, s, -34.0, -43.4, 34.0, 1.0), Color("2b2f34"), true)
+	canvas.draw_rect(P.rc(p, s, -45.0, -36.0, 76.0, 5.0), Color("ff7a1a"), true)
+	canvas.draw_rect(P.rc(p, s, -45.0, -36.0, 76.0, 0.8), Color("ffb070"), true)
+	canvas.draw_rect(P.rc(p, s, -45.0, -30.2, 76.0, 1.4), Color("1f2a36"), true)
+	# A small badge on the load bay.
+	_rounded(canvas, P.rc(p, s, -28.0, -56.0, 16.0, 9.0), 1.6, Color("1f2a36"))
+	canvas.draw_rect(P.rc(p, s, -25.6, -53.6, 11.0, 1.8), Color("ff7a1a"), true)
+	canvas.draw_rect(P.rc(p, s, -25.6, -50.6, 7.0, 1.2), Color("dfe5ea"), true)
+
+static func _hyper_details(canvas: CanvasItem, p: Vector2, s: float, col: Color) -> void:
+	# Swan-neck rear wing, the roof scoop, a big side intake, the active
+	# front flap, a centre-exit exhaust and a deep diffuser.
+	canvas.draw_line(P.pt(p, s, -40.0, -33.6), P.pt(p, s, -37.0, -26.0), GLOSS_BLACK, 1.2)
+	canvas.draw_line(P.pt(p, s, -33.0, -33.6), P.pt(p, s, -31.0, -27.0), GLOSS_BLACK, 1.2)
+	P.shaded(canvas, P.pts(p, s, [[-48.0, -36.4], [-29.0, -35.6], [-28.6, -33.0], [-47.6, -33.6]]), CARBON_HI, GLOSS_BLACK, -36.4, -33.0)
+	canvas.draw_rect(P.rc(p, s, -48.4, -36.8, 2.0, 4.4), GLOSS_BLACK, true)
+	P.shaded(canvas, P.pts(p, s, [[-14.0, -37.4], [-4.0, -40.4], [0.0, -40.2], [-2.0, -37.6]]), CARBON_HI, GLOSS_BLACK, -40.4, -37.4)
+	fill(canvas, P.pts(p, s, [[-24.0, -24.6], [-10.0, -27.2], [-9.0, -16.0], [-19.0, -15.0]]), PackedColorArray([Color("0d0f11")]))
+	for k in range(5):
+		canvas.draw_line(P.pt(p, s, -22.5 + float(k) * 2.6, -24.2), P.pt(p, s, -18.0 + float(k) * 1.8, -15.6), Color("2c3137"), 0.4)
+	canvas.draw_line(P.pt(p, s, -27.0, -28.4), P.pt(p, s, 22.0, -24.2), col.lightened(0.45), 0.5)
+	fill(canvas, P.pts(p, s, [[34.0, -11.6], [47.6, -12.4], [47.0, -10.0], [34.0, -10.0]]), PackedColorArray([CARBON_HI]))
+	fill(canvas, P.pts(p, s, [[-46.0, -10.0], [-34.0, -12.0], [-34.0, -10.0]]), PackedColorArray([CARBON_HI]))
+	canvas.draw_circle(P.pt(p, s, -46.6, -20.0), 1.8, P.CHROME)
+	canvas.draw_circle(P.pt(p, s, -46.6, -20.0), 1.0, Color("101214"))
+
+## The van's twin back doors (each with a small window) or the box truck's
+## roll-up door, lift gate and marker lamps.
+static func _load_doors(canvas: CanvasItem, p: Vector2, model: String, col: Color, hw: float, top: float, bottom: float) -> void:
+	var box := model == "boxtruck"
+	var hw2 := hw + (4.0 if box else 0.0)
+	var top2 := top - (22.0 if box else 0.0)
+	var face := _shape("load|" + model, p, 1.0, [[-hw2, bottom, 1], [-hw2 - 0.4, top2 + 4.0], [-hw2 + 3.0, top2, 1], [hw2 - 3.0, top2, 1], [hw2 + 0.4, top2 + 4.0], [hw2, bottom, 1]], 1)
+	paint(canvas, face, [[top2, col.lightened(0.3)], [top2 + 3.0, col.lightened(0.08)], [bottom - 8.0, col.darkened(0.1)], [bottom, col.darkened(0.42)]], p.y, _key(p, "load|" + model))
+	if box:
+		# Corner posts, the roll-up door's slats, its handle and the lift gate.
+		var rail := Color("c3c9ce")
+		for sx: float in [-1.0, 1.0]:
+			canvas.draw_rect(Rect2(p + Vector2(sx * (hw2 - 2.0) - 2.0, top2 + 1.0), Vector2(4.0, bottom - top2 - 3.0)), rail.darkened(0.25), true)
+			tail_lamp(canvas, Rect2(p + Vector2(sx * (hw2 - 2.0) - 1.8, bottom - 22.0), Vector2(3.6, 9.0)))
+		var dr := Rect2(p + Vector2(-hw2 + 5.0, top2 + 4.0), Vector2(hw2 * 2.0 - 10.0, bottom - top2 - 14.0))
+		canvas.draw_rect(dr, col.darkened(0.06), true)
+		var yy := dr.position.y + 3.0
+		while yy < dr.end.y:
+			canvas.draw_line(Vector2(dr.position.x, yy), Vector2(dr.end.x, yy), col.darkened(0.22), 0.5)
+			canvas.draw_line(Vector2(dr.position.x, yy + 0.5), Vector2(dr.end.x, yy + 0.5), col.lightened(0.15), 0.3)
+			yy += 3.4
+		_rounded(canvas, Rect2(Vector2(p.x - 4.0, dr.end.y - 5.0), Vector2(8.0, 2.4)), 0.8, GLOSS_BLACK)
+		canvas.draw_rect(Rect2(p + Vector2(-hw2 + 2.0, bottom - 10.0), Vector2(hw2 * 2.0 - 4.0, 4.0)), Color("6a7177"), true)
+		canvas.draw_rect(Rect2(p + Vector2(-hw2 + 2.0, bottom - 10.0), Vector2(hw2 * 2.0 - 4.0, 0.6)), Color("c3c9ce"), true)
+		for sx2: float in [-1.0, 0.0, 1.0]:
+			canvas.draw_rect(Rect2(p + Vector2(sx2 * (hw2 - 6.0) - 1.4, top2 + 1.0), Vector2(2.8, 1.2)), P.AMBER, true)
+		canvas.draw_rect(Rect2(p + Vector2(-hw2 + 4.0, bottom - 3.0), Vector2(hw2 * 2.0 - 8.0, 3.6)), Color("1d2024"), true)
+	else:
+		# Two doors meeting in the middle, a window each, tall lamps.
+		canvas.draw_line(p + Vector2(0.0, top2 + 3.0), p + Vector2(0.0, bottom - 3.0), col.darkened(0.55), 0.7)
+		for sx3: float in [-1.0, 1.0]:
+			var w := PackedVector2Array([p + Vector2(sx3 * 3.0, top2 + 6.0), p + Vector2(sx3 * (hw2 - 6.0), top2 + 6.0), p + Vector2(sx3 * (hw2 - 6.0), top2 + 17.0), p + Vector2(sx3 * 3.0, top2 + 17.0)])
+			_interior(canvas, w)
+			_glass_over(canvas, w, 0.9)
+			tail_lamp(canvas, Rect2(p + Vector2(sx3 * (hw2 - 2.4) - 2.0, top2 + 18.0), Vector2(4.0, 14.0)))
+			canvas.draw_rect(Rect2(p + Vector2(sx3 * 5.0 - 1.5, top2 + 26.0), Vector2(3.0, 1.0)), P.CHROME, true)
+		canvas.draw_rect(Rect2(p + Vector2(-hw2 + 3.0, top2 + 22.0), Vector2(hw2 * 2.0 - 6.0, 4.0)), Color("ff7a1a"), true)
+		canvas.draw_rect(Rect2(p + Vector2(-4.0, top2 - 1.0), Vector2(8.0, 1.0)), Color("d8322a"), true)
+		canvas.draw_rect(Rect2(p + Vector2(-hw2 + 2.0, bottom - 3.0), Vector2(hw2 * 2.0 - 4.0, 3.6)), Color("1d2024"), true)
+	_plate(canvas, p + Vector2(0.0, bottom - 6.0))
+
+## The box seen over the cab's roof from the front.
+static func _box_behind_cab(canvas: CanvasItem, p: Vector2, col: Color, hw: float) -> void:
+	var r := Rect2(p + Vector2(-hw - 4.0, -88.0), Vector2(hw * 2.0 + 8.0, 30.0))
+	P.shaded(canvas, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), col.lightened(0.2), col.darkened(0.2), r.position.y, r.end.y)
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 1.6)), Color("c3c9ce"), true)
+	for sx: float in [-1.0, 0.0, 1.0]:
+		canvas.draw_rect(Rect2(p + Vector2(sx * (hw - 2.0) - 1.4, -87.4), Vector2(2.8, 1.2)), P.AMBER, true)
+	canvas.draw_rect(Rect2(p + Vector2(-hw + 2.0, -70.0), Vector2(hw * 2.0 - 4.0, 5.0)), Color("ff7a1a"), true)
