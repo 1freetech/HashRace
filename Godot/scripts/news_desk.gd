@@ -475,7 +475,7 @@ func _build_brand() -> void:
     var right := VBoxContainer.new()
     right.custom_minimum_size = Vector2(560.0, 0.0)
     top.add_child(right)
-    _text(right, "Reputation builds every month with your standing (%s; %+.0f next month). It's worth +%.1f%% on your market cap now (up to +5%%), and new hires ask %.1f%% less (up to 8%%). A rename keeps 60%% of it, a new logo 85%%. A palette change is free." % [
+    _text(right, "Reputation builds every month with your standing (%s; %+.0f next month). It's worth +%.1f%% on your market cap now (up to +5%%), and new hires ask %.1f%% less (up to 8%%). A rename keeps 75%% of it, a new logo 85%%. A palette change is free." % [
         String(o["why"]), float(o["delta"]), rep * 0.05, rep * 0.08], 560.0, 14, DIM)
     var cost: float = world.call("logo_change_cost")
     var change_logo := sel_logo != cur_logo

@@ -109,10 +109,10 @@ func _run() -> void:
 	if not is_equal_approx(float(world.call("brand_rep")), clampf(50.0 + float(o["delta"]), 0.0, 100.0)):
 		_fail("monthly rep")
 		return
-	# A rename keeps 60%.
+	# A rename keeps 75%.
 	st["rep"] = 50.0
 	msg = String(world.call("brand_rename", "Joule Street Hash"))
-	if not is_equal_approx(float(world.call("brand_rep")), 30.0):
+	if not is_equal_approx(float(world.call("brand_rep")), 37.5):
 		_fail("rename rep: %s %f" % [msg, float(world.call("brand_rep"))])
 		return
 	# Logos show on the HQ sign (owner lookup) and headlines.

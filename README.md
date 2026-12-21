@@ -47,7 +47,7 @@ v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tan
 v0.224 adds logos and brand reputation. Open MENU > BRAND & NAME, or the BRAND & LOGO tab of the HASHWIRE desk (I):
 - **48 logos in 16 colors.** Pick from Hex Block, Bolt, Pickaxe, Gear, Crown, Circuit, Turbine, Rocket and many more. Four monogram logos use your company's initials, so they change when you rename. Click a logo or a color to preview it next to your name. A new logo costs $25K plus $8K a claimed site; a color change is free.
 - **Where it shows.** Your logo hangs beside your name on your HQ sign, and every company's logo appears on the leaderboard and beside its HASHWIRE headlines. Every rival has its own logo in its own color.
-- **Brand reputation (0-100).** It builds every month with your standing (DOMINANT +4 down to DISTRESSED -4), plus 1 a month once you've kept the same name and logo for a year. It adds up to 5% to your market cap and cuts what new hires ask for by up to 8%. A rename keeps 60% of it, and a new logo keeps 85%.
+- **Brand reputation (0-100).** It builds every month with your standing (DOMINANT +4 down to DISTRESSED -4), plus 1 a month once you've kept the same name and logo for a year. It adds up to 5% to your market cap and cuts what new hires ask for by up to 8%. A rename keeps 75% of it, and a new logo keeps 85%.
 
 See docs/BRAND_IDENTITY.md.
 

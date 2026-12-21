@@ -59,7 +59,7 @@ You also get +1 a month once you've kept the same name and logo for a year.
 - **Hiring:** free agents and rival staff you poach ask up to 8% less (0.08% a point). Extensions and draft picks are unaffected.
 
 **What lowers it:**
-- A rename, including a court-ordered one, keeps 60%. The rename preview shows the drop.
+- A rename, including a court-ordered one, keeps 75%. The rename preview shows the drop.
 - A new logo keeps 85%.
 
 ## Tests

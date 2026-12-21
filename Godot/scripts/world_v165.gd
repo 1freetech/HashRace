@@ -11306,13 +11306,13 @@ func corp_inbox() -> Array:
 # logo hangs on your HQ sign and appears on the leaderboard and the wire;
 # every rival has one too. Brand reputation (0-100) builds month by month
 # with your standing. It adds up to 5% to your market cap and cuts what new
-# hires ask by up to 8%. A rename keeps 60% of it, a new logo 85%.
+# hires ask by up to 8%. A rename keeps 75% of it, a new logo 85%.
 
 const LOGO = preload("res://systems/logo_art.gd")
 const LOGO_CHANGE_BASE := 25000.0
 const LOGO_CHANGE_PER_SITE := 8000.0
 const LOGO_CHANGE_KEEP := 0.85
-const LOGO_RENAME_KEEP := 0.6
+const LOGO_RENAME_KEEP := 0.75
 const BRAND_REP_START := 20.0
 const BRAND_REP_VALUE := 0.0005
 const BRAND_REP_HIRE := 0.0008
