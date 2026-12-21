@@ -11486,7 +11486,6 @@ func brand_set_logo(id: int, palette: int) -> String:
     _refresh_ui()
     return "NEW LOGO: the %s in %s (%s). Brand reputation %.0f -> %.0f while people learn it." % [String(LOGO.NAMES[id]), String(LOGO.PALETTES[palette][0]),
         _rgn_money(cost), before, float(st["rep"])]
-=======
 
 # Campaign story director: the existing dialog, contracts and settlement remain authoritative.
 const StoryDirector = preload("res://systems/campaign_story.gd")
