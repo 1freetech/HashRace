@@ -289,6 +289,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v225_legacy.gd 2>&1 | tee /tmp/hashrace-v225.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V225 FAIL" /tmp/hashrace-v225.log; then exit 1; fi
           grep -q "V225 PASS" /tmp/hashrace-v225.log
+      - name: Validate the mining pool and the chip lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v226_pool_chip.gd 2>&1 | tee /tmp/hashrace-v226.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V226 FAIL" /tmp/hashrace-v226.log; then exit 1; fi
+          grep -q "V226 PASS" /tmp/hashrace-v226.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |
