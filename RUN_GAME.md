@@ -46,6 +46,13 @@ up and press E to hear the tutorial again.
 | F5 | Save the campaign |
 | F6 | Company report |
 | F7 | Franchise hub: league leaders, awards, roster and contracts, free agency, draft, training, records |
+| M | Open or close the MENU drawer |
+| B | Shop catalog: every item, land and lot for sale, and rival companies to buy |
+| U | Build mode: drag and drop the buildings on your campus |
+| L | Financial leaderboard: market cap, financials and deals |
+| O | Stock desk: IPO, issues and buybacks, stakes in rivals, subsidiaries |
+| I | HASHWIRE desk: headlines by category, brand and logo, rename your company, name changes |
+| K / J | Market desk (hashprice hedges) / service desk (delivery and service runs) |
 | Esc | Close the open panel (or skip the tutorial) |
 | SPACE | Next tutorial line, while BOLT is talking |
 
