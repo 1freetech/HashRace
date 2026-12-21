@@ -100,6 +100,9 @@ See docs/MARKETS_SERVICE_DIFFICULTY.md.
 
 F5 saves locally, the clock autosaves, and LOAD SAVED CAMPAIGN restores the campaign. F6 reports phase, operating margin, payback, break-even power cost and the rival founders. See [RUN_GAME.md](RUN_GAME.md) to play, and [docs/REAL_TIME_AND_LIVING_ECONOMY.md](docs/REAL_TIME_AND_LIVING_ECONOMY.md) and [docs/RIVAL_FOUNDERS.md](docs/RIVAL_FOUNDERS.md) for the systems.
 
+v0.200 release candidate combines the HASHWIRE story journal (now on Y; F7 is the franchise hub) and tutorial with a mixed-model ASIC fleet, site-specific power placement and used-lot sales, founder relationships, real-time clock and contextual economic events. The negotiation deal sheet presents terms and supports bounded quantities on actual rival ASIC lots. The single campaign slot remains compatible with v0.199.
+
+
 The playable world is an industrial Bitcoin-mining campus. Its visual hierarchy is generation to transformer/distribution to mining load, with a Command Center, sparse service roads, deliberate negative space, and readable infrastructure footprints. Facilities scale from MW modules toward compressed large-campus representations so growth remains understandable.
 
 Core systems include ASIC deployment, air/hydro/immersion cooling, energy generation and storage, electrical distribution, company finance, BTC treasury management, research, partnerships, negotiation, character customization, navigation, and an explorable top-down world.

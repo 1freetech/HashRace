@@ -61,6 +61,10 @@ func _run() -> void:
         _fail("manual save failed")
         return
     state = Save.read(slot)
+    var expected_story: Dictionary = state.get("campaign_story", {}).duplicate(true)
+    if expected_story.is_empty():
+        _fail("story director missing from save")
+        return
     var expected_player: Dictionary = state["player"].duplicate(true)
     var expected_rivals: Array = state["rivals"].duplicate(true)
     if change_scene_to_file("res://scenes/campaign_setup.tscn") != OK:
@@ -76,6 +80,9 @@ func _run() -> void:
         _print_diff("player", expected_player, world.get("player"))
         _print_diff("rivals", expected_rivals, world.get("rivals"))
         _fail("player or rival state changed during restore")
+        return
+    if world.get("campaign_story").state != expected_story:
+        _fail("story director state did not round-trip")
         return
     if int(world.get("run_halvings")) != 1 or String(world.call("_run_phase")) != "RECOVERY" or not is_equal_approx(float(world.get("elapsed_campaign_days")), float(state["elapsed_campaign_days"])):
         _fail("halving state or calendar did not round-trip")
