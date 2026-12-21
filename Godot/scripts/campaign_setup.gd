@@ -443,6 +443,7 @@ func debug_character_preview_suit_color() -> int:
 const RunSave = preload("res://systems/campaign_save.gd")
 var run_choices: Dictionary = {}
 const Difficulty = preload("res://systems/difficulty.gd")
+const Legacy = preload("res://systems/legacy.gd")
 const DifficultyPanel = preload("res://scripts/difficulty_panel.gd")
 var run_difficulty: Dictionary = {}
 var difficulty_button: Button
@@ -484,7 +485,24 @@ func _run_menu() -> void:
     title.text = "CAMPAIGN SCENARIO"
     box.add_child(title)
     _run_option(box, "goal", "Victory objective", ["Survive 3 halvings", "0.01% global hashrate", "Buy the starting leader"], ["survive", "share", "acquire"])
-    _run_option(box, "market", "Market", ["Bull", "Bear", "Crash"], ["bull", "bear", "crash"])
+    # v0.225 Milestones from earlier campaigns unlock more scenarios and
+    # founding charters (systems/legacy.gd).
+    var profile := Legacy.load_profile()
+    var m_names := ["Bull", "Bear", "Crash"]
+    var m_ids := ["bull", "bear", "crash"]
+    for sc in Legacy.SCENARIOS.keys():
+        if Legacy.unlocked(profile, String(Legacy.SCENARIOS[sc]["unlock"])):
+            m_names.append(String(Legacy.SCENARIOS[sc]["name"]))
+            m_ids.append(String(sc))
+    _run_option(box, "market", "Market", m_names, m_ids)
+    var c_names: Array = []
+    var c_ids: Array = []
+    for ch in Legacy.CHARTER_ORDER:
+        if Legacy.unlocked(profile, String(Legacy.CHARTERS[ch]["unlock"])):
+            c_names.append(String(Legacy.CHARTERS[ch]["name"]))
+            c_ids.append(String(ch))
+    _run_option(box, "charter", "Founding charter (%d of %d unlocked)" % [c_ids.size(), Legacy.CHARTER_ORDER.size()], c_names, c_ids)
+    (run_choices["charter"]["option"] as OptionButton).tooltip_text = "Earn milestones in any campaign (Z in game) to unlock more charters, scenarios, vehicles and logos."
     _run_option(box, "power", "Starting power", ["Market rate", "4-year fixed $0.045/kWh", "2-year fixed $0.065/kWh"], ["market", "fixed", "premium"])
     _run_option(box, "region", "Starting region", ["Central campus", "North", "South", "West", "East"], ["center", "north", "south", "west", "east"])
     # v0.217 Difficulty: a preset (Easy to Expert) or your own sliders.

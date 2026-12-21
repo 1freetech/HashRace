@@ -23,6 +23,8 @@ var panel: Panel
 var body: VBoxContainer
 var status: Label
 
+var fresh: Array = []
+
 func _init(world_node: Node) -> void:
     world = world_node
     layer = 40
@@ -49,11 +51,16 @@ func _init(world_node: Node) -> void:
     help.size = Vector2(852.0, 44.0)
     help.add_theme_font_size_override("font_size", 14)
     panel.add_child(help)
+    # v0.225 Twelve vehicles: the list scrolls.
+    var scroll := ScrollContainer.new()
+    scroll.position = Vector2(24.0, 96.0)
+    scroll.size = Vector2(860.0, 650.0)
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    panel.add_child(scroll)
     body = VBoxContainer.new()
-    body.position = Vector2(24.0, 96.0)
-    body.size = Vector2(852.0, 630.0)
+    body.custom_minimum_size = Vector2(840.0, 0.0)
     body.add_theme_constant_override("separation", 8)
-    panel.add_child(body)
+    scroll.add_child(body)
     status = Label.new()
     status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     status.position = Vector2(24.0, 752.0)
@@ -71,7 +78,10 @@ func _init(world_node: Node) -> void:
     visible = false
 
 func open() -> void:
-    help.text = "Ride anywhere you can walk and steer with WASD. V gets on and off. Faster wheels cost more, to buy and to run: every vehicle you own pays upkeep (insurance and servicing) daily, plus fuel for each %s you ride. Units: MENU > UNITS." % ("mile" if Units.imperial() else "km")
+    # Vehicles unlocked since the last visit wear a NEW tag this time round.
+    fresh = (world.call("vehicles_new") as Array).duplicate()
+    world.call("vehicles_seen")
+    help.text = "Ride anywhere with WASD; V gets on and off. Every vehicle pays daily upkeep plus fuel for each %s ridden. A vehicle unlocks the first time your cash reaches its price. Units: MENU > UNITS." % ("mile" if Units.imperial() else "km")
     var yr: float = world.call("vehicle_upkeep_per_year")
     status.text = ("Garage: %s a year in upkeep, %s spent on running costs so far, %s ridden." % [String(world.call("_rgn_money", yr)),
         String(world.call("_rgn_money", float((world.get("player") as Dictionary).get("vehicle_costs_total", 0.0)))),
@@ -85,8 +95,18 @@ func _rebuild() -> void:
     var owned: Array = world.call("vehicle_owned")
     var riding := String(world.call("vehicle_riding"))
     var cash := float((world.get("player") as Dictionary).get("cash", 0.0))
-    for kind in Vehicles.ORDER:
+    for kind in Vehicles.ALL:
+        if kind == Vehicles.ORDER[0] or kind == Vehicles.WORK[0]:
+            var head := Label.new()
+            head.text = "CARS AND BIKES" if kind == Vehicles.ORDER[0] else "WORK VEHICLES  •  run a fleet: buy as many as you like. Trucks and vans can grow into companies of their own (Z)."
+            head.add_theme_font_size_override("font_size", 15)
+            head.add_theme_color_override("font_color", Color("ff9f43"))
+            head.set_meta("neon_skip", true)
+            body.add_child(head)
         var v := Vehicles.info(String(kind))
+        var locked := not owned.has(kind) and not bool(world.call("vehicle_unlocked", String(kind)))
+        var is_new := fresh.has(kind) and not owned.has(kind)
+        var count := int(world.call("vehicle_count", String(kind)))
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation", 12)
         var frame := Control.new()
@@ -99,19 +119,31 @@ func _rebuild() -> void:
         frame.add_child(pic)
         row.add_child(frame)
         var text := Label.new()
-        text.custom_minimum_size = Vector2(490.0, 80.0)
+        text.custom_minimum_size = Vector2(400.0, 80.0)
         text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         text.add_theme_font_size_override("font_size", 14)
-        text.text = "%s  •  top speed %s  •  %s\n%s\nRunning: %s/yr upkeep + %s%s" % [String(v["name"]).to_upper(), Units.speed(Vehicles.top_kmh(String(kind))),
-            "YOURS" if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"]),
-            String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), Units.per_distance(Vehicles.fuel_per_km(String(kind))),
+        text.text = "%s  •  top speed %s  •  %s\n%s\nRunning: %s/yr upkeep + %s  •  cargo %d crates%s" % [String(v["name"]).to_upper(), Units.speed(Vehicles.top_kmh(String(kind))),
+            ("%d IN THE FLEET" % count if Vehicles.is_work(String(kind)) else "YOURS") if owned.has(kind) else String(world.call("_rgn_money", float(v["price"]))), String(v["blurb"]),
+            String(world.call("_rgn_money", Vehicles.upkeep(String(kind)))), Units.per_distance(Vehicles.fuel_per_km(String(kind))), Vehicles.cargo(String(kind)),
             ("  •  paint: %s" % String(world.call("vehicle_paint_name", String(kind)))) if owned.has(kind) else ""]
+        if is_new:
+            text.text = "NEW  •  " + text.text
+            text.add_theme_color_override("font_color", Color("ffd166"))
+        if locked:
+            var need := Vehicles.unlock_cash(String(kind))
+            text.text = "%s  •  LOCKED\n%s\nUnlocks when you have %s in cash: you have %s (%d%% of the way)." % [String(v["name"]).to_upper(), String(v["blurb"]),
+                String(world.call("_rgn_money", need)), String(world.call("_rgn_money", cash)), clampi(int(cash / maxf(need, 1.0) * 100.0), 0, 99)]
+            text.add_theme_color_override("font_color", Color("8a9299"))
+            pic.modulate = Color(0.25, 0.25, 0.28, 1.0)
         row.add_child(text)
         var b := Button.new()
         b.custom_minimum_size = Vector2(200.0, 48.0)
         b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        if not owned.has(kind):
+        if locked:
+            b.text = "LOCKED"
+            b.disabled = true
+        elif not owned.has(kind):
             b.text = "BUY  %s" % String(world.call("_rgn_money", float(v["price"])))
             b.disabled = cash < float(v["price"])
             b.pressed.connect(_act.bind("vehicle_buy", String(kind)))
@@ -136,6 +168,14 @@ func _rebuild() -> void:
             paint.add_theme_font_size_override("font_size", 11)
             paint.pressed.connect(_act.bind("vehicle_repaint", String(kind)))
             extra.add_child(paint)
+            if Vehicles.is_work(String(kind)):
+                var more := Button.new()
+                more.text = "+1 %s" % String(world.call("_rgn_money", float(v["price"])))
+                more.custom_minimum_size = Vector2(96.0, 30.0)
+                more.add_theme_font_size_override("font_size", 11)
+                more.disabled = cash < float(v["price"])
+                more.pressed.connect(_act.bind("vehicle_buy", String(kind)))
+                extra.add_child(more)
             var sell := Button.new()
             sell.text = "SELL %s" % String(world.call("_rgn_money", roundf(float(v["price"]) * Vehicles.RESALE / 100.0) * 100.0))
             sell.custom_minimum_size = Vector2(88.0, 30.0)

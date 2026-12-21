@@ -205,14 +205,31 @@ func _build_stock(me: Dictionary) -> void:
     if not bid.is_empty():
         var idx := int(bid["idx"])
         var name := String(world.rivals[idx]["name"])
-        var row := _card(70.0)
+        var row := _card(96.0)
         var held := float((st["holders"] as Dictionary).get("r%d" % idx, 0.0)) / float(world.call("stock_shares"))
-        _text(row, "HOSTILE BID: %s holds %.1f%% of your stock. %d days left. If you still own under 50%% then, they take board seats and %.0f%% of every profitable month." % [
-            name, held * 100.0, int(ceil(float(bid["deadline"]) - float(world.get("elapsed_campaign_days")))), VALUATION.BOARD_SKIM * 100.0], 700.0, 15, RED)
+        # v0.225 The tender offer: what they'd hold if it closed today.
+        var t: Dictionary = world.call("takeover_tender_outcome", idx, bid)
+        var vote := float(world.call("takeover_vote_share"))
+        var fate := "YOU WIN THE VOTE (you and friendly funds hold %.0f%%)" % (vote * 100.0) if vote >= 0.5 else \
+            ("THEY TAKE THE COMPANY: the campaign ends" if float(t["after"]) >= 0.5 else "they win board seats and %.0f%% of profitable months" % (VALUATION.BOARD_SKIM * 100.0))
+        _text(row, "HOSTILE BID: %s holds %.1f%% and offers $%.2f a share. %d days left. If it closed today about %.0f%% of the public float would sell to them: %.0f%% in total. Outcome now: %s." % [
+            name, held * 100.0, float(t["offer"]), int(ceil(float(bid["deadline"]) - float(world.get("elapsed_campaign_days")))), float(t["take"]) * 100.0, float(t["after"]) * 100.0, fate], 560.0, 14, RED)
+        var defend := VBoxContainer.new()
+        defend.add_theme_constant_override("separation", 4)
+        row.add_child(defend)
+        var line1 := HBoxContainer.new()
+        line1.add_theme_constant_override("separation", 6)
+        defend.add_child(line1)
+        var line2 := HBoxContainer.new()
+        line2.add_theme_constant_override("separation", 6)
+        defend.add_child(line2)
         var g: Dictionary = world.call("stock_greenmail_quote", idx)
-        _act(row, "BUY THEIR STAKE  %s" % _money(float(g["cost"])), bool(g["ok"]), func() -> void: _do(world.call("stock_greenmail", idx)), 230.0)
+        _act(line1, "BUY THEIR STAKE  %s" % _money(float(g["cost"])), bool(g["ok"]), func() -> void: _do(world.call("stock_greenmail", idx)), 250.0)
         var k: Dictionary = world.call("stock_knight_quote")
-        _act(row, "WHITE KNIGHT  +%s" % _money(float(k["raise"])), bool(k["ok"]), func() -> void: _do(world.call("stock_white_knight")), 230.0)
+        _act(line1, "WHITE KNIGHT  +%s" % _money(float(k["raise"])), bool(k["ok"]), func() -> void: _do(world.call("stock_white_knight")), 250.0)
+        var c: Dictionary = world.call("takeover_counter_quote")
+        var cb := _act(line2, "COUNTER-BID: BUY 25%% OF THEM  %s" % _money(float(c["cost"])), bool(c["ok"]), func() -> void: _do(world.call("takeover_counter_bid")), 506.0)
+        cb.tooltip_text = "Own a quarter of the bidder and its bid dies. %s" % String(c["why"])
     var top := _card(220.0)
     var owners := Owners.new()
     owners.custom_minimum_size = Vector2(520.0, 200.0)
@@ -222,6 +239,7 @@ func _build_stock(me: Dictionary) -> void:
         match String(h["kind"]):
             "insider": owners.colors.append(GREEN)
             "public": owners.colors.append(Color("5a6a78"))
+            "activist": owners.colors.append(Color("e0a030"))
             _: owners.colors.append(world.call("company_color", int(h["idx"])))
     top.add_child(owners)
     var facts := "SHARES OUTSTANDING   %s\nSHARE PRICE   $%.2f\nMARKET CAP   %s\nBOOK VALUE   %s\nP/E   %s\nPUBLIC FLOAT   %s shares" % [
@@ -256,6 +274,20 @@ func _build_stock(me: Dictionary) -> void:
         var why: String = String((world.call("stock_issue_quote", 0) as Dictionary)["why"])
         if why != "":
             _text(body, why, 1300.0, 13, DIM)
+        # v0.225 Activist funds.
+        var acts: Dictionary = st.get("activists", {})
+        if not acts.is_empty():
+            _heading("ACTIVIST FUNDS", AMBER)
+            for fund in acts.keys():
+                var a: Dictionary = acts[fund]
+                var r3 := _card(50.0)
+                var mood := "VOTES WITH YOU" if bool(a.get("friendly", false)) else ("HOSTILE: sells to any bidder" if bool(a.get("hostile", false)) else \
+                    "demands %s: %d days left" % [String(world.call("activist_demand_text", String(fund))), int(ceil(float(a["deadline"]) - float(world.get("elapsed_campaign_days"))))])
+                _text(r3, "%s  •  %.1f%%  •  %s" % [String(fund), float(a["shares"]) / float(world.call("stock_shares")) * 100.0, mood], 760.0, 14,
+                    GREEN if bool(a.get("friendly", false)) else (RED if bool(a.get("hostile", false)) else AMBER))
+                var f2 := String(fund)
+                var sq: Dictionary = world.call("activist_settle_quote", f2)
+                _act(r3, "BUY THEM OUT  %s" % _money(float(sq["cost"])), bool(sq["ok"]), func() -> void: _do(world.call("activist_settle", f2)), 240.0)
         if not (st["holders"] as Dictionary).is_empty():
             _heading("RIVALS ON YOUR REGISTER", AMBER)
             for key in (st["holders"] as Dictionary).keys():

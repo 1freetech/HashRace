@@ -10,8 +10,15 @@ const NAMES := [
     "Loop", "Cube", "Turbine", "Drop", "Compass", "Target", "Pulse", "Spiral",
     "Pylon", "Wing", "Hive", "Bars", "Crescent", "Frost", "Gate", "Links",
     "Monogram Ring", "Monogram Hex", "Monogram Crest", "Monogram Slab", "Split", "Triad", "Rocket", "Chip",
+    "Exahash Crown", "Laurel", "Veteran Star", "Freight Wheel",
 ]
-const COUNT := 48
+## v0.225 COUNT includes four legacy marks (ids 48-51) that campaign
+## milestones unlock (systems/legacy.gd); rivals only use the first BASE.
+const COUNT := 52
+const BASE := 48
+const LOGO_UNLOCK := {48: "logo_crown", 49: "logo_laurel", 50: "logo_star", 51: "logo_wheel"}
+const BASE_PALETTES := 16
+const PALETTE_UNLOCK := {16: "pal_legacy", 17: "pal_legacy", 18: "pal_bullion", 19: "pal_blackgold"}
 
 ## [name, primary, secondary]
 const PALETTES := [
@@ -23,7 +30,15 @@ const PALETTES := [
     ["FOREST", Color("3ea85f"), Color("f2f7e8")], ["SUNSET", Color("ff7a45"), Color("ffe7a0")],
     ["MIDNIGHT", Color("2a3a7a"), Color("7fe3ff")], ["COPPER", Color("c87533"), Color("fff0e0")],
     ["LIME", Color("c6ff3d"), Color("1a2205")], ["MONO", Color("ffffff"), Color("111111")],
+    ["OPENING BELL", Color("e8f0ff"), Color("1d4ed8")], ["TICKER", Color("22e07a"), Color("06140c")],
+    ["BULLION", Color("f4c542"), Color("5a3d05")], ["BLACK GOLD", Color("111111"), Color("e6b422")],
 ]
+
+static func logo_unlock(id: int) -> String:
+    return String(LOGO_UNLOCK.get(id, ""))
+
+static func palette_unlock(i: int) -> String:
+    return String(PALETTE_UNLOCK.get(i, ""))
 
 static func initials(name: String) -> String:
     var out := ""
@@ -296,6 +311,40 @@ static func draw(ci: CanvasItem, c: Vector2, s: float, id: int, p: Color, q: Col
                 for side in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
                     var along := Vector2(-side.y, side.x) * o
                     ci.draw_line(c + (side * 0.62 + along) * s, c + (side * 0.92 + along) * s, p, w * 0.7)
+        48:  # Exahash Crown
+            ci.draw_circle(c, s, p)
+            ci.draw_colored_polygon(_pts(c, s, [Vector2(-0.62, 0.42), Vector2(-0.7, -0.38), Vector2(-0.34, -0.02), Vector2(0, -0.6), Vector2(0.34, -0.02),
+                Vector2(0.7, -0.38), Vector2(0.62, 0.42)]), q)
+            ci.draw_rect(Rect2(c + Vector2(-0.62, 0.5) * s, Vector2(1.24, 0.16) * s), q)
+            for x in [-0.7, 0.0, 0.7]:
+                ci.draw_circle(c + Vector2(x, -0.42 if x != 0.0 else -0.66) * s, s * 0.09, p.lightened(0.3))
+            ci.draw_circle(c + Vector2(0, 0.14) * s, s * 0.12, p)
+        49:  # Laurel
+            ci.draw_circle(c, s, q)
+            ci.draw_circle(c, s * 0.34, p)
+            for side: float in [-1.0, 1.0]:
+                for k in range(6):
+                    var a: float = PI * 0.5 + side * (0.35 + float(k) * 0.36)
+                    var at := c + Vector2(cos(a), sin(a)) * s * 0.66
+                    ci.draw_colored_polygon(_ellipse(at, s * 0.17, s * 0.07, a + side * 0.9), p)
+        50:  # Veteran Star
+            ci.draw_circle(c, s, p)
+            _ring(ci, c, s * 0.86, w * 0.6, q)
+            ci.draw_colored_polygon(star(c + Vector2(0, -0.12) * s, s * 0.5, s * 0.2, 5), q)
+            for k in range(2):
+                var y := 0.48 + float(k) * 0.2
+                ci.draw_polyline(_pts(c, s, [Vector2(-0.34, y), Vector2(0, y + 0.14), Vector2(0.34, y)]), q, w * 0.8)
+        51:  # Freight Wheel
+            ci.draw_circle(c, s, q)
+            ci.draw_circle(c, s * 0.8, p)
+            ci.draw_circle(c, s * 0.56, q)
+            ci.draw_circle(c, s * 0.2, p)
+            for k in range(6):
+                var a := TAU * float(k) / 6.0
+                ci.draw_line(c + Vector2(cos(a), sin(a)) * s * 0.2, c + Vector2(cos(a), sin(a)) * s * 0.56, p, w)
+            for k2 in range(5):
+                var a2 := TAU * float(k2) / 5.0 + 0.3
+                ci.draw_circle(c + Vector2(cos(a2), sin(a2)) * s * 0.38, s * 0.05, q)
 
 static func _semi(c: Vector2, r: float, rot: float = 0.0) -> PackedVector2Array:
     var pts := PackedVector2Array()

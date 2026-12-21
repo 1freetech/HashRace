@@ -282,6 +282,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v224_brand.gd 2>&1 | tee /tmp/hashrace-v224.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V224 FAIL" /tmp/hashrace-v224.log; then exit 1; fi
           grep -q "V224 PASS" /tmp/hashrace-v224.log
+      - name: Validate legacy milestones, takeovers and fleet companies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v225_legacy.gd 2>&1 | tee /tmp/hashrace-v225.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V225 FAIL" /tmp/hashrace-v225.log; then exit 1; fi
+          grep -q "V225 PASS" /tmp/hashrace-v225.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

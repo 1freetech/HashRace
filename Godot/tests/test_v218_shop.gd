@@ -55,7 +55,7 @@ func _run() -> void:
 		if String(row[0]) != "ALL" and int(counts.get(String(row[0]), 0)) == 0:
 			_fail("category %s is empty" % String(row[0]))
 			return
-	if int(counts.get("VEHICLES", 0)) != Vehicles.ORDER.size():
+	if int(counts.get("VEHICLES", 0)) != Vehicles.ALL.size():
 		_fail("vehicles: %d" % int(counts.get("VEHICLES", 0)))
 		return
 	if int(counts.get("MINERS", 0)) < 10:
