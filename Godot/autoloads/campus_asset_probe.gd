@@ -944,6 +944,16 @@ func _substation(world: Node2D, inventory: InfrastructureInventory, company: Dic
 
 
 func _backup(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
+    # Staff uptime bonuses can already reach the model ceiling; measure the backup without them.
+    var roster: Variant = world.get("franchise")
+    if roster is Dictionary:
+        world.set("franchise", {})
+    var ok: bool = await _backup_marginal(world, inventory, company, graphical)
+    if roster is Dictionary:
+        world.set("franchise", roster)
+    return ok
+
+func _backup_marginal(world: Node2D, inventory: InfrastructureInventory, company: Dictionary, graphical: bool) -> bool:
     # Exercise marginal uptime below the model ceiling, independent of purchased generation.
     var initial_source := int(company["energy_idx"])
     var initial_cooling := int(company["cooling_level"])
