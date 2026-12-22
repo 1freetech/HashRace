@@ -563,8 +563,10 @@ func _connect_buttons() -> void:
     walk_away_button.pressed.connect(Callable(self, "_walk_away"))
 
 func _apply_context_to_ui() -> void:
-    player_name_label.text = player_company
-    player_stat_label.text = "REP %d  //  LEVERAGE %d" % [player_reputation, player_leverage]
+    # v0.228 Your own name leads, with the company below it, like the other side.
+    var person := String(_context.get("player_person", ""))
+    player_name_label.text = person if person != "" else player_company
+    player_stat_label.text = "%sREP %d  //  LEVERAGE %d" % [player_company + "  //  " if person != "" else "", player_reputation, player_leverage]
     player_flavor_label.text = "CASH %s%s" % [_money(player_cash_usd), ("  //  " + gear_label) if gear_label != "" else ""]
     player_meter.value = float(player_leverage)
     var default_role := "HARDWARE SUPPLIER" if String(_context.get("source_kind", "")) == "computer_company" else "RIVAL MINER"

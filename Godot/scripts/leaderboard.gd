@@ -108,7 +108,7 @@ class Table extends Control:
                 LOGO.draw(self, lc, 14.0, int(lg["id"]), lp if not gone else lp.darkened(0.6), lg["q"], String(row["name"]))
                 var name := String(row["name"]) + ("  (YOU)" if bool(row["is_player"]) else "")
                 draw_string(font, base + Vector2(34.0, -4.0), name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 46.0, 15, GREEN if bool(row["is_player"]) else color)
-                var sub := String(board.call("gone_text", row)) if gone else String(row.get("founder", "your company" if bool(row["is_player"]) else ""))
+                var sub := String(board.call("gone_text", row)) if gone else String(row.get("founder", String(board.call("person_label")) if bool(row["is_player"]) else ""))
                 draw_string(font, base + Vector2(34.0, 12.0), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 46.0, 11, DIM)
                 return
             "money":
@@ -392,6 +392,10 @@ func land_text(acres: float) -> String:
 
 func history(idx: int) -> Array:
     return world.call("val_history", idx)
+
+func person_label() -> String:
+    var who := String((world.get("player") as Dictionary).get("person_name", ""))
+    return "%s, your company" % who if who != "" else "your company"
 
 func gone_text(row: Dictionary) -> String:
     var by := int(row.get("acquired_by", -1))

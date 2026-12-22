@@ -73,5 +73,23 @@ func _run() -> void:
         await process_frame
     if not await _capture("tutorial-parked.png"):
         return
-    print("TUTORIAL PROOF PASS: approach, dialogue, parked")
+    # v0.228 E opens BOLT's talk menu; 1 asks for advice.
+    _key(KEY_E)
+    if not await _wait_state(world, "menu", 3.0):
+        _fail("E did not open BOLT's menu")
+        return
+    for i in range(10):
+        await process_frame
+    if not await _capture("bolt-menu.png"):
+        return
+    _key(KEY_1)
+    if not await _wait_state(world, "talk", 8.0):
+        _fail("BOLT did not give advice")
+        return
+    _key(KEY_SPACE)
+    for i in range(20):
+        await process_frame
+    if not await _capture("bolt-advice.png"):
+        return
+    print("TUTORIAL PROOF PASS: approach, dialogue, parked, talk menu, advice")
     quit(0)

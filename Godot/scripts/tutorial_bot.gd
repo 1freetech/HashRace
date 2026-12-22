@@ -5,7 +5,8 @@ class_name HashRaceTutorialBot
 # player and talks them through the game one page at a time: SPACE, Enter or
 # a click finishes the line or turns the page, and Esc skips. The clock and
 # walking hold still while it talks. Afterwards BOLT parks beside the HQ;
-# walk up and press E (or SPACE) to hear the tutorial again.
+# walk up and press E (or SPACE) to talk: advice, a deal negotiated for you,
+# how many sales calls get through, or the tutorial again.
 #
 # The world owns this node and asks it three things: is_talking() (holds the
 # clock and walking), start() and park().
@@ -38,16 +39,17 @@ const PAGES := [
     "The job is simple: turn electricity into bitcoin. Miners (ASICs) do the hashing, power runs them, and more hashrate wins a bigger share of every block.",
     "Buy miners at the HashWorks ASIC Exchange. Newer machines burn fewer joules per terahash, so they stay profitable for longer.",
     "Power comes from the Gridline Power Office. Lock a fixed rate to dodge price spikes, or ride the market and mine when power is cheap.",
-    "Time is live! A new block lands about every 10 seconds. Press P to pause, and comma or period to slow down or speed up, all the way to a week per second.",
+    "Real Bitcoin blocks arrive about every 10 minutes. To keep the game moving we've scaled that down: here a new block lands about every 10 seconds at live speed.",
+    "Time is live! Press P to pause, and comma or period to slow down or speed up, all the way to a week per second.",
     "Your books settle at midnight. Power costs the most in the evening peak, 16:00 to 21:00. The RUN button on the clock can skip the peak or run smart.",
     "Every four years the halving cuts the block subsidy in half. Weak miners go broke, so keep cash in reserve and upgrade your fleet before it hits.",
     "Rival companies are run by founders who remember you. Outbid one at auction and they hold a grudge. Rescue one and you gain an ally.",
     "The fenced yards hold your site equipment. Press E to inspect a unit. If something faults, walk over and press R to repair it before uptime suffers.",
     "Press G for the world map: build sites, the supply port and the other regions. NAV at the top left opens every menu.",
-    "F5 saves and F6 shows your goals and economics. That's it, boss! I'll park by the HQ. Come press E near me any time to hear this again. Happy hashing!",
+    "F5 saves and F6 shows your goals and economics. That's it, boss! I'll park by the HQ. Press E near me any time: I give advice, negotiate deals for you, screen sales calls, or replay this. Happy hashing!",
 ]
 
-enum State { HIDDEN, APPROACH, TALK, LEAVE, PARKED }
+enum State { HIDDEN, APPROACH, TALK, LEAVE, PARKED, MENU }
 
 var state := State.HIDDEN
 var world: Node2D
@@ -158,7 +160,79 @@ func _build_dialog() -> void:
 # -- control -------------------------------------------------------------------
 
 func is_talking() -> bool:
-    return state == State.APPROACH or state == State.TALK
+    return state == State.APPROACH or state == State.TALK or state == State.MENU
+
+# -- the talk menu (v0.228) ---------------------------------------------------------
+# Walk up to BOLT and press E: ask for advice, have it negotiate a deal for
+# you, replay the tutorial, or choose how many sales calls get through.
+
+var menu_box: HBoxContainer
+const MENU_ITEMS := [["advice", "1  WHAT SHOULD I DO?"], ["negotiate", "2  NEGOTIATE FOR ME"], ["calls", "3  SALES CALLS"], ["tutorial", "4  TUTORIAL"], ["bye", "5  BYE"]]
+
+func open_menu() -> void:
+    if menu_box == null:
+        menu_box = HBoxContainer.new()
+        menu_box.position = Vector2(180.0, 100.0)
+        menu_box.size = Vector2(800.0, 38.0)
+        menu_box.add_theme_constant_override("separation", 8)
+        talk_panel.add_child(menu_box)
+    for c in menu_box.get_children():
+        c.queue_free()
+    for item in MENU_ITEMS:
+        var b := Button.new()
+        var id := String(item[0])
+        b.text = String(item[1]) if id != "calls" else "3  CALLS: %s" % String(world.call("bolt_calls_label")).to_upper()
+        b.focus_mode = Control.FOCUS_NONE
+        b.custom_minimum_size = Vector2(150.0, 36.0)
+        b.add_theme_font_size_override("font_size", 13)
+        b.pressed.connect(choose.bind(id))
+        menu_box.add_child(b)
+    state = State.MENU
+    talk_layer.visible = true
+    menu_box.visible = true
+    talk_text.size = Vector2(800.0, 50.0)
+    talk_text.text = String(world.call("bolt_greeting"))
+    talk_text.visible_characters = -1
+    talk_page_label.text = ""
+    talk_hint.text = "1-5 or click  •  ESC  close"
+    portrait.texture = frames[F_WAVE] if not frames.is_empty() else null
+    facing_left = _player_pos().x < position.x
+    world.set_meta("hashrace_tutorial_state", "menu")
+
+func _close_menu() -> void:
+    if menu_box != null:
+        menu_box.visible = false
+    talk_text.size = Vector2(800.0, 92.0)
+
+func choose(id: String) -> void:
+    if state != State.MENU:
+        return
+    match id:
+        "advice":
+            _close_menu()
+            state = State.PARKED
+            start_script("advice", world.call("bolt_advice"))
+        "negotiate":
+            _close_menu()
+            state = State.PARKED
+            talk_layer.visible = false
+            var msg := String(world.call("bolt_negotiate"))
+            if bool(world.call("_negotiation_is_active")):
+                world.call("_feedback", "BOLT: " + msg)
+            else:
+                start_script("broker", [msg])
+        "calls":
+            world.call("bolt_cycle_calls")
+            open_menu()
+            talk_text.text = String(world.call("bolt_calls_text"))
+        "tutorial":
+            _close_menu()
+            state = State.PARKED
+            start()
+        _:
+            _close_menu()
+            talk_layer.visible = false
+            park(park_spot)
 
 ## Walk up and say a short script instead of the tutorial.
 func start_script(id: String, lines: Array) -> void:
@@ -169,10 +243,13 @@ func start_script(id: String, lines: Array) -> void:
 ## Walk in from off to one side and walk up to the player.
 func start() -> void:
     script_id = ""
-    pages = PAGES
+    pages = PAGES.duplicate()
+    pages[0] = String(world.call("bolt_welcome"))
     _begin()
 
 func _begin() -> void:
+    if menu_box != null:
+        _close_menu()
     var target := _talk_spot()
     var from := _entry_point(target)
     position = from if state == State.HIDDEN else position
@@ -320,6 +397,16 @@ func _refresh_text() -> void:
 func _input(event: InputEvent) -> void:
     if world == null:
         return
+    if state == State.MENU:
+        if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+            var mk := event as InputEventKey
+            var n := mk.keycode - KEY_1
+            if mk.keycode == KEY_ESCAPE:
+                choose("bye")
+            elif n >= 0 and n < MENU_ITEMS.size():
+                choose(String(MENU_ITEMS[n][0]))
+            get_viewport().set_input_as_handled()
+        return
     if state == State.TALK or state == State.APPROACH:
         if event is InputEventKey and (event as InputEventKey).pressed:
             var key := event as InputEventKey
@@ -339,7 +426,7 @@ func _input(event: InputEvent) -> void:
         var key := event as InputEventKey
         if key.pressed and not key.echo and key.keycode in [KEY_E, KEY_SPACE, KEY_ENTER] and near_player() \
                 and get_viewport().gui_get_focus_owner() == null and bool(world.call("tutorial_can_start")):
-            start()
+            open_menu()
             get_viewport().set_input_as_handled()
 
 # -- drawing -----------------------------------------------------------------------
@@ -376,7 +463,7 @@ func _draw() -> void:
     draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
     if state == State.PARKED and near_player():
         var font := ThemeDB.fallback_font
-        var label := "[E] TUTORIAL"
+        var label := "[E] TALK TO BOLT"
         var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
         var top := dest.position.y
         var box := Rect2(Vector2(-w * 0.5 - 6.0, top - 18.0), Vector2(w + 12.0, 20.0))

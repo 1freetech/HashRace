@@ -109,10 +109,15 @@ func _run() -> void:
     world.set("rep_pos", bot.position + Vector2(40.0, 0.0))
     _key(KEY_E)
     await process_frame
+    if String(world.get_meta("hashrace_tutorial_state", "")) != "menu":
+        _fail("E next to the parked robot should open its talk menu")
+        return
+    _key(KEY_4)
+    await process_frame
     await process_frame
     var state := String(world.get_meta("hashrace_tutorial_state", ""))
     if state != "approach" and state != "talk":
-        _fail("E next to the parked robot should replay the tutorial (%s)" % state)
+        _fail("4 TUTORIAL in BOLT's menu should replay the tutorial (%s)" % state)
         return
     if not await _wait_state(world, "talk", 8.0):
         _fail("the replay never started talking")
@@ -130,5 +135,5 @@ func _run() -> void:
         _fail("E far from the robot should not start the tutorial")
         return
     Input.action_release("ui_right")
-    print("TUTORIAL BOT PASS: walks in, holds clock and walking, %d pages on SPACE, parks by HQ, replays on E, skips on Esc" % pages.size())
+    print("TUTORIAL BOT PASS: walks in, holds clock and walking, %d pages on SPACE, parks by HQ, E opens its menu, 4 replays, skips on Esc" % pages.size())
     quit(0)

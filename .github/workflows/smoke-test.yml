@@ -303,6 +303,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v227_maker.gd 2>&1 | tee /tmp/hashrace-v227.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V227 FAIL" /tmp/hashrace-v227.log; then exit 1; fi
           grep -q "V227 PASS" /tmp/hashrace-v227.log
+      - name: Names at the start, talking to BOLT and screened sales calls
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 400s godot --headless --path Godot --script res://tests/test_v228_bolt.gd 2>&1 | tee /tmp/hashrace-v228.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V228 FAIL" /tmp/hashrace-v228.log; then exit 1; fi
+          grep -q "V228 PASS" /tmp/hashrace-v228.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

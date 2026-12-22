@@ -20,6 +20,9 @@ func _ready() -> void:
 func _initialize_personality_runtime() -> void:
     var player_profile: Dictionary = Profiles.PROFILES[company_idx]
     player_personality = _new_personality(player_profile)
+    # v0.228 The preset's story is told under the name you typed.
+    for key in ["background", "founding_controversy"]:
+        player_personality[key] = String(player_personality[key]).replace(String(player_profile["name"]), String(player["name"]))
     player_personality["last_cash"] = float(player["cash"])
     player_personality["last_machines"] = int(player["machines"])
     player_personality["last_mw"] = float(player["mw"])

@@ -14,6 +14,11 @@ const CAMPAIGN_START_YEAR: int = 2027
 const YEARS_TO_LAST_SATOSHI: int = 2140 - CAMPAIGN_START_YEAR + 1
 const YEAR_PRESETS: Array = [1, 4, 10, 25, 50, 100]
 
+const Names = preload("res://systems/start_names.gd")
+const SUBTITLE := "Name your company and yourself. The presets are optional starting points."
+var company_edit: LineEdit
+var person_edit: LineEdit
+var name_note: Label
 var company_option: OptionButton
 var years_spin: SpinBox
 var skin_tone_option: OptionButton
@@ -86,24 +91,24 @@ func build_menu() -> void:
     var subtitle := Label.new()
     subtitle.position = Vector2(40, 58)
     subtitle.size = Vector2(760, 38)
-    subtitle.text = "Pick a Bitcoin mining company, then create the representative you will walk around the world as."
+    subtitle.text = SUBTITLE
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.add_theme_font_size_override("font_size", 14)
     subtitle.add_theme_color_override("font_color", WHITE)
     panel.add_child(subtitle)
+    name_note = subtitle
 
-    var company_hdr := Label.new()
-    company_hdr.position = Vector2(78, 100)
-    company_hdr.size = Vector2(300, 28)
-    company_hdr.text = "MINING COMPANY"
-    company_hdr.add_theme_font_size_override("font_size", 17)
-    company_hdr.add_theme_color_override("font_color", CYAN)
-    panel.add_child(company_hdr)
+    # v0.228 Your own names come first; the presets are optional.
+    company_edit = _name_field(panel, "COMPANY NAME", Vector2(78, 94), 336.0, Names.COMPANY_MAX)
+    company_edit.text_changed.connect(func(_t: String) -> void: _on_company_changed(company_option.selected))
+    person_edit = _name_field(panel, "YOUR NAME", Vector2(426, 94), 336.0, Names.PERSON_MAX)
+    person_edit.text_changed.connect(func(_t: String) -> void: _on_character_changed(0))
 
+    _small_label(panel, "STARTING STYLE  •  optional preset: sets your strengths, and your name if you leave it blank", Vector2(78, 168), 684.0)
     company_option = OptionButton.new()
-    company_option.position = Vector2(78, 130)
-    company_option.size = Vector2(684, 42)
-    company_option.add_theme_font_size_override("font_size", 14)
+    company_option.position = Vector2(78, 188)
+    company_option.size = Vector2(684, 34)
+    company_option.add_theme_font_size_override("font_size", 13)
     for i in range(Profiles.PROFILES.size()):
         var profile: Dictionary = Profiles.PROFILES[i]
         company_option.add_item("%s  //  %s  //  %s" % [profile["name"], profile["posture"], profile["strengths"]], i)
@@ -111,8 +116,8 @@ func build_menu() -> void:
     panel.add_child(company_option)
 
     company_label = Label.new()
-    company_label.position = Vector2(78, 180)
-    company_label.size = Vector2(684, 176)
+    company_label.position = Vector2(78, 228)
+    company_label.size = Vector2(684, 134)
     company_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     company_label.add_theme_font_size_override("font_size", 11)
     company_label.add_theme_color_override("font_color", Color("b8dce5"))
@@ -121,7 +126,7 @@ func build_menu() -> void:
     var character_hdr := Label.new()
     character_hdr.position = Vector2(78, 365)
     character_hdr.size = Vector2(300, 28)
-    character_hdr.text = "YOUR CHARACTER"
+    character_hdr.text = "YOUR LOOK"
     character_hdr.add_theme_font_size_override("font_size", 17)
     character_hdr.add_theme_color_override("font_color", CYAN)
     panel.add_child(character_hdr)
@@ -133,7 +138,7 @@ func build_menu() -> void:
     panel.add_child(character_preview)
 
     # Row 1: ready-made people + presentation.
-    _small_label(panel, "CHARACTER", Vector2(78, 397), 280.0)
+    _small_label(panel, "READY-MADE LOOK (OPTIONAL PRESET)", Vector2(78, 397), 280.0)
     var prev_button := Button.new()
     prev_button.position = Vector2(78, 418)
     prev_button.size = Vector2(40, 40)
@@ -265,6 +270,41 @@ func build_menu() -> void:
     _apply_preset(CharacterCustomization.DEFAULT_PRESET)
     _on_clock_changed(years_spin.value)
 
+func _name_field(parent: Control, label_text: String, pos: Vector2, width: float, limit: int) -> LineEdit:
+    var label := Label.new()
+    label.position = pos
+    label.size = Vector2(width, 26)
+    label.text = label_text
+    label.add_theme_font_size_override("font_size", 17)
+    label.add_theme_color_override("font_color", CYAN)
+    parent.add_child(label)
+    var edit := LineEdit.new()
+    edit.position = pos + Vector2(0, 27)
+    edit.size = Vector2(width, 40)
+    edit.max_length = limit
+    edit.add_theme_font_size_override("font_size", 17)
+    edit.text_changed.connect(func(_t: String) -> void: _check_names())
+    parent.add_child(edit)
+    return edit
+
+## What you typed, or the preset's name when the box is blank.
+func chosen_company() -> String:
+    var typed := Names.clean(company_edit.text)
+    return typed if typed != "" else String(Profiles.PROFILES[company_option.selected]["name"])
+
+func chosen_person() -> String:
+    var typed := Names.clean(person_edit.text)
+    return typed if typed != "" else String(CharacterCustomization.preset(preset_idx)["name"])
+
+## "" when both names work; otherwise what to fix, shown under the title.
+func _check_names() -> String:
+    var why := Names.company_problem(chosen_company(), company_option.selected)
+    if why == "":
+        why = Names.person_problem(chosen_person())
+    name_note.text = why if why != "" else SUBTITLE
+    name_note.add_theme_color_override("font_color", Color("ff8a6b") if why != "" else WHITE)
+    return why
+
 func _small_label(parent: Control, text_value: String, pos: Vector2, width: float) -> void:
     var label := Label.new()
     label.position = pos
@@ -319,11 +359,17 @@ func _ratings_line(profile: Dictionary) -> String:
     ]
 
 func _on_company_changed(index: int) -> void:
+    if name_note != null:
+        _check_names()
     var profile: Dictionary = Profiles.PROFILES[index]
-    company_label.text = "POSTURE: %s  •  STARTING STRENGTH: %s\n%s\n\nBACKGROUND: %s\n\nCONTROVERSY: %s" % [
+    company_label.text = "POSTURE: %s  •  STARTING STRENGTH: %s\n%s\nBACKGROUND: %s\nCONTROVERSY: %s" % [
         String(profile["posture"]), String(profile["strengths"]), _ratings_line(profile),
         String(profile["background"]), String(profile["controversy"])
     ]
+    if company_edit != null:
+        company_label.text = company_label.text.replace(String(profile["name"]), chosen_company())
+    if company_edit != null:
+        company_edit.placeholder_text = "Type a name (blank: %s)" % String(profile["name"])
 
 func _on_character_changed(_index: int) -> void:
     if not is_instance_valid(character_summary) or applying_preset:
@@ -340,6 +386,9 @@ func _on_character_changed(_index: int) -> void:
     if not _preset_matches():
         person_name = "Custom"
     preset_label.text = person_name
+    if person_edit != null:
+        person_edit.placeholder_text = "Type a name (blank: %s)" % String(CharacterCustomization.preset(preset_idx)["name"])
+        person_name = chosen_person()
     character_summary.text = "%s skin  •  %s %s hair  •  %s / %s suit  •  %s\n%s scouter / %s" % [
         String(CharacterCustomization.skin_tone(skin_idx)["name"]),
         CharacterCustomization.hair_color_name(hair_color_idx),
@@ -388,6 +437,10 @@ func _on_clock_changed(_value: float) -> void:
     ]
 
 func start_campaign() -> void:
+    if _check_names() != "":
+        return
+    get_tree().set_meta("hashrace_company_name", chosen_company())
+    get_tree().set_meta("hashrace_player_name", chosen_person())
     var years := _selected_years()
     for key in run_choices:
         var entry: Dictionary = run_choices[key]
@@ -543,6 +596,8 @@ func _run_load() -> void:
 ## A new campaign autosaves into the single slot after its first turn, so
 ## warn before that replaces an existing saved campaign.
 func _on_start_pressed() -> void:
+    if _check_names() != "":
+        return
     if RunSave.read(RunSave.slot(get_tree())).is_empty():
         start_campaign()
         return
