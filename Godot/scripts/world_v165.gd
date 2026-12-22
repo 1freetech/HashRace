@@ -5484,7 +5484,7 @@ func tutorial_can_start() -> bool:
 func tutorial_finished(pages_seen: int) -> void:
     player["tutorial_done"] = true
     set_meta("hashrace_tutorial_pages_seen", pages_seen)
-    _rgn_toast("BOLT is parked by your HQ. Walk up and press E to hear the tutorial again.")
+    _rgn_toast("BOLT is parked by your HQ. Walk up and press E to talk: advice, deals negotiated for you, or the tutorial again.")
 
 func _walk_input() -> Vector2:
     if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
@@ -7662,7 +7662,7 @@ func tutorial_script_finished(id: String) -> void:
         open_franchise(String(franchise.get("after_script_tab", "leaders")))
 
 func _fr_process_front_office() -> void:
-    if live_quarter_confirmation_pending or _negotiation_is_active() or tutorial_talking():
+    if live_quarter_confirmation_pending or _negotiation_is_active() or someone_talking():
         return
     var talks: Dictionary = franchise.get("talks", {})
     if not talks.is_empty():
@@ -14000,3 +14000,211 @@ func chip_rename(die_id: String, name: String) -> String:
     d["name"] = name.strip_edges()
     _rgn_news("%s renames its %s chip: it is now the %s." % [maker_brand_name(), old, String(d["name"])])
     return "Renamed the %s chip to %s (%s). Machines keep their own names: rename those on this tab too." % [old, String(d["name"]), _rgn_money(CHIP_RENAME_COST)]
+
+
+# --- v0.228 fewer, more relevant sales calls; talking to BOLT ------------------
+# Hardware suppliers used to ring every few minutes whatever your situation.
+# Now (by default, "screened") a supplier only calls when its offer fits:
+# you have rack room for the machines, the cash to pay, and that supplier
+# hasn't called in the last 45 days (nobody has in the last 20). Talk to BOLT
+# to let every call through, screen them, or hold them all.
+
+const CALL_MODES := ["screened", "all", "off"]
+const CALL_GAP_DAYS := 20.0
+const CALL_SUPPLIER_GAP_DAYS := 45.0
+var v228_bolt_assist := false
+
+func bolt_calls_mode() -> String:
+    return String(player.get("sales_calls", "screened")) if not player.is_empty() else "screened"
+
+func bolt_calls_label() -> String:
+    return {"screened": "screened", "all": "all", "off": "held"}[bolt_calls_mode()]
+
+func bolt_calls_text() -> String:
+    match bolt_calls_mode():
+        "all":
+            return "Sales calls: I'll put every supplier through, boss, even when the deal doesn't fit."
+        "off":
+            return "Sales calls: holding them all. Ask me to negotiate when you want a deal."
+    return "Sales calls: screened. A supplier only gets through when you have room for its machines and the cash to pay."
+
+func bolt_cycle_calls() -> String:
+    var i := CALL_MODES.find(bolt_calls_mode())
+    player["sales_calls"] = CALL_MODES[(i + 1) % CALL_MODES.size()]
+    return bolt_calls_text()
+
+## BOLT or anyone else (a rep, a rival, a partner) is mid-conversation.
+## Nothing unsolicited, such as a sales call, cuts in on them.
+func someone_talking() -> bool:
+    return tutorial_talking() or (is_instance_valid(dialog_panel) and dialog_panel.visible)
+
+var v228_call_waiting := false
+
+func _schedule_next_computer_offer(initial_offer: bool) -> void:
+    super._schedule_next_computer_offer(initial_offer)
+    if v228_call_waiting:
+        # The call waited for a conversation to end: ring back shortly after.
+        v228_call_waiting = false
+        if bolt_calls_mode() != "off":
+            computer_offer_next_seconds = 20.0
+            return
+    match bolt_calls_mode():
+        "screened":
+            computer_offer_next_seconds *= 3.0
+        "off":
+            computer_offer_next_seconds = 1.0e9
+
+func _v228_supplier_cost(supplier: Dictionary) -> float:
+    var scale := clampf(0.90 + float(maxi(0, turn - 1)) * 0.015, 0.90, 1.35)
+    return roundf(float(supplier["base_cost"]) * scale / 100.0) * 100.0
+
+## The biggest supplier offer that fits right now, or -1.
+func _v228_fitting_supplier(check_gaps: bool) -> int:
+    var room := rgn_miner_room() if player.has("machine_tier") else 0
+    var cash := float(player.get("cash", 0.0))
+    var log: Dictionary = player.get("offer_log", {})
+    if check_gaps and elapsed_campaign_days - float(player.get("last_offer_day", -999.0)) < CALL_GAP_DAYS:
+        return -1
+    var best := -1
+    for i in range(COMPUTER_DEAL_COMPANIES.size()):
+        var sup: Dictionary = COMPUTER_DEAL_COMPANIES[i]
+        if room < int(sup["machines"]) or cash < _v228_supplier_cost(sup) * 1.1:
+            continue
+        if check_gaps and elapsed_campaign_days - float(log.get(String(sup["id"]), -999.0)) < CALL_SUPPLIER_GAP_DAYS:
+            continue
+        if best < 0 or int(sup["machines"]) > int(COMPUTER_DEAL_COMPANIES[best]["machines"]):
+            best = i
+    return best
+
+func _v228_busy() -> bool:
+    for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, leaderboard]:
+        if is_instance_valid(desk) and (desk as CanvasItem).visible:
+            return true
+    return tutorial_talking() or build_active or franchise_open() or live_quarter_confirmation_pending
+
+func _launch_computer_company_offer(company_index: int = -1) -> Node:
+    if company_index >= 0:
+        return _v228_log_offer(super._launch_computer_company_offer(company_index), company_index)
+    if someone_talking():
+        v228_call_waiting = true
+        return null
+    match bolt_calls_mode():
+        "off":
+            return null
+        "all":
+            return super._launch_computer_company_offer(-1)
+    if _v228_busy():
+        return null
+    var idx := _v228_fitting_supplier(true)
+    if idx < 0:
+        return null
+    var scene := _v228_log_offer(super._launch_computer_company_offer(idx), idx)
+    if scene != null:
+        var sup: Dictionary = COMPUTER_DEAL_COMPANIES[idx]
+        company_news = "%s calls: you have room for %d more machines and the cash for its %s offer." % [String(sup["name"]), rgn_miner_room(), _rgn_money(_v228_supplier_cost(sup))]
+        _feedback(company_news)
+    return scene
+
+func _v228_log_offer(scene: Node, idx: int) -> Node:
+    if scene != null and idx >= 0 and idx < COMPUTER_DEAL_COMPANIES.size():
+        var log: Dictionary = player.get("offer_log", {})
+        log[String(COMPUTER_DEAL_COMPANIES[idx]["id"])] = elapsed_campaign_days
+        player["offer_log"] = log
+        player["last_offer_day"] = elapsed_campaign_days
+    return scene
+
+## BOLT ran the numbers: better leverage when it sets up the talks.
+func _player_offer_profile() -> Dictionary:
+    var p := super._player_offer_profile()
+    if v228_bolt_assist:
+        p["leverage"] = clampi(int(p["leverage"]) + 10, 0, 100)
+    return p
+
+## Your own name, from the new-campaign screen ("boss" in older saves).
+func person_name() -> String:
+    var n := String(player.get("person_name", ""))
+    return n if n != "" else "boss"
+
+func bolt_greeting() -> String:
+    return "Beep! What can I do for %s today, %s?" % [String(player.get("name", "the company")), person_name()]
+
+func bolt_welcome() -> String:
+    return "Beep boop! Hi %s, I'm BOLT, your campus assistant. Welcome to %s, your new Bitcoin mining company!" % [person_name(), String(player.get("name", "HashRace"))]
+
+## Advice from where the company stands right now: a page or two.
+func bolt_advice() -> Array:
+    var out: Array = []
+    if player.is_empty():
+        return ["Let's get the company started first, boss."]
+    var month := float(_scaled_financial_preview(30.0)["profit"])
+    var cash := float(player.get("cash", 0.0))
+    if month < 0.0 and cash / maxf(1.0, -month) > 24.0:
+        out.append("Slightly in the red, boss: about %s a month, but your %s in cash covers that for years. Grow hashrate or cut power costs to tip it into profit." % [_rgn_money(-month), _rgn_money(cash)])
+    elif month < 0.0:
+        var runway := cash / maxf(1.0, -month)
+        out.append("Red light, boss: you're losing about %s a month, so your cash lasts about %.0f months. Cut power costs, switch off old machines or raise cash before buying more." % [_rgn_money(-month), runway])
+    else:
+        out.append("Green light: the fleet clears about %s a month after power and costs. Cash on hand: %s." % [_rgn_money(month), _rgn_money(cash)])
+    var shop := String(shop_advice().get("text", ""))
+    if shop != "":
+        out.append("Next step I'd take: " + shop)
+    if not pool_open() and bool(pool_requirements().get("ok", false)):
+        out.append("You're big enough to run your own mining pool (F8): other miners pay you a fee to mine with you.")
+    elif not pool_open() and player.has("pool_market"):
+        var best := ""
+        var best_m := float(pm_terms(String(pm_state()["joined"]))["mult"]) / maxf(0.01, float(pm_terms(String(pm_state()["joined"]))["luck"]))
+        for p in PMARKET.POOLS:
+            var t := pm_terms(String(p["id"]), true)
+            if String(p["scheme"]) != "pplns" and float(t["mult"]) > best_m + 0.004:
+                best_m = float(t["mult"])
+                best = String(p["name"])
+        if best != "":
+            out.append("Your pool could pay better: %s would earn your fleet more right now. CHOOSE YOUR MINING POOL is in the shop." % best)
+    if not chip_lab_open() and bool(chip_requirements().get("ok", false)):
+        out.append("The company is big enough to design its own mining chip (F9). It's a big bet, but the payoff is machines far cheaper than buying.")
+    elif chip_lab_open() and not chip_models().is_empty() and not maker_launched():
+        out.append("You have a working chip: launch your own miner brand on MINER SALES (F9) and sell machines to the whole network.")
+    var fit := _v228_fitting_supplier(false)
+    if fit >= 0:
+        out.append("%s has machines that fit your racks and budget. Ask me to negotiate and I'll get you better leverage." % String(COMPUTER_DEAL_COMPANIES[fit]["name"]))
+    if out.size() < 3:
+        out.append("Every four years the halving cuts the block reward in half. Keep cash in reserve and keep upgrading to lower J/TH.")
+    return out
+
+## BOLT finds the deal that fits you best right now and opens the talks,
+## with +10 leverage because it did the homework. Returns what it says.
+func bolt_negotiate() -> String:
+    if _negotiation_is_active():
+        return "You're already in talks, boss."
+    var room := rgn_miner_room() if player.has("machine_tier") else 0
+    var idx := _v228_fitting_supplier(false)
+    if idx >= 0:
+        v228_bolt_assist = true
+        var scene := _v228_log_offer(super._launch_computer_company_offer(idx), idx)
+        v228_bolt_assist = false
+        if scene != null:
+            return "I called %s: they have %d machines for your empty racks. I've run their numbers, so you go in with +10 leverage." % [String(COMPUTER_DEAL_COMPANIES[idx]["name"]), int(COMPUTER_DEAL_COMPANIES[idx]["machines"])]
+    # No supplier fits: try the friendliest rival for power (no room) or a lot of ASICs.
+    var best := -1
+    var best_rel := 54
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if bool(r.get("merged", false)) or int(r.get("acquired_by", -1)) == -2:
+            continue
+        var rel := _v165_rival_relationship(i)
+        if rel > best_rel:
+            best_rel = rel
+            best = i
+    if best >= 0 and float(player.get("cash", 0.0)) > 20000.0:
+        var kind := "power" if room <= 0 else "asics"
+        v228_bolt_assist = true
+        var s2 := _v165_start_rival_deal(best, kind)
+        v228_bolt_assist = false
+        if s2 != null:
+            return "%s likes you (relationship %d/100), so I set up %s talks. +10 leverage: I've done the homework." % [String(rivals[best]["name"]), best_rel,
+                "a power contract" if kind == "power" else "an ASIC lot"]
+    if room <= 0:
+        return "Nothing worth negotiating right now, boss: your racks are full and no rival is friendly enough to sell you power. Build more room or power first (U to build)."
+    if room < 8:
+        return "Nothing worth negotiating right now, boss: you only have room for %d more machines, and suppliers sell in lots of 8 or more. Buy a few in the shop, or build more room first." % room
+    return "Nothing worth negotiating right now, boss: no supplier deal fits your cash (%s). Grow the cash pile and ask me again." % _rgn_money(float(player.get("cash", 0.0)))

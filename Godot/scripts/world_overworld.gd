@@ -56,6 +56,7 @@ var company_idx: int = 0
 var campaign_years: int = 4
 var campaign_turns: int = 16
 var turn: int = 1
+const StartNames = preload("res://systems/start_names.gd")
 var campaign_complete: bool = false
 
 var player: Dictionary = {}
@@ -192,6 +193,11 @@ func _initialize_player() -> void:
     if String(profile["energy"]) == "Utility PPA":
         player["energy_idx"] = 1
         player["utility_access"] = true
+    # v0.228 The names typed on the new-campaign screen.
+    var typed := StartNames.clean(String(get_tree().get_meta("hashrace_company_name", "")))
+    if typed != "" and StartNames.company_problem(typed, company_idx) == "":
+        player["name"] = typed
+    player["person_name"] = StartNames.clean(String(get_tree().get_meta("hashrace_player_name", "")))
 
 func _initialize_rivals() -> void:
     rivals.clear()
