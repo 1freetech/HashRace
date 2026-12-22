@@ -71,7 +71,7 @@ def main():
     assert 'extends "res://scripts/world_customization.gd"' in character_detail
     assert "validate_overworld.gd" in workflow
 
-    require(setup, ["MINING COMPANY", "YOUR CHARACTER", "SKIN TONE", "GENDER / PRESENTATION", "CharacterPreview", "CAMPAIGN LENGTH", "MAX_CAMPAIGN_YEARS: int = 10000", "UNTIL 2140", "hashrace_company_idx", "hashrace_character_skin_tone", "hashrace_character_gender", "hashrace_character_outfit", "START MINING RACE", "BACKGROUND:", "CONTROVERSY:", "AGG %d", "RISK %d", "Turn length can change"], "Campaign setup")
+    require(setup, ["COMPANY NAME", "YOUR NAME", "STARTING STYLE", "YOUR LOOK", "hashrace_company_name", "hashrace_player_name", "SKIN TONE", "GENDER / PRESENTATION", "CharacterPreview", "CAMPAIGN LENGTH", "MAX_CAMPAIGN_YEARS: int = 10000", "UNTIL 2140", "hashrace_company_idx", "hashrace_character_skin_tone", "hashrace_character_gender", "hashrace_character_outfit", "START MINING RACE", "BACKGROUND:", "CONTROVERSY:", "AGG %d", "RISK %d", "Turn length can change"], "Campaign setup")
 
     companies = ["Vantablock", "Neon Halo", "Arclight", "Iron Comet", "Zerohour", "Bluefire", "Signal Peak", "Parallax", "Hexforge", "Epoch Prime"]
     require(profiles, companies, "Mining-company profile")
