@@ -2631,6 +2631,7 @@ func _end_quarter() -> void:
         val_sample()
         _stock_after_settle(advanced)
         _v225_after_settle(advanced)
+        _v226_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -7921,6 +7922,18 @@ func _try_install_wardrobe() -> void:
     (cr as Button).position.x = 137.0
     (cr as Button).size.x = 119.0
     (cr as Button).add_theme_font_size_override("font_size", 11)
+    # v0.226 The mining pool and the chip lab share the units and
+    # difficulty rows.
+    for child in drawer_panel.get_children():
+        if child is Button and (String((child as Button).text).begins_with("UNITS:") or String((child as Button).text).begins_with("DIFFICULTY:")):
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var mp := _add_menu_button("MINING POOL [F8]", 494.0, Callable(self, "open_pool_desk").bind(""))
+    var cl := _add_menu_button("CHIP LAB  [F9]", 538.0, Callable(self, "open_chip_lab").bind(""))
+    for b in [mp, cl]:
+        (b as Button).position.x = 137.0
+        (b as Button).size.x = 119.0
+        (b as Button).add_theme_font_size_override("font_size", 11)
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -8119,6 +8132,16 @@ func _unhandled_input(event: InputEvent) -> void:
                 news_desk.call("close")
             else:
                 open_news_desk("news")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and (k.keycode == KEY_F8 or k.keycode == KEY_F9) and run_ready and get_viewport().gui_get_focus_owner() == null:
+            var desk: CanvasLayer = pool_desk if k.keycode == KEY_F8 else chip_lab
+            if is_instance_valid(desk) and desk.visible:
+                desk.call("close")
+            elif k.keycode == KEY_F8:
+                open_pool_desk("")
+            else:
+                open_chip_lab("")
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and k.keycode == KEY_Z and run_ready and get_viewport().gui_get_focus_owner() == null:
@@ -8889,6 +8912,7 @@ func shop_entries() -> Array:
     out.append_array(_shop_vehicle_entries())
     out.append_array(_shop_land_entries())
     out.append_array(_shop_company_entries())
+    out.append_array(_shop_pool_entries())
     var advice := shop_advice()
     for e in out:
         e["recommend"] = (e["key"] in advice["keys"])
@@ -9455,6 +9479,11 @@ func shop_buy(key: String, op: String, arg: int = 1) -> String:
             return ""
         "open_stock_desk":
             open_stock_desk()
+            return ""
+        "pool_join":
+            msg = pm_join(id)
+        "open_pool_market":
+            open_pool_desk("market")
             return ""
         _:
             msg = "Nothing to do."
@@ -10063,7 +10092,7 @@ func val_company(idx: int) -> Dictionary:
             if bool((s as Dictionary).get("claimed", false)):
                 sites += 1
         out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
-            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value(), "daily": daily + fleet_cos_daily(),
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value() + pool_value() + chip_value(), "daily": daily + fleet_cos_daily() + pool_daily(),
             "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
             "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
             "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
@@ -12484,3 +12513,986 @@ func _vehicle_unlock_banner(kinds: Array) -> void:
         if is_instance_valid(bn):
             bn.queue_free())
 
+
+# --- v0.226 your own mining pool -------------------------------------------------
+# systems/mining_pool.gd holds the rules; this is the pool's state and its
+# month. The pool's state lives in player["pool"].
+
+const POOL = preload("res://systems/mining_pool.gd")
+const POOL_DESK = preload("res://scripts/pool_desk.gd")
+var pool_desk: CanvasLayer
+var pool_rng := RandomNumberGenerator.new()
+## Tests: a fixed luck multiplier (found = expected × this) and no random events.
+var pool_luck_override := -1.0
+var pool_events_off := false
+
+func open_pool_desk(tab: String = "") -> void:
+    if not is_instance_valid(pool_desk):
+        pool_desk = POOL_DESK.new()
+        add_child(pool_desk)
+        pool_desk.call("setup", self)
+    pool_desk.call("open", tab)
+
+func hr_text(th: float) -> String:
+    if th >= 1000000.0:
+        return "%.2f EH/s" % (th / 1000000.0)
+    if th >= 1000.0:
+        return "%.1f PH/s" % (th / 1000.0)
+    return "%.0f TH/s" % th
+
+func pool_state() -> Dictionary:
+    return player.get("pool", {}) as Dictionary
+
+func pool_open() -> bool:
+    return not pool_state().is_empty()
+
+## One block in dollars, and the share of it that is transaction fees.
+func pool_reward_usd() -> float:
+    return (block_subsidy_btc + average_fees_btc) * btc_price
+
+func pool_fee_share() -> float:
+    return average_fees_btc / maxf(0.0001, block_subsidy_btc + average_fees_btc)
+
+## Tests: a fixed own hashrate (-1 = the real one).
+var pool_own_override := -1.0
+
+func pool_own_th() -> float:
+    return pool_own_override if pool_own_override >= 0.0 else _hashrate_th()
+
+func pool_requirements() -> Dictionary:
+    var lines: Array = []
+    var th := pool_own_th()
+    var cash := float(player.get("cash", 0.0))
+    lines.append([th >= POOL.NEED_TH, "Your own hashrate: %s of %s (members trust a pool its owner mines on)" % [hr_text(th), hr_text(POOL.NEED_TH)]])
+    lines.append([cash >= POOL.FOUND_COST, "Cash for servers, payout software and launch: %s of %s" % [_rgn_money(cash), _rgn_money(POOL.FOUND_COST)]])
+    var ok := true
+    for l in lines:
+        ok = ok and bool(l[0])
+    return {"ok": ok, "lines": lines}
+
+## What a set of choices would do, in plain numbers.
+func pool_preview(scheme_id: String, fee: float, tier_id: String) -> Dictionary:
+    var st := pool_state()
+    var rep := float(st.get("rep", 30.0))
+    var members := float(st.get("member_th", 0.0))
+    var own := pool_own_th()
+    var app := POOL.appeal(scheme_id, fee, tier_id, rep, members + own)
+    var war := 1.3 if int(st.get("fee_war", 0)) > 0 else 1.0
+    var target := pool_target_th(app, war)
+    var reward := pool_reward_usd()
+    var fs := pool_fee_share()
+    var basis := maxf(members, target * 0.5)
+    var avg := POOL.average_profit(scheme_id, fee, tier_id, target, own, network_hashrate_th, reward, fs)
+    var bad := POOL.bad_month(scheme_id, basis, own, network_hashrate_th, reward, fs)
+    return {"appeal": app, "target_th": target, "avg_profit": avg, "bad_month": bad,
+        "reserve": POOL.reserve_needed(scheme_id, basis, own, network_hashrate_th, reward, fs),
+        "risk": POOL.risk_label(bad, avg), "blocks": POOL.expected_blocks(target + own, network_hashrate_th)}
+
+func pool_found(preset_id: String = "starter") -> String:
+    if pool_open():
+        return "You already run %s." % String(pool_state()["name"])
+    var req := pool_requirements()
+    if not bool(req["ok"]):
+        return "Not yet: " + "; ".join((req["lines"] as Array).filter(func(l: Array) -> bool: return not bool(l[0])).map(func(l: Array) -> String: return String(l[1])))
+    var p: Dictionary = POOL.PRESETS.get(preset_id, POOL.PRESETS["starter"])
+    var check := _pool_reserve_check(String(p["scheme"]), 0.0)
+    if check != "":
+        p = POOL.PRESETS["starter"]
+    player["cash"] = float(player["cash"]) - POOL.FOUND_COST
+    pool_rng.randomize()
+    player["pool"] = {"name": "%s Pool" % String(player.get("name", "Your")), "scheme": String(p["scheme"]), "fee": float(p["fee"]),
+        "tier": String(p["tier"]), "member_th": 0.0, "rep": 30.0, "months": 0, "days": 0.0, "history": [], "earned": 0.0,
+        "fee_war": 0, "seed": pool_rng.randi() % POOL.MEMBER_NAMES.size(), "last": {}, "events": []}
+    var text := "%s opens: stratum servers live, payouts on %s at a %.1f%% fee. Your own %s mines in it from day one." % [String(player["pool"]["name"]), String(POOL.scheme(String(p["scheme"]))["name"]), float(p["fee"]), hr_text(pool_own_th())]
+    _rgn_news(text)
+    return text + ((" (" + check + " so it starts on Starter.)") if check != "" else "")
+
+## Schemes that carry the luck need a cash reserve.
+func _pool_reserve_check(scheme_id: String, members: float) -> String:
+    if scheme_id == "pplns":
+        return ""
+    var pv := pool_preview(scheme_id, float(pool_state().get("fee", 2.0)), String(pool_state().get("tier", "basic")))
+    var need := maxf(float(pv["reserve"]), POOL.reserve_needed(scheme_id, maxf(members, float(pv["target_th"])), pool_own_th(), network_hashrate_th, pool_reward_usd(), pool_fee_share()))
+    if float(player.get("cash", 0.0)) < need:
+        return "%s needs %s cash in reserve to cover bad-luck months; you have %s" % [String(POOL.scheme(scheme_id)["name"]), _rgn_money(need), _rgn_money(float(player.get("cash", 0.0)))]
+    return ""
+
+## Change the scheme, fee or servers. A server move costs a month of the
+## new tier; the rest is free.
+func pool_set(scheme_id: String, fee: float, tier_id: String) -> String:
+    if not pool_open():
+        return "Found a pool first."
+    var st := pool_state()
+    fee = snappedf(clampf(fee, POOL.FEE_MIN, POOL.FEE_MAX), 0.1)
+    if scheme_id != String(st["scheme"]):
+        var check := _pool_reserve_check(scheme_id, float(st["member_th"]))
+        if check != "":
+            return "Can't switch: " + check + "."
+    var cost := 0.0
+    if tier_id != String(st["tier"]):
+        cost = float(POOL.tier(tier_id)["cost"])
+        if float(player.get("cash", 0.0)) < cost:
+            return "Moving to %s servers costs %s up front." % [String(POOL.tier(tier_id)["name"]), _rgn_money(cost)]
+        player["cash"] = float(player["cash"]) - cost
+    var changes: Array = []
+    if scheme_id != String(st["scheme"]):
+        changes.append("payouts now %s" % String(POOL.scheme(scheme_id)["name"]))
+    if not is_equal_approx(fee, float(st["fee"])):
+        changes.append("fee %.1f%% → %.1f%%" % [float(st["fee"]), fee])
+    if tier_id != String(st["tier"]):
+        changes.append("%s servers (%s one-off)" % [String(POOL.tier(tier_id)["name"]), _rgn_money(cost)])
+    st["scheme"] = scheme_id
+    st["fee"] = fee
+    st["tier"] = tier_id
+    if changes.is_empty():
+        return "No change."
+    return "%s: %s." % [String(st["name"]), ", ".join(changes)]
+
+func pool_apply_preset(preset_id: String) -> String:
+    var p: Dictionary = POOL.PRESETS.get(preset_id, {})
+    if p.is_empty():
+        return "No such setup."
+    return pool_set(String(p["scheme"]), float(p["fee"]), String(p["tier"]))
+
+func pool_shut_down() -> String:
+    if not pool_open():
+        return "No pool to close."
+    var name := String(pool_state()["name"])
+    player.erase("pool")
+    _rgn_news("%s shuts down; its miners move to other pools." % name)
+    return "%s is closed. Members have moved on." % name
+
+## The month: members drift toward the pool's appeal, blocks are found by
+## luck, members are paid by the scheme, events happen.
+func _pool_month() -> void:
+    var st := pool_state()
+    if st.is_empty():
+        return
+    var notes: Array = []
+    var own := pool_own_th()
+    var app := POOL.appeal(String(st["scheme"]), float(st["fee"]), String(st["tier"]), float(st["rep"]), float(st["member_th"]) + own)
+    var war := 1.3 if int(st.get("fee_war", 0)) > 0 else 1.0
+    var target := pool_target_th(app, war)
+    st["member_th"] = maxf(0.0, float(st["member_th"]) + (target - float(st["member_th"])) * POOL.DRIFT)
+    var tier: Dictionary = POOL.tier(String(st["tier"]))
+    var down := 1.0
+    if not pool_events_off:
+        if pool_rng.randf() < float(tier["ddos"]):
+            down = 0.9
+            st["member_th"] = float(st["member_th"]) * 0.92
+            st["rep"] = maxf(0.0, float(st["rep"]) - 5.0)
+            notes.append("DDoS ATTACK: the pool was off line for about three days; 8% of members left.")
+        if pool_rng.randf() < 0.06:
+            var whale := network_hashrate_th * POOL.ADDRESSABLE * 0.01 * (1.0 + float(st["rep"]) / 50.0)
+            st["member_th"] = float(st["member_th"]) + whale
+            notes.append("A hosting firm, %s, points %s at the pool." % [String(POOL.MEMBER_NAMES[pool_rng.randi() % POOL.MEMBER_NAMES.size()]), hr_text(whale)])
+        if int(st.get("fee_war", 0)) <= 0 and pool_rng.randf() < 0.05:
+            st["fee_war"] = 3
+            notes.append("FEE WAR: a big rival pool cuts its fee for three months. Shopping miners are harder to win.")
+    st["fee_war"] = maxi(0, int(st.get("fee_war", 0)) - 1)
+    var pool_th := float(st["member_th"]) + own
+    var lam := POOL.expected_blocks(pool_th, network_hashrate_th) * (1.0 - float(tier["stale"])) * down
+    var found := 0.0
+    if pool_luck_override >= 0.0:
+        found = lam * pool_luck_override
+    else:
+        found = float(POOL.poisson(lam, pool_rng))
+        if not pool_events_off and found >= 2.0 and pool_rng.randf() < 0.08:
+            found -= 1.0
+            notes.append("ORPHANED BLOCK: another pool's block won a race; one of yours didn't count.")
+    var books := POOL.month_books(String(st["scheme"]), float(st["fee"]), String(st["tier"]), float(st["member_th"]), own,
+        network_hashrate_th, found, pool_reward_usd(), pool_fee_share())
+    books["expected"] = POOL.expected_blocks(pool_th, network_hashrate_th)
+    books["luck"] = found / maxf(0.0001, float(books["expected"]))
+    player["cash"] = float(player.get("cash", 0.0)) + float(books["profit"])
+    if float(player["cash"]) < 0.0 and float(books["profit"]) < 0.0 and String(st["scheme"]) != "pplns":
+        st["rep"] = maxf(0.0, float(st["rep"]) - 15.0)
+        st["member_th"] = float(st["member_th"]) * 0.7
+        notes.append("PAYOUT SHORTFALL: bad luck emptied your cash and payouts ran late. 30% of members left.")
+    elif notes.is_empty() or down >= 1.0:
+        st["rep"] = minf(100.0, float(st["rep"]) + 2.0)
+    st["months"] = int(st["months"]) + 1
+    st["earned"] = float(st["earned"]) + float(books["profit"])
+    career_state()["year_profit"] = float(career_state()["year_profit"]) + float(books["profit"])
+    books["member_th"] = float(st["member_th"])
+    books["notes"] = notes
+    st["last"] = books
+    var hist: Array = st["history"]
+    hist.append({"found": found, "expected": float(books["expected"]), "profit": float(books["profit"]), "member_th": float(st["member_th"])})
+    while hist.size() > 12:
+        hist.pop_front()
+    var ev: Array = st["events"]
+    for n in notes:
+        ev.push_front(String(n))
+        _rgn_news("%s: %s" % [String(st["name"]), String(n)])
+    while ev.size() > 8:
+        ev.pop_back()
+
+func pool_avg_profit() -> float:
+    var st := pool_state()
+    if st.is_empty():
+        return 0.0
+    return POOL.average_profit(String(st["scheme"]), float(st["fee"]), String(st["tier"]), float(st["member_th"]), pool_own_th(),
+        network_hashrate_th, pool_reward_usd(), pool_fee_share())
+
+func pool_daily() -> float:
+    return pool_avg_profit() / 30.0 if pool_open() else 0.0
+
+func pool_value() -> float:
+    return POOL.value(pool_avg_profit()) if pool_open() else 0.0
+
+## The biggest members, for the members list: [name, TH/s].
+func pool_members() -> Array:
+    var st := pool_state()
+    var out: Array = []
+    var th := float(st.get("member_th", 0.0))
+    if th <= 0.0:
+        return out
+    var n := clampi(int(th / 40000.0) + 1, 1, 10)
+    var weights: Array = []
+    var total := 0.0
+    for i in range(n):
+        var w := 1.0 / pow(float(i) + 1.0, 0.9)
+        weights.append(w)
+        total += w
+    for i in range(n):
+        out.append([String(POOL.MEMBER_NAMES[(int(st.get("seed", 0)) + i * 3) % POOL.MEMBER_NAMES.size()]), th * 0.8 * float(weights[i]) / total])
+    out.append(["%d home and small miners" % (n * 37 + 12), th * 0.2])
+    return out
+
+## One plain-language tip about the pool's settings.
+func pool_advice() -> String:
+    var st := pool_state()
+    if st.is_empty():
+        return ""
+    var s: Dictionary = POOL.scheme(String(st["scheme"]))
+    var pv := pool_preview(String(st["scheme"]), float(st["fee"]), String(st["tier"]))
+    if float(st["fee"]) > float(s["fee_norm"]) + 0.6:
+        return "TIP: your %.1f%% fee is well above the usual %.1f%% for %s. Miners are drifting away; a lower fee grows the pool." % [float(st["fee"]), float(s["fee_norm"]), String(s["name"])]
+    if String(st["scheme"]) != "pplns" and float(player.get("cash", 0.0)) < float(pv["reserve"]):
+        return "TIP: your cash (%s) is below the reserve %s needs (%s). A bad-luck month could make payouts late: switch to PPLNS or build cash." % [_rgn_money(float(player.get("cash", 0.0))), String(s["name"]), _rgn_money(float(pv["reserve"]))]
+    if float(pv["avg_profit"]) < 0.0:
+        return "TIP: the servers cost more than the fee brings in. Use cheaper servers until the pool grows, or raise the fee a little."
+    if String(st["tier"]) == "basic" and float(st["member_th"]) > 300000.0:
+        return "TIP: a pool this size is a DDoS target. Redundant servers cut the attack risk from 12% to 4% a month."
+    if String(st["scheme"]) == "pplns" and float(st["rep"]) >= 60.0 and float(player.get("cash", 0.0)) > float(pool_preview("pps", 2.2, String(st["tier"]))["reserve"]) * 2.0:
+        return "TIP: with this reputation and cash you can afford PPS+: miners like a steady payout, so the pool will grow faster."
+    return "The pool is well set up. Members settle where your appeal puts them over a few months."
+
+# --- v0.226 your own mining chips -------------------------------------------------
+# systems/asic_design.gd holds the rules. State: player["chip_lab"].
+
+const CHIPS = preload("res://systems/asic_design.gd")
+const CHIP_LAB = preload("res://scripts/chip_lab.gd")
+var chip_lab: CanvasLayer
+var chip_rng := RandomNumberGenerator.new()
+## Tests: fixed bring-up rolls (-1 = random).
+var chip_roll_override := -1.0
+var chip_roll2_override := -1.0
+
+func open_chip_lab(tab: String = "") -> void:
+    if not is_instance_valid(chip_lab):
+        chip_lab = CHIP_LAB.new()
+        add_child(chip_lab)
+        chip_lab.call("setup", self)
+    chip_lab.call("open", tab)
+
+func chip_state() -> Dictionary:
+    return player.get("chip_lab", {}) as Dictionary
+
+func chip_lab_open() -> bool:
+    return not chip_state().is_empty()
+
+func chip_requirements() -> Dictionary:
+    var value := float(val_company(-1).get("mcap", 0.0))
+    var cash := float(player.get("cash", 0.0))
+    var lines: Array = [
+        [value >= CHIPS.NEED_VALUE, "Company value: %s of %s (foundries only take serious customers)" % [_rgn_money(value), _rgn_money(CHIPS.NEED_VALUE)]],
+        [cash >= CHIPS.FOUND_COST, "Cash for a chip lead, design-tool licences and a lab: %s of %s" % [_rgn_money(cash), _rgn_money(CHIPS.FOUND_COST)]],
+    ]
+    var ok := true
+    for l in lines:
+        ok = ok and bool(l[0])
+    return {"ok": ok, "lines": lines}
+
+func chip_found() -> String:
+    if chip_lab_open():
+        return "The chip lab is already open."
+    var req := chip_requirements()
+    if not bool(req["ok"]):
+        return "Not yet: " + "; ".join((req["lines"] as Array).filter(func(l: Array) -> bool: return not bool(l[0])).map(func(l: Array) -> String: return String(l[1])))
+    player["cash"] = float(player["cash"]) - CHIPS.FOUND_COST
+    chip_rng.randomize()
+    player["chip_lab"] = {"shipped": 0, "project": {}, "chips": [], "warehouse": {}, "batches": [], "auto_install": true,
+        "sold_month": 0, "sold": 0, "earned": 0.0, "days": 0.0, "history": []}
+    var text := "%s opens a chip lab: a chip lead hired, design tools licensed. Design your first mining ASIC." % String(player.get("name", "You"))
+    _rgn_news(text)
+    return text
+
+## The best machine of a cooling on sale now: what a new chip is measured against.
+func chip_best_on_sale(cooling: String) -> Dictionary:
+    var best: Dictionary = {}
+    for raw in AsicCatalog.on_sale(_asic_models(), 2):
+        var m: Dictionary = raw
+        var c := "hydro" if String(m["cooling"]) != "air" else "air"
+        if c == cooling and (best.is_empty() or float(m["jth"]) < float(best["jth"])):
+            best = m
+    if best.is_empty():
+        best = {"name": "today's best", "th": 270.0, "jth": 13.5}
+    return best
+
+func _chip_model_from(spec: Dictionary, cooling: String, name: String, id: String) -> Dictionary:
+    return {"id": id, "name": name, "maker": String(player.get("name", "You")), "cooling": cooling, "th": float(spec["th"]),
+        "kw": float(spec["kw"]), "jth": float(spec["jth"]), "projected": false, "custom": true}
+
+func _chip_next_name(cooling: String) -> String:
+    var n := int(chip_state().get("shipped", 0)) + (chip_state().get("chips", []) as Array).size() + 1
+    if not (chip_state().get("project", {}) as Dictionary).is_empty():
+        n = int((chip_state()["project"] as Dictionary).get("number", n))
+    var tag := LOGO.initials(String(player.get("name", "HR")))
+    if tag.length() < 2:
+        tag = String(player.get("name", "HR")).replace(" ", "").substr(0, 2).to_upper()
+    return "%s-%d %s" % [tag, n, "Hydro" if cooling == "hydro" else "Air"]
+
+## Everything the design screen shows for a set of choices.
+func chip_preview(node_id: String, focus_id: String, team_id: String, verify_id: String, cooling: String) -> Dictionary:
+    var best := chip_best_on_sale(cooling)
+    var spec := CHIPS.spec(node_id, focus_id, best)
+    var b := CHIPS.budget(node_id, team_id, verify_id)
+    var chance := CHIPS.success_chance(node_id, team_id, verify_id, int(chip_state().get("shipped", 0)))
+    var model := _chip_model_from(spec, cooling, _chip_next_name(cooling), "preview")
+    var market := _asic_list_price(model)
+    var build := CHIPS.build_cost(market, node_id)
+    var q := rgn_asic_quote(model)
+    var need := int(CHIPS.node(node_id).get("needs_shipped", 0))
+    return {"spec": spec, "best": best, "budget": b, "chance": chance, "risk": CHIPS.risk_label(chance), "market_unit": market,
+        "build_unit": build, "vs_best": 1.0 - float(spec["jth"]) / maxf(0.01, float(best["jth"])), "name": String(model["name"]),
+        "profit_day": float(q["now"]["profit"]), "locked": int(chip_state().get("shipped", 0)) < need,
+        "lock_text": "Ship %d chip first: foundries sell leading-edge capacity only to proven teams." % need if need > 0 else ""}
+
+func chip_start(node_id: String, focus_id: String, team_id: String, verify_id: String, cooling: String) -> String:
+    if not chip_lab_open():
+        return "Open the chip lab first."
+    var lab := chip_state()
+    if not (lab["project"] as Dictionary).is_empty():
+        return "Your team is already on %s." % String(lab["project"]["name"])
+    var pv := chip_preview(node_id, focus_id, team_id, verify_id, cooling)
+    if bool(pv["locked"]):
+        return "LOCKED: " + String(pv["lock_text"])
+    var b: Dictionary = pv["budget"]
+    var need := float(b["total"]) * 0.25
+    if float(player.get("cash", 0.0)) < need:
+        return "Starting needs about a quarter of the budget in cash (%s); you have %s." % [_rgn_money(need), _rgn_money(float(player.get("cash", 0.0)))]
+    lab["project"] = {"name": String(pv["name"]), "number": int(lab.get("shipped", 0)) + (lab["chips"] as Array).size() + 1,
+        "node": node_id, "focus": focus_id, "team": team_id, "verify": verify_id, "cooling": cooling, "spec": pv["spec"],
+        "best_name": String((pv["best"] as Dictionary).get("name", "")), "stage": "design", "progress": 0.0,
+        "design_days": float(b["design_months"]) * 30.0, "fab_days": 0.0, "chance": float(pv["chance"]), "result": "",
+        "spent": 0.0, "respins": 0}
+    var text := "%s: chip project %s begins on %s with a %s team. First silicon in about %.0f months." % [String(player.get("name", "You")), String(pv["name"]), String(CHIPS.node(node_id)["name"]), String(CHIPS.TEAMS[team_id]["name"]).to_lower(), float(b["months"])]
+    _rgn_news(text)
+    return text
+
+func chip_project() -> Dictionary:
+    return chip_state().get("project", {}) as Dictionary
+
+## Pay for the mask set and send the design to the foundry.
+func chip_tapeout() -> String:
+    var p := chip_project()
+    if p.is_empty() or String(p["stage"]) != "tapeout":
+        return "Nothing is ready to tape out."
+    var nre := float(CHIPS.node(String(p["node"]))["nre"])
+    if float(player.get("cash", 0.0)) < nre:
+        return "The mask set costs %s; you have %s. The team waits (and is still paid)." % [_rgn_money(nre), _rgn_money(float(player.get("cash", 0.0)))]
+    player["cash"] = float(player["cash"]) - nre
+    p["spent"] = float(p["spent"]) + nre
+    p["stage"] = "fab"
+    p["fab_days"] = CHIPS.FAB_MONTHS * 30.0
+    var text := "TAPE-OUT: %s goes to the foundry (%s mask set). First wafers in about %d months." % [String(p["name"]), _rgn_money(nre), int(CHIPS.FAB_MONTHS)]
+    _rgn_news(text)
+    return text
+
+## After a failed bring-up: "ship" (as is, minor only), "metal", "full" or "shelve".
+func chip_choose(option: String) -> String:
+    var p := chip_project()
+    if p.is_empty() or String(p["stage"]) != "bringup":
+        return "No first-silicon decision waiting."
+    var nre := float(CHIPS.node(String(p["node"]))["nre"])
+    match option:
+        "ship":
+            if String(p["result"]) != "minor":
+                return "A chip with a major bug can't ship."
+            var spec: Dictionary = (p["spec"] as Dictionary).duplicate()
+            spec["jth"] = snappedf(float(spec["jth"]) * CHIPS.SHIP_AS_IS_JTH, 0.01)
+            spec["kw"] = snappedf(float(spec["th"]) * float(spec["jth"]) / 1000.0, 0.001)
+            p["spec"] = spec
+            return _chip_ship("%s ships as is, running %.0f%% less efficiently than designed." % [String(p["name"]), (CHIPS.SHIP_AS_IS_JTH - 1.0) * 100.0])
+        "metal", "full":
+            var r: Dictionary = CHIPS.METAL_RESPIN if option == "metal" else CHIPS.FULL_RESPIN
+            if option == "metal" and String(p["result"]) != "minor":
+                return "A major bug needs a full respin."
+            var cost := nre * float(r["nre"])
+            if float(player.get("cash", 0.0)) < cost:
+                return "The respin costs %s; you have %s." % [_rgn_money(cost), _rgn_money(float(player.get("cash", 0.0)))]
+            player["cash"] = float(player["cash"]) - cost
+            p["spent"] = float(p["spent"]) + cost
+            p["stage"] = "fab"
+            p["fab_days"] = float(r["months"]) * 30.0
+            p["chance"] = minf(0.97, float(p["chance"]) + float(r["success"]))
+            p["respins"] = int(p["respins"]) + 1
+            var text := "%s: %s respin under way (%s, about %d months)." % [String(p["name"]), "metal-layer" if option == "metal" else "full", _rgn_money(cost), int(r["months"])]
+            _rgn_news(text)
+            return text
+        "shelve":
+            chip_state()["project"] = {}
+            var text2 := "%s is shelved. The team moves on to the next design." % String(p["name"])
+            _rgn_news(text2)
+            return text2
+    return "Unknown choice."
+
+func _chip_ship(text: String) -> String:
+    var lab := chip_state()
+    var p := chip_project()
+    var id := "chip_%d_%s" % [int(p["number"]), String(p["cooling"])]
+    var model := _chip_model_from(p["spec"], String(p["cooling"]), String(p["name"]), id)
+    model["node"] = String(p["node"])
+    (lab["chips"] as Array).append(model)
+    lab["shipped"] = int(lab.get("shipped", 0)) + 1
+    (lab["history"] as Array).append({"name": String(p["name"]), "spent": float(p["spent"]), "respins": int(p["respins"]), "jth": float(model["jth"])})
+    lab["project"] = {}
+    var full := "FIRST SILICON WORKS: %s. %s: %.0f TH/s at %.2f J/TH a machine. Order production in the chip lab (F9)." % [text, String(model["name"]), float(model["th"]), float(model["jth"])]
+    _rgn_news(full)
+    _clock_alert(full, "toast")
+    return full
+
+func chip_models() -> Array:
+    return chip_state().get("chips", []) as Array
+
+func chip_model(id: String) -> Dictionary:
+    for m in chip_models():
+        if String((m as Dictionary)["id"]) == id:
+            return m
+    return {}
+
+func chip_unit_cost(id: String) -> float:
+    var m := chip_model(id)
+    return CHIPS.build_cost(_asic_list_price(m), String(m.get("node", "5nm"))) if not m.is_empty() else 0.0
+
+func chip_market_price(id: String) -> float:
+    var m := chip_model(id)
+    return _asic_list_price(m) if not m.is_empty() else 0.0
+
+func chip_order(id: String, count: int) -> String:
+    var m := chip_model(id)
+    if m.is_empty():
+        return "No such chip."
+    var cost := chip_unit_cost(id) * float(count)
+    if float(player.get("cash", 0.0)) < cost:
+        return "%d miners cost %s to build; you have %s." % [count, _rgn_money(cost), _rgn_money(float(player.get("cash", 0.0)))]
+    player["cash"] = float(player["cash"]) - cost
+    (chip_state()["batches"] as Array).append({"id": id, "count": count, "days": CHIPS.BATCH_DAYS})
+    return "Production order: %d %s miners for %s (%s each, vs %s to buy). Ready in about %d days." % [count, String(m["name"]), _rgn_money(cost), _rgn_money(chip_unit_cost(id)), _rgn_money(chip_market_price(id)), int(CHIPS.BATCH_DAYS)]
+
+func chip_warehouse(id: String) -> int:
+    return int((chip_state().get("warehouse", {}) as Dictionary).get(id, 0))
+
+func chip_install(id: String, count: int = -1) -> String:
+    var m := chip_model(id)
+    var have := chip_warehouse(id)
+    if m.is_empty() or have <= 0:
+        return "None of those in the warehouse."
+    if String(m["cooling"]) != "air" and int(player.get("cooling_level", 0)) < 2:
+        return "%s is hydro-cooled: it needs the top cooling level to run. Sell them, or upgrade cooling." % String(m["name"])
+    var want := have if count < 0 else mini(count, have)
+    var fit := mini(want, rgn_miner_room())
+    if fit <= 0:
+        return "No room: build more slots or power first (%d waiting in the warehouse)." % have
+    _asic_begin_intake(m)
+    player["machines"] = int(player.get("machines", 0)) + fit
+    _asic_end_intake()
+    chip_state()["warehouse"][id] = have - fit
+    _refresh_ui()
+    return "Installed %d %s miners%s." % [fit, String(m["name"]), (" (%d still in the warehouse: no more room)" % (have - fit)) if have - fit > 0 else ""]
+
+## Sell from the warehouse to other miners (the market takes about 2,000 a month).
+func chip_sell(id: String, count: int) -> String:
+    var m := chip_model(id)
+    var have := chip_warehouse(id)
+    if m.is_empty() or have <= 0:
+        return "None of those in the warehouse."
+    var room := CHIPS.SELL_CAP_MONTH - int(chip_state().get("sold_month", 0))
+    var n := mini(mini(count, have), room)
+    if n <= 0:
+        return "Buyers have taken all they want this month (%d). Try again next month." % CHIPS.SELL_CAP_MONTH
+    var price := chip_market_price(id) * CHIPS.SELL_SHARE
+    var total := price * float(n)
+    player["cash"] = float(player.get("cash", 0.0)) + total
+    chip_state()["warehouse"][id] = have - n
+    chip_state()["sold_month"] = int(chip_state().get("sold_month", 0)) + n
+    chip_state()["sold"] = int(chip_state().get("sold", 0)) + n
+    chip_state()["earned"] = float(chip_state().get("earned", 0.0)) + total - chip_unit_cost(id) * float(n)
+    var buyer := String(rivals[randi() % rivals.size()].get("name", "a rival")) if not rivals.is_empty() else "other miners"
+    _rgn_news("%s buys %d %s miners from %s." % [buyer, n, String(m["name"]), String(player.get("name", "you"))])
+    return "Sold %d %s miners for %s (%s each); %s was the biggest buyer." % [n, String(m["name"]), _rgn_money(total), _rgn_money(price), buyer]
+
+func chip_value() -> float:
+    var t := 0.0
+    for m in chip_models():
+        t += float(chip_warehouse(String((m as Dictionary)["id"]))) * chip_market_price(String((m as Dictionary)["id"])) * 0.7
+    for b in chip_state().get("batches", []):
+        t += float((b as Dictionary)["count"]) * chip_market_price(String((b as Dictionary)["id"])) * 0.7
+    return t
+
+## Time passes for the lab: payroll, design progress, the fab, deliveries.
+func _chip_advance(days: float) -> void:
+    var lab := chip_state()
+    if lab.is_empty() or days <= 0.0:
+        return
+    lab["days"] = float(lab.get("days", 0.0)) + days
+    while float(lab["days"]) >= 30.0:
+        lab["days"] = float(lab["days"]) - 30.0
+        lab["sold_month"] = 0
+    var p := chip_project()
+    if not p.is_empty():
+        var pay := float(CHIPS.TEAMS[String(p["team"])]["month_cost"]) * days / 30.0
+        player["cash"] = float(player.get("cash", 0.0)) - pay
+        p["spent"] = float(p["spent"]) + pay
+        career_state()["year_profit"] = float(career_state()["year_profit"]) - pay
+        match String(p["stage"]):
+            "design":
+                var before := CHIPS.phase_at(float(p["progress"]))
+                p["progress"] = minf(1.0, float(p["progress"]) + days / maxf(1.0, float(p["design_days"])))
+                var after := CHIPS.phase_at(float(p["progress"]))
+                if String(after["id"]) != String(before["id"]):
+                    if String(after["id"]) == "tapeout":
+                        p["stage"] = "tapeout"
+                        var t := "%s is ready to tape out. Pay for the mask set (%s) in the chip lab (F9)." % [String(p["name"]), _rgn_money(float(CHIPS.node(String(p["node"]))["nre"]))]
+                        _rgn_news(t)
+                        _clock_alert(t, "toast")
+                    else:
+                        _rgn_news("%s: %s done, %s begins." % [String(p["name"]), String(before["name"]), String(after["name"]).to_lower()])
+            "fab":
+                p["fab_days"] = float(p["fab_days"]) - days
+                if float(p["fab_days"]) <= 0.0:
+                    var roll := chip_roll_override if chip_roll_override >= 0.0 else chip_rng.randf()
+                    var roll2 := chip_roll2_override if chip_roll2_override >= 0.0 else chip_rng.randf()
+                    var result := CHIPS.bring_up(float(p["chance"]), roll, roll2)
+                    p["result"] = result
+                    if result == "pass":
+                        _chip_ship("%s passes bring-up on the first try" % String(p["name"]) if int(p["respins"]) == 0 else "%s works after the respin" % String(p["name"]))
+                    else:
+                        p["stage"] = "bringup"
+                        var t2 := ("BRING-UP: %s has a minor bug: it hashes, but %.0f%% less efficiently. Ship it as is, or pay for a metal-layer respin (F9)." % [String(p["name"]), (CHIPS.SHIP_AS_IS_JTH - 1.0) * 100.0]) if result == "minor" else ("BRING-UP: %s has a major bug: the chip doesn't hash. A full respin is needed, or shelve it (F9)." % String(p["name"]))
+                        _rgn_news(t2)
+                        _clock_alert(t2, "toast")
+    var batches: Array = lab["batches"]
+    for b in batches.duplicate():
+        b["days"] = float(b["days"]) - days
+        if float(b["days"]) <= 0.0:
+            batches.erase(b)
+            var wh: Dictionary = lab["warehouse"]
+            wh[String(b["id"])] = int(wh.get(String(b["id"]), 0)) + int(b["count"])
+            var m := chip_model(String(b["id"]))
+            var msg := "Production batch ready: %d %s miners." % [int(b["count"]), String(m.get("name", "?"))]
+            if bool(lab.get("auto_install", true)):
+                msg += " " + chip_install(String(b["id"]))
+            _rgn_news(msg)
+
+func _v226_after_settle(days: float) -> void:
+    if player.is_empty() or days <= 0.0:
+        return
+    var st := pool_state()
+    if not st.is_empty():
+        st["days"] = float(st.get("days", 0.0)) + days
+        while float(st["days"]) >= 30.0:
+            st["days"] = float(st["days"]) - 30.0
+            _pool_month()
+    _chip_advance(days)
+    _pm_advance(days)
+    # Tell the player once when each business becomes possible.
+    if not pool_open() and not bool(player.get("hint_pool", false)) and bool(pool_requirements()["ok"]):
+        player["hint_pool"] = true
+        _clock_alert("NEW: you can now run your own MINING POOL. Other miners pay you a fee to mine with you. Press F8 (or MENU > MINING POOL).", "toast")
+    if not chip_lab_open() and not bool(player.get("hint_chip", false)) and bool(chip_requirements()["ok"]):
+        player["hint_chip"] = true
+        _clock_alert("NEW: your company is big enough to DESIGN ITS OWN MINING CHIP. Press F9 (or MENU > CHIP LAB).", "toast")
+
+
+# --- v0.226 the mining pool market -------------------------------------------
+# Eight rival pools with their own payout schemes, fees and incentives. Market
+# share follows where hashrate actually goes: each pool keeps a loyal base,
+# the shopping miners drift toward the most appealing pools every month, and
+# every company's fleet (yours and each rival's) points at one pool.
+
+const PMARKET = preload("res://systems/pool_market.gd")
+var pm_rng := RandomNumberGenerator.new()
+## Tests: no random market events, and a fixed PPLNS luck (-1 = random).
+var pm_events_off := false
+var pm_luck_override := -1.0
+
+func pm_state() -> Dictionary:
+    if player.is_empty():
+        return {}
+    if not player.has("pool_market"):
+        var pools := {}
+        for p in PMARKET.POOLS:
+            pools[String(p["id"])] = {"fee": float(p["fee"]), "rep": float(p["rep"]), "shop_th": 0.0, "hist": [], "th": 0.0, "promo": 0}
+        player["pool_market"] = {"pools": pools, "joined": PMARKET.DEFAULT, "joined_day": 0.0, "days": 0.0, "luck": 1.0,
+            "news": [], "moves": [], "base_sum": 0.0, "months": 0}
+        var st: Dictionary = player["pool_market"]
+        pm_rng.seed = hash(String(player.get("name", "")) + "pools")
+        # Rival fleets start where their size says: the big ones on the big pools.
+        for i in range(rivals.size()):
+            var r: Dictionary = rivals[i]
+            if not r.has("pool"):
+                r["pool"] = String(PMARKET.POOLS[i % 4]["id"])
+        var total := 0.0
+        for id in pools:
+            total += _pm_appeal(String(id))
+        st["base_sum"] = total
+        var shop := network_hashrate_th * POOL.ADDRESSABLE
+        for id in pools:
+            (pools[id] as Dictionary)["shop_th"] = shop * _pm_appeal(String(id)) / total
+        _pm_tally()
+        for id in pools:
+            (pools[id] as Dictionary)["hist"] = [float((pools[id] as Dictionary)["th"]) / maxf(1.0, network_hashrate_th)]
+    return player["pool_market"] as Dictionary
+
+func pm_info(id: String) -> Dictionary:
+    return PMARKET.info(id)
+
+func _pm_appeal(id: String) -> float:
+    var info := PMARKET.info(id)
+    var p: Dictionary = (player["pool_market"]["pools"] as Dictionary)[id]
+    var size := float(p.get("th", 0.0))
+    if size <= 0.0:
+        size = network_hashrate_th * float(info["base"])
+    var a := POOL.appeal(String(info["scheme"]), float(p["fee"]), String(info["tier"]), float(p["rep"]), size)
+    var inc: Dictionary = info["incentive"]
+    if String(inc["kind"]) == "bonus":
+        a *= 1.0 + float(inc["amount"]) * 0.12
+    elif String(inc["kind"]) == "loyalty":
+        a *= 1.04
+    elif String(inc["kind"]) == "promo" or int(p.get("promo", 0)) > 0:
+        a *= 1.06
+    return a
+
+## The rival pools' combined pull, scaled so today's market is the
+## incumbent strength the pool rules were tuned on.
+func _pm_rival_pull() -> float:
+    var st := pm_state()
+    if st.is_empty() or float(st["base_sum"]) <= 0.0:
+        return POOL.INCUMBENTS
+    var total := 0.0
+    for id in st["pools"]:
+        total += _pm_appeal(String(id))
+    return POOL.INCUMBENTS * total / float(st["base_sum"])
+
+func pool_target_th(app: float, war: float = 1.0) -> float:
+    return network_hashrate_th * POOL.ADDRESSABLE * app / (app + _pm_rival_pull() * war)
+
+func _pm_rival_th(idx: int) -> float:
+    var th := 0.0
+    for raw in (rivals[idx] as Dictionary).get("asic_lots", []):
+        th += float((raw as Dictionary)["count"]) * float((raw as Dictionary)["th"])
+    return th
+
+func _pm_own_pool_th() -> float:
+    var st := pool_state()
+    return float(st.get("member_th", 0.0)) + pool_own_th() if not st.is_empty() else 0.0
+
+## Each pool's hashrate: its loyal base, the shopping miners it holds, and
+## the company fleets pointed at it.
+func _pm_tally() -> void:
+    var st: Dictionary = player["pool_market"]
+    var pools: Dictionary = st["pools"]
+    var net := network_hashrate_th
+    var fleets := {}
+    var fleet_total := 0.0
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if bool(r.get("merged", false)):
+            continue
+        var th := _pm_rival_th(i)
+        var id := String(r.get("pool", PMARKET.DEFAULT))
+        fleets[id] = float(fleets.get(id, 0.0)) + th
+        fleet_total += th
+    var mine := 0.0 if pool_open() else _hashrate_th()
+    var joined := String(st["joined"])
+    if not pool_open():
+        fleets[joined] = float(fleets.get(joined, 0.0)) + mine
+    var shop_total := 0.0
+    for id in pools:
+        shop_total += float((pools[id] as Dictionary)["shop_th"])
+    var locked := maxf(0.0, net * (1.0 - PMARKET.SOLO) - shop_total - fleet_total - mine - _pm_own_pool_th())
+    var base_total := 0.0
+    for p in PMARKET.POOLS:
+        base_total += float(p["base"])
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = pools[id]
+        row["th"] = locked * float(p["base"]) / base_total + float(row["shop_th"]) + float(fleets.get(id, 0.0))
+
+func _pm_advance(days: float) -> void:
+    var st := pm_state()
+    if st.is_empty():
+        return
+    st["days"] = float(st["days"]) + days
+    while float(st["days"]) >= 30.0:
+        st["days"] = float(st["days"]) - 30.0
+        _pm_month()
+
+func _pm_news(line: String) -> void:
+    var st := pm_state()
+    var news: Array = st["news"]
+    news.push_front(line)
+    while news.size() > 10:
+        news.pop_back()
+    _rgn_news("POOLS: " + line)
+
+func _pm_month() -> void:
+    var st := pm_state()
+    var pools: Dictionary = st["pools"]
+    st["months"] = int(st["months"]) + 1
+    # The shopping miners move a third of the way toward where appeal puts them.
+    var shop := network_hashrate_th * POOL.ADDRESSABLE
+    var own_app := 0.0
+    var ps := pool_state()
+    if not ps.is_empty():
+        own_app = POOL.appeal(String(ps["scheme"]), float(ps["fee"]), String(ps["tier"]), float(ps["rep"]), _pm_own_pool_th())
+    var scale := POOL.INCUMBENTS / maxf(0.001, float(st["base_sum"]))
+    var pull_total := own_app
+    for id in pools:
+        pull_total += _pm_appeal(String(id)) * scale
+    for id in pools:
+        var row: Dictionary = pools[id]
+        var target := shop * _pm_appeal(String(id)) * scale / maxf(0.001, pull_total)
+        row["shop_th"] = float(row["shop_th"]) + (target - float(row["shop_th"])) * POOL.DRIFT
+    if not pm_events_off:
+        _pm_events()
+        if pm_rng.randf() < 0.35:
+            _pm_host_move()
+    _pm_rival_moves()
+    _pm_tally()
+    # PPLNS luck for the month, on the pool your fleet uses.
+    var joined := String(st["joined"])
+    var info := PMARKET.info(joined)
+    st["luck"] = 1.0
+    if not pool_open() and String(info.get("scheme", "")) == "pplns":
+        var lam := POOL.expected_blocks(float((pools[joined] as Dictionary)["th"]), network_hashrate_th)
+        st["luck"] = pm_luck_override if pm_luck_override >= 0.0 else clampf(float(POOL.poisson(lam, pm_rng)) / maxf(0.001, lam), 0.5, 1.6)
+    for id in pools:
+        var row: Dictionary = pools[id]
+        var hist: Array = row["hist"]
+        hist.append(float(row["th"]) / maxf(1.0, network_hashrate_th))
+        while hist.size() > 13:
+            hist.pop_front()
+        row["promo"] = maxi(0, int(row.get("promo", 0)) - 1)
+        var base := float(PMARKET.info(String(id))["rep"])
+        row["rep"] = float(row["rep"]) + clampf(base - float(row["rep"]), -1.0, 1.5)
+
+func _pm_events() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = pools[id]
+        var share := float(row["th"]) / maxf(1.0, network_hashrate_th)
+        var tier: Dictionary = POOL.tier(String(p["tier"]))
+        if pm_rng.randf() < float(tier["ddos"]) * 0.5:
+            row["rep"] = maxf(20.0, float(row["rep"]) - 8.0)
+            row["shop_th"] = float(row["shop_th"]) * 0.85
+            _pm_news("%s went down for a day after a DDoS attack. Miners are pointing their machines elsewhere." % String(p["name"]))
+        elif share > 0.30 and pm_rng.randf() < 0.35:
+            row["rep"] = maxf(20.0, float(row["rep"]) - 4.0)
+            _pm_news("%s now finds %.0f%% of all blocks. Developers warn about centralization, and some miners leave on principle." % [String(p["name"]), share * 100.0])
+        else:
+            var hist: Array = row["hist"]
+            if hist.size() >= 4 and float(hist[hist.size() - 1]) < float(hist[hist.size() - 4]) - 0.008 and pm_rng.randf() < 0.3 and not bool(p.get("fixed", false)):
+                var floor_fee := 0.0 if String(p["scheme"]) == "pplns" else 1.2
+                if float(row["fee"]) - 0.3 >= floor_fee:
+                    row["fee"] = snappedf(float(row["fee"]) - 0.3, 0.1)
+                    _pm_news("Losing hashrate, %s cuts its fee to %.1f%%." % [String(p["name"]), float(row["fee"])])
+            elif share > 0.2 and pm_rng.randf() < 0.05 and not bool(p.get("fixed", false)):
+                row["fee"] = snappedf(float(row["fee"]) + 0.2, 0.1)
+                _pm_news("%s raises its fee to %.1f%%, betting its size keeps members." % [String(p["name"]), float(row["fee"])])
+            elif pm_rng.randf() < 0.02:
+                row["promo"] = 3
+                _pm_news("%s launches a promotion: 0.5 points off the fee for new members for three months." % String(p["name"]))
+
+## Shopping hashrate also moves in lumps: a hosting firm takes its clients'
+## machines to the pool that pays them best.
+func _pm_host_move() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    var best := ""
+    var best_score := -INF
+    for id in pools:
+        var sc := _pm_score(String(id)) + pm_rng.randf_range(-0.5, 0.5)
+        if sc > best_score:
+            best_score = sc
+            best = String(id)
+    var ids: Array = pools.keys()
+    var from := String(ids[pm_rng.randi() % ids.size()])
+    if from == best or float((pools[from] as Dictionary)["shop_th"]) <= 0.0:
+        return
+    var amount := minf(float((pools[from] as Dictionary)["shop_th"]) * 0.5, network_hashrate_th * pm_rng.randf_range(0.003, 0.012))
+    (pools[from] as Dictionary)["shop_th"] = float((pools[from] as Dictionary)["shop_th"]) - amount
+    (pools[best] as Dictionary)["shop_th"] = float((pools[best] as Dictionary)["shop_th"]) + amount
+    _pm_news("%s moves %s of client machines from %s to %s." % [String(PMARKET.HOSTS[pm_rng.randi() % PMARKET.HOSTS.size()]), hr_text(amount),
+        String(PMARKET.info(from)["name"]), String(PMARKET.info(best)["name"])])
+
+## Rival companies weigh their pool's pay and steadiness, and some move.
+func _pm_rival_moves() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if bool(r.get("merged", false)) or (not pm_events_off and pm_rng.randf() > 0.15):
+            continue
+        var cur := String(r.get("pool", PMARKET.DEFAULT))
+        var best := cur
+        var best_score := _pm_score(cur)
+        for id in pools:
+            var sc := _pm_score(String(id))
+            if sc > best_score + 0.4:
+                best = String(id)
+                best_score = sc
+        if best != cur:
+            r["pool"] = best
+            _pm_news("%s moves its fleet (%s) from %s to %s." % [String(r["name"]), hr_text(_pm_rival_th(i)), String(PMARKET.info(cur)["name"]), String(PMARKET.info(best)["name"])])
+
+## A big fleet's view of a pool: net pay in points, steadier pay worth a bit.
+func _pm_score(id: String) -> float:
+    var info := PMARKET.info(id)
+    var row: Dictionary = (pm_state()["pools"] as Dictionary)[id]
+    var inc: Dictionary = info["incentive"]
+    var pay := 100.0 - float(row["fee"]) + (float(inc["amount"]) if String(inc["kind"]) == "bonus" else 0.0)
+    if String(inc["kind"]) == "loyalty":
+        pay += float(inc["amount"]) * 0.5
+    var steady := 0.0 if String(info["scheme"]) == "pplns" else 0.6
+    return pay + steady + (float(row["rep"]) - 70.0) * 0.03
+
+## What your fleet pays and earns in a pool, right now (or if you joined today).
+func pm_terms(id: String, as_new: bool = false) -> Dictionary:
+    var st := pm_state()
+    var info := PMARKET.info(id)
+    var row: Dictionary = (st["pools"] as Dictionary)[id]
+    var days := 0.0 if as_new or String(st["joined"]) != id else elapsed_campaign_days - float(st["joined_day"])
+    var promo := 1.0 if int(row.get("promo", 0)) > 0 and (as_new or days < 90.0) else 0.0
+    var e := PMARKET.effective(float(row["fee"]), info["incentive"], days, promo)
+    var luck := float(st["luck"]) if not as_new and String(st["joined"]) == id else 1.0
+    e["mult"] = PMARKET.revenue_mult(float(e["fee"]), float(e["bonus"])) * luck
+    e["luck"] = luck
+    e["day_usd"] = _pm_base_btc_day() * btc_price * float(e["mult"]) / luck
+    return e
+
+func _pm_base_btc_day() -> float:
+    return super._btc_per_day()
+
+## Your fleet's earnings follow the pool it mines in. Your own pool keeps
+## the fee in house, and the books are on the pool desk.
+func pm_revenue_mult() -> float:
+    if player.is_empty() or not player.has("pool_market") or pool_open():
+        return 1.0
+    return float(pm_terms(String(player["pool_market"]["joined"]))["mult"])
+
+func _btc_per_day() -> float:
+    return super._btc_per_day() * pm_revenue_mult()
+
+func pm_join(id: String) -> String:
+    var st := pm_state()
+    if pool_open():
+        return "Your fleet mines in your own pool, %s." % String(pool_state()["name"])
+    var info := PMARKET.info(id)
+    if info.is_empty():
+        return "No such pool."
+    if String(st["joined"]) == id:
+        return "Your fleet already mines in %s." % String(info["name"])
+    var old := String(PMARKET.info(String(st["joined"]))["name"])
+    st["joined"] = id
+    st["joined_day"] = elapsed_campaign_days
+    st["luck"] = 1.0
+    _pm_tally()
+    var t := pm_terms(id)
+    return "Your fleet now mines in %s (was %s): %s payouts, you pay %.1f%%%s." % [String(info["name"]), old,
+        String(POOL.scheme(String(info["scheme"]))["name"]), float(t["fee"]),
+        ", plus %.1f%% bonus" % float(t["bonus"]) if float(t["bonus"]) > 0.0 else ""]
+
+## The market, biggest first: every pool, yours, and solo miners.
+func pm_rows() -> Array:
+    var st := pm_state()
+    if st.is_empty():
+        return []
+    _pm_tally()
+    var net := maxf(1.0, network_hashrate_th)
+    var out: Array = []
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = (st["pools"] as Dictionary)[id]
+        var hist: Array = row["hist"]
+        var share := float(row["th"]) / net
+        var then := float(hist[maxi(0, hist.size() - 4)]) if not hist.is_empty() else share
+        var fleets: Array = []
+        for r in rivals:
+            if not bool((r as Dictionary).get("merged", false)) and String((r as Dictionary).get("pool", "")) == id:
+                fleets.append(String((r as Dictionary)["name"]))
+        out.append({"id": id, "name": String(p["name"]), "scheme": String(p["scheme"]), "fee": float(row["fee"]), "tier": String(p["tier"]),
+            "rep": float(row["rep"]), "th": float(row["th"]), "share": share, "delta": (share - then) * 100.0, "color": p["color"],
+            "incentive": PMARKET.incentive_text(p["incentive"]) + (" + promo: 0.5 pts off for new members" if int(row.get("promo", 0)) > 0 else ""),
+            "pitch": String(p["pitch"]), "fleets": fleets, "mine": not pool_open() and String(st["joined"]) == id, "yours": false})
+    if pool_open():
+        var ps := pool_state()
+        var th := _pm_own_pool_th()
+        out.append({"id": "yours", "name": String(ps["name"]) + " (yours)", "scheme": String(ps["scheme"]), "fee": float(ps["fee"]), "tier": String(ps["tier"]),
+            "rep": float(ps["rep"]), "th": th, "share": th / net, "delta": 0.0, "color": Color("ffd84a"), "incentive": "your pool",
+            "pitch": "Your own pool: your fleet mines here and members pay you the fee.", "fleets": [], "mine": true, "yours": true})
+    out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["th"]) > float(b["th"]))
+    var pooled := 0.0
+    for r in out:
+        pooled += float(r["th"])
+    out.append({"id": "solo", "name": "Solo & tiny pools", "scheme": "", "fee": 0.0, "tier": "", "rep": 0.0, "th": maxf(0.0, net - pooled),
+        "share": maxf(0.0, net - pooled) / net, "delta": 0.0, "color": Color("5a636c"), "incentive": "", "pitch": "", "fleets": [], "mine": false, "yours": false})
+    return out
+
+func pm_joined_name() -> String:
+    if pool_open():
+        return String(pool_state()["name"])
+    return String(PMARKET.info(String(pm_state().get("joined", PMARKET.DEFAULT)))["name"])
+
+func _shop_pool_entries() -> Array:
+    var out: Array = []
+    if pm_state().is_empty():
+        return out
+    for r in pm_rows():
+        var id := String(r["id"])
+        if id == "solo":
+            continue
+        var specs: Array = [
+            ["Payouts", String(POOL.scheme(String(r["scheme"]))["name"])],
+            ["Fee", "%.1f%%" % float(r["fee"])],
+            ["Incentive", String(r["incentive"])],
+            ["Servers", String(POOL.tier(String(r["tier"]))["name"])],
+            ["Hashrate", hr_text(float(r["th"]))],
+            ["Market share", "%.1f%%  %s (3 months)" % [float(r["share"]) * 100.0, PMARKET.trend_text(float(r["delta"]))]],
+            ["Blocks a month", "about %.0f" % (float(r["share"]) * POOL.BLOCKS_PER_MONTH)],
+            ["Reputation", "%d / 100" % int(r["rep"])],
+        ]
+        var actions: Array = []
+        var desc := String(r["pitch"])
+        var lock := ""
+        if not bool(r["yours"]):
+            var t := pm_terms(id, not bool(r["mine"]))
+            specs.append(["Your fleet would earn", "%s a day  (%+.1f%% vs a 2%% fee)" % [_v193_short(float(t["day_usd"])), (float(t["mult"]) / float(t["luck"]) - 1.0) * 100.0]])
+            if not (r["fleets"] as Array).is_empty():
+                specs.append(["Company fleets here", ", ".join(r["fleets"])])
+            if bool(r["mine"]):
+                actions.append({"label": "YOUR FLEET MINES HERE", "op": "pool_join", "arg": 0, "enabled": false})
+            else:
+                actions.append({"label": "MOVE MY FLEET HERE", "op": "pool_join", "arg": 0, "enabled": not pool_open()})
+                if pool_open():
+                    lock = "Your fleet mines in your own pool."
+            desc += " " + String(POOL.scheme(String(r["scheme"]))["blurb"])
+        actions.append({"label": "MARKET SHARE", "op": "open_pool_market", "arg": 0, "enabled": true})
+        out.append({"key": "pool:%s" % id, "kind": "pool", "id": id, "cat": "POOLS", "name": String(r["name"]), "price": 0.0,
+            "art": "pool", "color": r["color"], "share": float(r["share"]), "fee": float(r["fee"]),
+            "tag": "%s  •  %.1f%% fee  •  %.1f%% of hashrate" % [String(POOL.scheme(String(r["scheme"]))["name"]), float(r["fee"]), float(r["share"]) * 100.0],
+            "specs": specs, "desc": desc, "lock": lock, "needs": "", "next": "",
+            "owned": "Your fleet mines here." if bool(r["mine"]) else ("" if not bool(r["yours"]) else "Your pool."), "owned_count": 1 if bool(r["mine"]) else 0, "actions": actions})
+    return out

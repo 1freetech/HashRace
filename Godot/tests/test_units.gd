@@ -71,7 +71,8 @@ func _run() -> void:
 		_fail("no UNITS button in the MENU drawer")
 		return
 	for child in drawer.get_children():
-		if child is Button and child != button and absf((child as Button).position.y - button.position.y) < 30.0:
+		# Buttons may share a row (half width) but never cover each other.
+		if child is Button and child != button and Rect2((child as Button).position, (child as Button).size).grow(-1.0).intersects(Rect2(button.position, button.size).grow(-1.0)):
 			_fail("UNITS overlaps %s" % (child as Button).text)
 			return
 		if child is Button and (child as Button).position.y + 36.0 > drawer.size.y:
