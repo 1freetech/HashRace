@@ -44,7 +44,7 @@ const ENERGY_ART := {"gas_turbine": "gas_turbine", "hydro_turbine": "hydro_turbi
 const DRAWN := ["asic_air", "asic_hydro", "asic_immersion", "microturbine", "immersion_tank", "pump_skid",
     "transformer_1mw", "transformer_5mw", "fire_system", "warehouse", "core_switch", "fiber", "monitoring",
     "repair_lab", "spares", "thermal_camera", "semi_deal", "security", "wind_farm", "pdu",
-    "land_site", "land_lot", "company"]
+    "land_site", "land_lot", "company", "pool"]
 
 ## Chassis colours by maker: [body, accent].
 const MAKER_COLORS := {
@@ -120,6 +120,7 @@ static func draw_item(c: CanvasItem, rect: Rect2, entry: Dictionary, t: float = 
         "land_site": _land_site(c, entry, t)
         "land_lot": _land_lot(c, entry, t)
         "company": _company(c, entry, t)
+        "pool": _pool(c, entry, t)
         _: _crate_fallback(c)
     if entry.has("condition") and art.begins_with("asic_"):
         _wear(c, float(entry["condition"]))
@@ -1045,3 +1046,31 @@ static func _company(c: CanvasItem, entry: Dictionary, t: float) -> void:
     var x := 240.0 - fmod(t * 30.0, 300.0)
     _text(c, Vector2(x, 165.0), tick, 10, Color("64ff8c") if up else Color("ff5a5a"))
     _text(c, Vector2(x + 300.0, 165.0), tick, 10, Color("64ff8c") if up else Color("ff5a5a"))
+
+
+## A mining pool: its server racks and a ring showing its share of hashrate.
+static func _pool(c: CanvasItem, entry: Dictionary, t: float) -> void:
+    var col: Color = entry.get("color", Color("7fe3ff"))
+    var share := clampf(float(entry.get("share", 0.1)), 0.0, 1.0)
+    c.draw_rect(Rect2(0.0, 0.0, 240.0, 170.0), Color("0f161d"))
+    _shadow(c, 70.0, 150.0, 60.0)
+    # Two server racks with blinking share lights.
+    for k in range(2):
+        var x := 22.0 + k * 52.0
+        c.draw_rect(Rect2(x, 34.0, 44.0, 114.0), Color("2a333c"))
+        c.draw_rect(Rect2(x + 2.0, 36.0, 40.0, 110.0), Color("161d24"))
+        for u in range(9):
+            var y := 40.0 + u * 12.0
+            c.draw_rect(Rect2(x + 4.0, y, 36.0, 9.0), Color("232c35"))
+            var on := fmod(float(u * 7 + k * 3) + floorf(t * 4.0), 5.0) < 3.0
+            c.draw_rect(Rect2(x + 30.0, y + 3.0, 4.0, 3.0), col if on else col.darkened(0.6))
+            c.draw_rect(Rect2(x + 7.0, y + 3.0, 14.0, 2.0), Color("3c4752"))
+    # Share ring.
+    var centre := Vector2(178.0, 82.0)
+    c.draw_arc(centre, 40.0, 0.0, TAU, 48, Color("26313a"), 14.0)
+    c.draw_arc(centre, 40.0, -PI / 2.0, -PI / 2.0 + TAU * maxf(share, 0.01), 48, col, 14.0)
+    _text(c, centre + Vector2(-22.0, 5.0), "%.1f%%" % (share * 100.0), 12, Color("e8f1f8"))
+    # Hash lines streaming into the rack.
+    for i in range(4):
+        var px := fmod(t * 60.0 + i * 30.0, 120.0)
+        c.draw_rect(Rect2(240.0 - px, 152.0 + (i % 2) * 6.0, 10.0, 2.0), col.darkened(0.2))

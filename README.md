@@ -46,6 +46,7 @@ v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tan
 
 v0.226 lets you run your own mining pool and design your own mining chip. Both use quick setups, ★ recommended choices and a live preview of what you'll get, and explain the real process in plain words:
 - **Mining pool (F8).** Other miners point their hashrate at your servers and you keep a fee. Choose a payout scheme (PPLNS, PPS+ or FPPS: who carries the block luck), a fee and servers. Then watch members arrive, and see blocks found against blocks expected each month. Expect DDoS attacks, hosting firms joining, fee wars and orphaned blocks.
+- **Choose your mining pool (SHOP, or the F8 desk).** Eight rival pools have their own payout schemes, fees and incentives: fee-free months, loyalty rebates, transaction-fee bonuses and merge mining. Where your fleet mines changes what it earns. Market share moves month by month as miners, hosting firms and rival fleets switch pools, and pools cut fees, run promotions, go down in attacks and draw centralization worries.
 - **Chip lab (F9).** Design a mining ASIC in five choices: process node, design focus, cooling, team and verification. Follow it through RTL design, tape-out and the fab to bring-up, where a bug means shipping it slower or paying for a respin. Then build miners at well under market price, install them or sell them to other miners.
 
 See docs/MINING_POOL_AND_CHIPS.md.

@@ -91,10 +91,11 @@ func build(owner_world: Node, title_text: String, border: Color, tabs: Array, ke
     summary = _label(panel, Vector2(22.0, 48.0), Vector2(1360.0, 24.0), 16, CYAN)
     var x := 22.0
     for t in tabs:
-        var b := _button(panel, String(t[1]), Vector2(x, 80.0), Vector2(240.0, 32.0), set_tab.bind(String(t[0])))
+        var w := maxf(240.0, 12.0 * float(String(t[1]).length()) + 24.0)
+        var b := _button(panel, String(t[1]), Vector2(x, 80.0), Vector2(w, 32.0), set_tab.bind(String(t[0])))
         b.toggle_mode = true
         tab_buttons[String(t[0])] = b
-        x += 248.0
+        x += w + 8.0
     if tab == "" and not tabs.is_empty():
         tab = String(tabs[0][0])
     _button(panel, "CLOSE  [%s]" % key_text, Vector2(1236.0, 12.0), Vector2(150.0, 34.0), close)

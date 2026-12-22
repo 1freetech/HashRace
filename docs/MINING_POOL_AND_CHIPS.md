@@ -46,6 +46,38 @@ Members move about a third of the way toward where your settings put them each m
 
 **Your own machines mine in the pool.** Their earnings don't change, but they make the pool bigger and its luck smoother. The pool adds about two years of its average monthly profit to your company's value.
 
+## Choose your mining pool (SHOP > CHOOSE YOUR MINING POOL, or the pool desk's tab)
+
+Eight rival pools share the network with your own. Each has its own payout scheme, fee, servers and incentive:
+
+| Pool | Payouts | Fee | Incentive |
+|---|---|---|---|
+| Ironvault Pool | FPPS | 2.5% | none: the biggest and smoothest |
+| Lantern Mining Pool | PPS+ | 2.0% (locked) | none: where your fleet starts |
+| Stratum Nine | FPPS | 1.6% | 90 days fee-free for new members |
+| Meridian Hash | FPPS | 2.8% | +1.5% extra reward from better block templates |
+| Copperhash | PPLNS | 0.9% | none |
+| OpenHash Collective | PPLNS | 0% | none: non-custodial, small, basic servers |
+| Halcyon Pool | PPS+ | 2.2% | 0.6-point fee rebate after six months |
+| Granite Pool | FPPS | 3.0% | +1.0% from merge mining |
+
+**Where your fleet mines changes what it earns.** The game's mining revenue has always been net of a 2% pool fee, so Lantern changes nothing. A cheaper fee or a bonus earns more and a dearer pool earns less. PPLNS pools pay by luck, so a month can swing either way, and the smaller the pool, the bigger the swing. Moving your fleet is free and takes effect at once. While you run your own pool, your fleet mines there.
+
+**Market share follows where hashrate actually goes.** Every month:
+
+- **Loyal hashrate stays put:** most of the network (big farms on long contracts) stays with its pool.
+- **Shopping miners move:** about 8% of the network drifts a third of the way toward the most appealing pools, judged by scheme, fee, servers, reputation and size. Your own pool competes for the same miners.
+- **Company fleets switch:** every company's fleet points at one pool, and a rival moves its whole fleet when another pool pays clearly more.
+- **Hosting firms move in lumps:** they shift their clients' machines in blocks of several EH/s.
+- **Pools react:**
+  - one that keeps losing share cuts its fee
+  - a big one may raise its fee
+  - one may launch a promotion
+  - DDoS outages cost members
+  - a pool near 30% of all blocks draws centralization worries and loses miners
+
+The market tab shows each pool's share, hashrate and three-month trend, plus a feed of where hashrate moved. A ★ marks the pool that pays your fleet the most. In the shop, each pool's card shows its terms and what your fleet would earn there.
+
 ## Chip lab (F9, or MENU > CHIP LAB)
 
 **To open a lab** you need a company value of $20M and $2M. Then you design a chip in five choices:

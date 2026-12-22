@@ -321,7 +321,8 @@ func _init(world_node: Node) -> void:
         b.focus_mode = Control.FOCUS_NONE
         b.custom_minimum_size = Vector2(176.0, 44.0)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        b.add_theme_font_size_override("font_size", 15)
+        b.add_theme_font_size_override("font_size", 15 if String(row[1]).length() < 16 else 11)
+        b.clip_text = true
         b.pressed.connect(set_category.bind(String(row[0])))
         _style_cat(b, row[2], false)
         cat_box.add_child(b)
@@ -357,7 +358,7 @@ func _init(world_node: Node) -> void:
     board.pressed.connect(_open_board)
     panel.add_child(board)
     count_label = _label(panel, Vector2(22.0, 42.0), Vector2(200.0, 18.0), 12, Color("9aa6b0"))
-    var hint := _label(panel, Vector2(16.0, 740.0), Vector2(176.0, 120.0), 12, Color("8a96a0"))
+    var hint := _label(panel, Vector2(16.0, 790.0), Vector2(176.0, 80.0), 12, Color("8a96a0"))
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     hint.text = "Arrows move, Tab changes category, P pins to compare, Esc closes."
     scroll = ScrollContainer.new()
@@ -584,7 +585,7 @@ func _show_detail(e: Dictionary) -> void:
     d_name.text = String(e["name"])
     d_cat.text = Data.category_label(String(e["cat"]))
     d_cat.add_theme_color_override("font_color", col)
-    d_price.text = "" if String(e["kind"]) == "sellback" or _price_text(e) == "YOURS" else _money(float(e["price"])) + (" each" if String(e["kind"]) in ["asic", "used"] else "")
+    d_price.text = "" if String(e["kind"]) in ["sellback", "pool"] or _price_text(e) == "YOURS" else _money(float(e["price"])) + (" each" if String(e["kind"]) in ["asic", "used"] else "")
     d_price.add_theme_color_override("font_color", col.lightened(0.15))
     for row in e.get("specs", []):
         var k := Label.new()
@@ -654,6 +655,10 @@ func act(key: String, op: String, arg: int) -> void:
         return
     if op == "open_leaderboard":
         _open_board()
+        return
+    if op == "open_pool_market":
+        close_catalog()
+        world.call("open_pool_desk", "market")
         return
     if op == "open_stock_desk":
         close_catalog()
@@ -1010,4 +1015,6 @@ func _price_text(e: Dictionary) -> String:
         return "SELL"
     if String(e["kind"]) == "company" and int(e.get("owned_count", 0)) > 0:
         return "YOURS"
+    if String(e["kind"]) == "pool":
+        return "YOUR FLEET" if int(e.get("owned_count", 0)) > 0 else "%.1f%% FEE" % float(e.get("fee", 0.0))
     return _money(float(e["price"]))

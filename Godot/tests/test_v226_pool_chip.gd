@@ -287,8 +287,65 @@ func _run() -> void:
 	if float(v["assets"]) <= 0.0:
 		_fail("company value")
 		return
+	# The pool market: eight rival pools and solo miners share the network.
+	world.set("pm_events_off", true)
+	world.set("pm_luck_override", 1.0)
+	var rows: Array = world.call("pm_rows")
+	var total_th := 0.0
+	var ext := 0
+	for r in rows:
+		total_th += float(r["th"])
+		if not String(r["id"]) in ["solo", "yours"]:
+			ext += 1
+	if ext != 8 or absf(total_th / float(world.get("network_hashrate_th")) - 1.0) > 0.01:
+		_fail("pool market should hold 8 pools and the whole network (%d pools, %.3f)" % [ext, total_th / float(world.get("network_hashrate_th"))])
+		return
+	if world.call("pool_open"):
+		if not String(world.call("pm_join", "openhash")).contains("own pool"):
+			_fail("with your own pool open, your fleet stays in it")
+			return
+		world.call("pool_shut_down")
+	if absf(float(world.call("pm_revenue_mult")) - 1.0) > 0.0001:
+		_fail("the default pool (2%% fee) must leave revenue unchanged: %.4f" % float(world.call("pm_revenue_mult")))
+		return
+	var btc_before := float(world.call("_btc_per_day"))
+	world.call("shop_buy", "pool:openhash", "pool_join", 0)
+	if String(world.call("pm_state")["joined"]) != "openhash" or float(world.call("_btc_per_day")) <= btc_before:
+		_fail("a no-fee pool should earn more")
+		return
+	world.call("pm_join", "ironvault")
+	if float(world.call("_btc_per_day")) >= btc_before:
+		_fail("a 2.5%% pool should earn less than a 2%% one")
+		return
+	# A pool that cuts its fee wins hashrate, and company fleets follow pay.
+	var pools: Dictionary = world.call("pm_state")["pools"]
+	var share_of := func(id: String) -> float:
+		for r in world.call("pm_rows"):
+			if String(r["id"]) == id:
+				return float(r["share"])
+		return 0.0
+	var before_share: float = share_of.call("copperhash")
+	(pools["copperhash"] as Dictionary)["fee"] = 0.2
+	var rivals_arr: Array = world.get("rivals")
+	(rivals_arr[0] as Dictionary)["pool"] = "granite"
+	for i in range(4):
+		world.call("_pm_month")
+	if float(share_of.call("copperhash")) <= before_share:
+		_fail("a fee cut should win hashrate")
+		return
+	if String((rivals_arr[0] as Dictionary)["pool"]) == "granite":
+		_fail("a rival fleet should leave a 3%% pool for one that pays more")
+		return
+	var pool_cards := 0
+	for e in world.call("shop_entries"):
+		if String(e["cat"]) == "POOLS":
+			pool_cards += 1
+	if pool_cards != 8:
+		_fail("the shop should list 8 pools, got %d" % pool_cards)
+		return
+	print("pool market ok: copperhash %.2f%% -> %.2f%%" % [before_share * 100.0, float(share_of.call("copperhash")) * 100.0])
 	# Both desks open and draw every tab.
-	for d in [["open_pool_desk", "pool_desk", ["pool", "settings", "how"]], ["open_chip_lab", "chip_lab", ["design", "production", "how"]]]:
+	for d in [["open_pool_desk", "pool_desk", ["pool", "settings", "market", "how"]], ["open_chip_lab", "chip_lab", ["design", "production", "how"]]]:
 		for t in d[2]:
 			world.call(String(d[0]), String(t))
 			await process_frame

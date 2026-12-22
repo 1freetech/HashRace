@@ -8912,6 +8912,7 @@ func shop_entries() -> Array:
     out.append_array(_shop_vehicle_entries())
     out.append_array(_shop_land_entries())
     out.append_array(_shop_company_entries())
+    out.append_array(_shop_pool_entries())
     var advice := shop_advice()
     for e in out:
         e["recommend"] = (e["key"] in advice["keys"])
@@ -9478,6 +9479,11 @@ func shop_buy(key: String, op: String, arg: int = 1) -> String:
             return ""
         "open_stock_desk":
             open_stock_desk()
+            return ""
+        "pool_join":
+            msg = pm_join(id)
+        "open_pool_market":
+            open_pool_desk("market")
             return ""
         _:
             msg = "Nothing to do."
@@ -12572,7 +12578,7 @@ func pool_preview(scheme_id: String, fee: float, tier_id: String) -> Dictionary:
     var own := pool_own_th()
     var app := POOL.appeal(scheme_id, fee, tier_id, rep, members + own)
     var war := 1.3 if int(st.get("fee_war", 0)) > 0 else 1.0
-    var target := POOL.target_th(app, network_hashrate_th, war)
+    var target := pool_target_th(app, war)
     var reward := pool_reward_usd()
     var fs := pool_fee_share()
     var basis := maxf(members, target * 0.5)
@@ -12666,7 +12672,7 @@ func _pool_month() -> void:
     var own := pool_own_th()
     var app := POOL.appeal(String(st["scheme"]), float(st["fee"]), String(st["tier"]), float(st["rep"]), float(st["member_th"]) + own)
     var war := 1.3 if int(st.get("fee_war", 0)) > 0 else 1.0
-    var target := POOL.target_th(app, network_hashrate_th, war)
+    var target := pool_target_th(app, war)
     st["member_th"] = maxf(0.0, float(st["member_th"]) + (target - float(st["member_th"])) * POOL.DRIFT)
     var tier: Dictionary = POOL.tier(String(st["tier"]))
     var down := 1.0
@@ -13101,6 +13107,7 @@ func _v226_after_settle(days: float) -> void:
             st["days"] = float(st["days"]) - 30.0
             _pool_month()
     _chip_advance(days)
+    _pm_advance(days)
     # Tell the player once when each business becomes possible.
     if not pool_open() and not bool(player.get("hint_pool", false)) and bool(pool_requirements()["ok"]):
         player["hint_pool"] = true
@@ -13108,3 +13115,384 @@ func _v226_after_settle(days: float) -> void:
     if not chip_lab_open() and not bool(player.get("hint_chip", false)) and bool(chip_requirements()["ok"]):
         player["hint_chip"] = true
         _clock_alert("NEW: your company is big enough to DESIGN ITS OWN MINING CHIP. Press F9 (or MENU > CHIP LAB).", "toast")
+
+
+# --- v0.226 the mining pool market -------------------------------------------
+# Eight rival pools with their own payout schemes, fees and incentives. Market
+# share follows where hashrate actually goes: each pool keeps a loyal base,
+# the shopping miners drift toward the most appealing pools every month, and
+# every company's fleet (yours and each rival's) points at one pool.
+
+const PMARKET = preload("res://systems/pool_market.gd")
+var pm_rng := RandomNumberGenerator.new()
+## Tests: no random market events, and a fixed PPLNS luck (-1 = random).
+var pm_events_off := false
+var pm_luck_override := -1.0
+
+func pm_state() -> Dictionary:
+    if player.is_empty():
+        return {}
+    if not player.has("pool_market"):
+        var pools := {}
+        for p in PMARKET.POOLS:
+            pools[String(p["id"])] = {"fee": float(p["fee"]), "rep": float(p["rep"]), "shop_th": 0.0, "hist": [], "th": 0.0, "promo": 0}
+        player["pool_market"] = {"pools": pools, "joined": PMARKET.DEFAULT, "joined_day": 0.0, "days": 0.0, "luck": 1.0,
+            "news": [], "moves": [], "base_sum": 0.0, "months": 0}
+        var st: Dictionary = player["pool_market"]
+        pm_rng.seed = hash(String(player.get("name", "")) + "pools")
+        # Rival fleets start where their size says: the big ones on the big pools.
+        for i in range(rivals.size()):
+            var r: Dictionary = rivals[i]
+            if not r.has("pool"):
+                r["pool"] = String(PMARKET.POOLS[i % 4]["id"])
+        var total := 0.0
+        for id in pools:
+            total += _pm_appeal(String(id))
+        st["base_sum"] = total
+        var shop := network_hashrate_th * POOL.ADDRESSABLE
+        for id in pools:
+            (pools[id] as Dictionary)["shop_th"] = shop * _pm_appeal(String(id)) / total
+        _pm_tally()
+        for id in pools:
+            (pools[id] as Dictionary)["hist"] = [float((pools[id] as Dictionary)["th"]) / maxf(1.0, network_hashrate_th)]
+    return player["pool_market"] as Dictionary
+
+func pm_info(id: String) -> Dictionary:
+    return PMARKET.info(id)
+
+func _pm_appeal(id: String) -> float:
+    var info := PMARKET.info(id)
+    var p: Dictionary = (player["pool_market"]["pools"] as Dictionary)[id]
+    var size := float(p.get("th", 0.0))
+    if size <= 0.0:
+        size = network_hashrate_th * float(info["base"])
+    var a := POOL.appeal(String(info["scheme"]), float(p["fee"]), String(info["tier"]), float(p["rep"]), size)
+    var inc: Dictionary = info["incentive"]
+    if String(inc["kind"]) == "bonus":
+        a *= 1.0 + float(inc["amount"]) * 0.12
+    elif String(inc["kind"]) == "loyalty":
+        a *= 1.04
+    elif String(inc["kind"]) == "promo" or int(p.get("promo", 0)) > 0:
+        a *= 1.06
+    return a
+
+## The rival pools' combined pull, scaled so today's market is the
+## incumbent strength the pool rules were tuned on.
+func _pm_rival_pull() -> float:
+    var st := pm_state()
+    if st.is_empty() or float(st["base_sum"]) <= 0.0:
+        return POOL.INCUMBENTS
+    var total := 0.0
+    for id in st["pools"]:
+        total += _pm_appeal(String(id))
+    return POOL.INCUMBENTS * total / float(st["base_sum"])
+
+func pool_target_th(app: float, war: float = 1.0) -> float:
+    return network_hashrate_th * POOL.ADDRESSABLE * app / (app + _pm_rival_pull() * war)
+
+func _pm_rival_th(idx: int) -> float:
+    var th := 0.0
+    for raw in (rivals[idx] as Dictionary).get("asic_lots", []):
+        th += float((raw as Dictionary)["count"]) * float((raw as Dictionary)["th"])
+    return th
+
+func _pm_own_pool_th() -> float:
+    var st := pool_state()
+    return float(st.get("member_th", 0.0)) + pool_own_th() if not st.is_empty() else 0.0
+
+## Each pool's hashrate: its loyal base, the shopping miners it holds, and
+## the company fleets pointed at it.
+func _pm_tally() -> void:
+    var st: Dictionary = player["pool_market"]
+    var pools: Dictionary = st["pools"]
+    var net := network_hashrate_th
+    var fleets := {}
+    var fleet_total := 0.0
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if bool(r.get("merged", false)):
+            continue
+        var th := _pm_rival_th(i)
+        var id := String(r.get("pool", PMARKET.DEFAULT))
+        fleets[id] = float(fleets.get(id, 0.0)) + th
+        fleet_total += th
+    var mine := 0.0 if pool_open() else _hashrate_th()
+    var joined := String(st["joined"])
+    if not pool_open():
+        fleets[joined] = float(fleets.get(joined, 0.0)) + mine
+    var shop_total := 0.0
+    for id in pools:
+        shop_total += float((pools[id] as Dictionary)["shop_th"])
+    var locked := maxf(0.0, net * (1.0 - PMARKET.SOLO) - shop_total - fleet_total - mine - _pm_own_pool_th())
+    var base_total := 0.0
+    for p in PMARKET.POOLS:
+        base_total += float(p["base"])
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = pools[id]
+        row["th"] = locked * float(p["base"]) / base_total + float(row["shop_th"]) + float(fleets.get(id, 0.0))
+
+func _pm_advance(days: float) -> void:
+    var st := pm_state()
+    if st.is_empty():
+        return
+    st["days"] = float(st["days"]) + days
+    while float(st["days"]) >= 30.0:
+        st["days"] = float(st["days"]) - 30.0
+        _pm_month()
+
+func _pm_news(line: String) -> void:
+    var st := pm_state()
+    var news: Array = st["news"]
+    news.push_front(line)
+    while news.size() > 10:
+        news.pop_back()
+    _rgn_news("POOLS: " + line)
+
+func _pm_month() -> void:
+    var st := pm_state()
+    var pools: Dictionary = st["pools"]
+    st["months"] = int(st["months"]) + 1
+    # The shopping miners move a third of the way toward where appeal puts them.
+    var shop := network_hashrate_th * POOL.ADDRESSABLE
+    var own_app := 0.0
+    var ps := pool_state()
+    if not ps.is_empty():
+        own_app = POOL.appeal(String(ps["scheme"]), float(ps["fee"]), String(ps["tier"]), float(ps["rep"]), _pm_own_pool_th())
+    var scale := POOL.INCUMBENTS / maxf(0.001, float(st["base_sum"]))
+    var pull_total := own_app
+    for id in pools:
+        pull_total += _pm_appeal(String(id)) * scale
+    for id in pools:
+        var row: Dictionary = pools[id]
+        var target := shop * _pm_appeal(String(id)) * scale / maxf(0.001, pull_total)
+        row["shop_th"] = float(row["shop_th"]) + (target - float(row["shop_th"])) * POOL.DRIFT
+    if not pm_events_off:
+        _pm_events()
+        if pm_rng.randf() < 0.35:
+            _pm_host_move()
+    _pm_rival_moves()
+    _pm_tally()
+    # PPLNS luck for the month, on the pool your fleet uses.
+    var joined := String(st["joined"])
+    var info := PMARKET.info(joined)
+    st["luck"] = 1.0
+    if not pool_open() and String(info.get("scheme", "")) == "pplns":
+        var lam := POOL.expected_blocks(float((pools[joined] as Dictionary)["th"]), network_hashrate_th)
+        st["luck"] = pm_luck_override if pm_luck_override >= 0.0 else clampf(float(POOL.poisson(lam, pm_rng)) / maxf(0.001, lam), 0.5, 1.6)
+    for id in pools:
+        var row: Dictionary = pools[id]
+        var hist: Array = row["hist"]
+        hist.append(float(row["th"]) / maxf(1.0, network_hashrate_th))
+        while hist.size() > 13:
+            hist.pop_front()
+        row["promo"] = maxi(0, int(row.get("promo", 0)) - 1)
+        var base := float(PMARKET.info(String(id))["rep"])
+        row["rep"] = float(row["rep"]) + clampf(base - float(row["rep"]), -1.0, 1.5)
+
+func _pm_events() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = pools[id]
+        var share := float(row["th"]) / maxf(1.0, network_hashrate_th)
+        var tier: Dictionary = POOL.tier(String(p["tier"]))
+        if pm_rng.randf() < float(tier["ddos"]) * 0.5:
+            row["rep"] = maxf(20.0, float(row["rep"]) - 8.0)
+            row["shop_th"] = float(row["shop_th"]) * 0.85
+            _pm_news("%s went down for a day after a DDoS attack. Miners are pointing their machines elsewhere." % String(p["name"]))
+        elif share > 0.30 and pm_rng.randf() < 0.35:
+            row["rep"] = maxf(20.0, float(row["rep"]) - 4.0)
+            _pm_news("%s now finds %.0f%% of all blocks. Developers warn about centralization, and some miners leave on principle." % [String(p["name"]), share * 100.0])
+        else:
+            var hist: Array = row["hist"]
+            if hist.size() >= 4 and float(hist[hist.size() - 1]) < float(hist[hist.size() - 4]) - 0.008 and pm_rng.randf() < 0.3 and not bool(p.get("fixed", false)):
+                var floor_fee := 0.0 if String(p["scheme"]) == "pplns" else 1.2
+                if float(row["fee"]) - 0.3 >= floor_fee:
+                    row["fee"] = snappedf(float(row["fee"]) - 0.3, 0.1)
+                    _pm_news("Losing hashrate, %s cuts its fee to %.1f%%." % [String(p["name"]), float(row["fee"])])
+            elif share > 0.2 and pm_rng.randf() < 0.05 and not bool(p.get("fixed", false)):
+                row["fee"] = snappedf(float(row["fee"]) + 0.2, 0.1)
+                _pm_news("%s raises its fee to %.1f%%, betting its size keeps members." % [String(p["name"]), float(row["fee"])])
+            elif pm_rng.randf() < 0.02:
+                row["promo"] = 3
+                _pm_news("%s launches a promotion: 0.5 points off the fee for new members for three months." % String(p["name"]))
+
+## Shopping hashrate also moves in lumps: a hosting firm takes its clients'
+## machines to the pool that pays them best.
+func _pm_host_move() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    var best := ""
+    var best_score := -INF
+    for id in pools:
+        var sc := _pm_score(String(id)) + pm_rng.randf_range(-0.5, 0.5)
+        if sc > best_score:
+            best_score = sc
+            best = String(id)
+    var ids: Array = pools.keys()
+    var from := String(ids[pm_rng.randi() % ids.size()])
+    if from == best or float((pools[from] as Dictionary)["shop_th"]) <= 0.0:
+        return
+    var amount := minf(float((pools[from] as Dictionary)["shop_th"]) * 0.5, network_hashrate_th * pm_rng.randf_range(0.003, 0.012))
+    (pools[from] as Dictionary)["shop_th"] = float((pools[from] as Dictionary)["shop_th"]) - amount
+    (pools[best] as Dictionary)["shop_th"] = float((pools[best] as Dictionary)["shop_th"]) + amount
+    _pm_news("%s moves %s of client machines from %s to %s." % [String(PMARKET.HOSTS[pm_rng.randi() % PMARKET.HOSTS.size()]), hr_text(amount),
+        String(PMARKET.info(from)["name"]), String(PMARKET.info(best)["name"])])
+
+## Rival companies weigh their pool's pay and steadiness, and some move.
+func _pm_rival_moves() -> void:
+    var pools: Dictionary = pm_state()["pools"]
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        if bool(r.get("merged", false)) or (not pm_events_off and pm_rng.randf() > 0.15):
+            continue
+        var cur := String(r.get("pool", PMARKET.DEFAULT))
+        var best := cur
+        var best_score := _pm_score(cur)
+        for id in pools:
+            var sc := _pm_score(String(id))
+            if sc > best_score + 0.4:
+                best = String(id)
+                best_score = sc
+        if best != cur:
+            r["pool"] = best
+            _pm_news("%s moves its fleet (%s) from %s to %s." % [String(r["name"]), hr_text(_pm_rival_th(i)), String(PMARKET.info(cur)["name"]), String(PMARKET.info(best)["name"])])
+
+## A big fleet's view of a pool: net pay in points, steadier pay worth a bit.
+func _pm_score(id: String) -> float:
+    var info := PMARKET.info(id)
+    var row: Dictionary = (pm_state()["pools"] as Dictionary)[id]
+    var inc: Dictionary = info["incentive"]
+    var pay := 100.0 - float(row["fee"]) + (float(inc["amount"]) if String(inc["kind"]) == "bonus" else 0.0)
+    if String(inc["kind"]) == "loyalty":
+        pay += float(inc["amount"]) * 0.5
+    var steady := 0.0 if String(info["scheme"]) == "pplns" else 0.6
+    return pay + steady + (float(row["rep"]) - 70.0) * 0.03
+
+## What your fleet pays and earns in a pool, right now (or if you joined today).
+func pm_terms(id: String, as_new: bool = false) -> Dictionary:
+    var st := pm_state()
+    var info := PMARKET.info(id)
+    var row: Dictionary = (st["pools"] as Dictionary)[id]
+    var days := 0.0 if as_new or String(st["joined"]) != id else elapsed_campaign_days - float(st["joined_day"])
+    var promo := 1.0 if int(row.get("promo", 0)) > 0 and (as_new or days < 90.0) else 0.0
+    var e := PMARKET.effective(float(row["fee"]), info["incentive"], days, promo)
+    var luck := float(st["luck"]) if not as_new and String(st["joined"]) == id else 1.0
+    e["mult"] = PMARKET.revenue_mult(float(e["fee"]), float(e["bonus"])) * luck
+    e["luck"] = luck
+    e["day_usd"] = _pm_base_btc_day() * btc_price * float(e["mult"]) / luck
+    return e
+
+func _pm_base_btc_day() -> float:
+    return super._btc_per_day()
+
+## Your fleet's earnings follow the pool it mines in. Your own pool keeps
+## the fee in house, and the books are on the pool desk.
+func pm_revenue_mult() -> float:
+    if player.is_empty() or not player.has("pool_market") or pool_open():
+        return 1.0
+    return float(pm_terms(String(player["pool_market"]["joined"]))["mult"])
+
+func _btc_per_day() -> float:
+    return super._btc_per_day() * pm_revenue_mult()
+
+func pm_join(id: String) -> String:
+    var st := pm_state()
+    if pool_open():
+        return "Your fleet mines in your own pool, %s." % String(pool_state()["name"])
+    var info := PMARKET.info(id)
+    if info.is_empty():
+        return "No such pool."
+    if String(st["joined"]) == id:
+        return "Your fleet already mines in %s." % String(info["name"])
+    var old := String(PMARKET.info(String(st["joined"]))["name"])
+    st["joined"] = id
+    st["joined_day"] = elapsed_campaign_days
+    st["luck"] = 1.0
+    _pm_tally()
+    var t := pm_terms(id)
+    return "Your fleet now mines in %s (was %s): %s payouts, you pay %.1f%%%s." % [String(info["name"]), old,
+        String(POOL.scheme(String(info["scheme"]))["name"]), float(t["fee"]),
+        ", plus %.1f%% bonus" % float(t["bonus"]) if float(t["bonus"]) > 0.0 else ""]
+
+## The market, biggest first: every pool, yours, and solo miners.
+func pm_rows() -> Array:
+    var st := pm_state()
+    if st.is_empty():
+        return []
+    _pm_tally()
+    var net := maxf(1.0, network_hashrate_th)
+    var out: Array = []
+    for p in PMARKET.POOLS:
+        var id := String(p["id"])
+        var row: Dictionary = (st["pools"] as Dictionary)[id]
+        var hist: Array = row["hist"]
+        var share := float(row["th"]) / net
+        var then := float(hist[maxi(0, hist.size() - 4)]) if not hist.is_empty() else share
+        var fleets: Array = []
+        for r in rivals:
+            if not bool((r as Dictionary).get("merged", false)) and String((r as Dictionary).get("pool", "")) == id:
+                fleets.append(String((r as Dictionary)["name"]))
+        out.append({"id": id, "name": String(p["name"]), "scheme": String(p["scheme"]), "fee": float(row["fee"]), "tier": String(p["tier"]),
+            "rep": float(row["rep"]), "th": float(row["th"]), "share": share, "delta": (share - then) * 100.0, "color": p["color"],
+            "incentive": PMARKET.incentive_text(p["incentive"]) + (" + promo: 0.5 pts off for new members" if int(row.get("promo", 0)) > 0 else ""),
+            "pitch": String(p["pitch"]), "fleets": fleets, "mine": not pool_open() and String(st["joined"]) == id, "yours": false})
+    if pool_open():
+        var ps := pool_state()
+        var th := _pm_own_pool_th()
+        out.append({"id": "yours", "name": String(ps["name"]) + " (yours)", "scheme": String(ps["scheme"]), "fee": float(ps["fee"]), "tier": String(ps["tier"]),
+            "rep": float(ps["rep"]), "th": th, "share": th / net, "delta": 0.0, "color": Color("ffd84a"), "incentive": "your pool",
+            "pitch": "Your own pool: your fleet mines here and members pay you the fee.", "fleets": [], "mine": true, "yours": true})
+    out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["th"]) > float(b["th"]))
+    var pooled := 0.0
+    for r in out:
+        pooled += float(r["th"])
+    out.append({"id": "solo", "name": "Solo & tiny pools", "scheme": "", "fee": 0.0, "tier": "", "rep": 0.0, "th": maxf(0.0, net - pooled),
+        "share": maxf(0.0, net - pooled) / net, "delta": 0.0, "color": Color("5a636c"), "incentive": "", "pitch": "", "fleets": [], "mine": false, "yours": false})
+    return out
+
+func pm_joined_name() -> String:
+    if pool_open():
+        return String(pool_state()["name"])
+    return String(PMARKET.info(String(pm_state().get("joined", PMARKET.DEFAULT)))["name"])
+
+func _shop_pool_entries() -> Array:
+    var out: Array = []
+    if pm_state().is_empty():
+        return out
+    for r in pm_rows():
+        var id := String(r["id"])
+        if id == "solo":
+            continue
+        var specs: Array = [
+            ["Payouts", String(POOL.scheme(String(r["scheme"]))["name"])],
+            ["Fee", "%.1f%%" % float(r["fee"])],
+            ["Incentive", String(r["incentive"])],
+            ["Servers", String(POOL.tier(String(r["tier"]))["name"])],
+            ["Hashrate", hr_text(float(r["th"]))],
+            ["Market share", "%.1f%%  %s (3 months)" % [float(r["share"]) * 100.0, PMARKET.trend_text(float(r["delta"]))]],
+            ["Blocks a month", "about %.0f" % (float(r["share"]) * POOL.BLOCKS_PER_MONTH)],
+            ["Reputation", "%d / 100" % int(r["rep"])],
+        ]
+        var actions: Array = []
+        var desc := String(r["pitch"])
+        var lock := ""
+        if not bool(r["yours"]):
+            var t := pm_terms(id, not bool(r["mine"]))
+            specs.append(["Your fleet would earn", "%s a day  (%+.1f%% vs a 2%% fee)" % [_v193_short(float(t["day_usd"])), (float(t["mult"]) / float(t["luck"]) - 1.0) * 100.0]])
+            if not (r["fleets"] as Array).is_empty():
+                specs.append(["Company fleets here", ", ".join(r["fleets"])])
+            if bool(r["mine"]):
+                actions.append({"label": "YOUR FLEET MINES HERE", "op": "pool_join", "arg": 0, "enabled": false})
+            else:
+                actions.append({"label": "MOVE MY FLEET HERE", "op": "pool_join", "arg": 0, "enabled": not pool_open()})
+                if pool_open():
+                    lock = "Your fleet mines in your own pool."
+            desc += " " + String(POOL.scheme(String(r["scheme"]))["blurb"])
+        actions.append({"label": "MARKET SHARE", "op": "open_pool_market", "arg": 0, "enabled": true})
+        out.append({"key": "pool:%s" % id, "kind": "pool", "id": id, "cat": "POOLS", "name": String(r["name"]), "price": 0.0,
+            "art": "pool", "color": r["color"], "share": float(r["share"]), "fee": float(r["fee"]),
+            "tag": "%s  •  %.1f%% fee  •  %.1f%% of hashrate" % [String(POOL.scheme(String(r["scheme"]))["name"]), float(r["fee"]), float(r["share"]) * 100.0],
+            "specs": specs, "desc": desc, "lock": lock, "needs": "", "next": "",
+            "owned": "Your fleet mines here." if bool(r["mine"]) else ("" if not bool(r["yours"]) else "Your pool."), "owned_count": 1 if bool(r["mine"]) else 0, "actions": actions})
+    return out

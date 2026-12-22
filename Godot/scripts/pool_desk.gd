@@ -4,6 +4,7 @@ extends "res://scripts/desk_kit.gd"
 ## servers with a live preview, and read how pools work.
 
 const POOL = preload("res://systems/mining_pool.gd")
+const PMARKET = preload("res://systems/pool_market.gd")
 
 var sel_scheme := ""
 var sel_fee := -1.0
@@ -11,7 +12,7 @@ var sel_tier := ""
 
 func setup(owner_world: Node) -> void:
     build(owner_world, "MINING POOL  //  your own pool, its members and its luck", Color("7fe3ff"),
-        [["pool", "YOUR POOL"], ["settings", "SETTINGS"], ["how", "HOW POOLS WORK"]], "F8")
+        [["pool", "YOUR POOL"], ["settings", "SETTINGS"], ["market", "CHOOSE YOUR MINING POOL"], ["how", "HOW POOLS WORK"]], "F8")
 
 func open(start_tab: String = "") -> void:
     sel_scheme = ""
@@ -40,6 +41,8 @@ func render() -> void:
             _settings(open_now)
         "how":
             _how()
+        "market":
+            _market()
         _:
             if open_now:
                 _overview(st)
@@ -188,3 +191,72 @@ func _how() -> void:
         var c := card(Color(0.05, 0.07, 0.09), true)
         text(c, String(l[0]), 1300.0, 16, CYAN)
         text(c, String(l[1]), 1300.0, 14, INK)
+
+
+## Every pool on the network, sized by the hashrate pointed at it.
+func _market() -> void:
+    var rows: Array = world.call("pm_rows")
+    var own_pool := bool(world.call("pool_open"))
+    heading("CHOOSE YOUR MINING POOL  •  where the network's hashrate goes")
+    var top := card(Color(0.05, 0.07, 0.09), true)
+    var joined := String(world.call("pm_joined_name"))
+    if own_pool:
+        text(top, "Your fleet mines in your own pool, %s, so it pays no fee to anyone else. Below is how your pool stacks up." % joined, 1300.0, 15, GOLD)
+    else:
+        var t: Dictionary = world.call("pm_terms", String(world.call("pm_state")["joined"]), false)
+        text(top, "Your fleet mines in %s: you pay %.1f%%%s and earn about %s a day. A cheaper fee or a bonus earns more; PPLNS pools pay by luck, so the month swings." % [joined, float(t["fee"]),
+            (" plus a %.1f%% bonus" % float(t["bonus"])) if float(t["bonus"]) > 0.0 else "", money(float(t["day_usd"]) * float(t["luck"]))], 1300.0, 15, INK)
+        text(top, "★ marks the pool that pays your fleet the most right now. Moving is free: you start earning in the new pool at once.", 1300.0, 13, DIM)
+    var best := ""
+    var best_mult := 0.0
+    if not own_pool:
+        for r in rows:
+            var id := String(r["id"])
+            if id in ["solo", "yours"]:
+                continue
+            var tt: Dictionary = world.call("pm_terms", id, not bool(r["mine"]))
+            var m := float(tt["mult"]) / float(tt["luck"]) - (0.004 if String(r["scheme"]) == "pplns" else 0.0)
+            if m > best_mult:
+                best_mult = m
+                best = id
+    var top_share := 0.0
+    for r in rows:
+        top_share = maxf(top_share, float(r["share"]))
+    var chart := card(Color(0.04, 0.06, 0.08), true)
+    for r in rows:
+        var id := String(r["id"])
+        var line := HBoxContainer.new()
+        line.add_theme_constant_override("separation", 10)
+        chart.add_child(line)
+        var col: Color = r["color"]
+        var left := VBoxContainer.new()
+        left.add_theme_constant_override("separation", 0)
+        line.add_child(left)
+        text(left, String(r["name"]) + ("  ★" if id == best else ""), 300.0, 15, GOLD if bool(r["mine"]) else col)
+        if id != "solo":
+            text(left, "%s  %.1f%%  •  %s" % [String(POOL.scheme(String(r["scheme"]))["name"]), float(r["fee"]), String(r["incentive"])], 300.0, 11, DIM)
+        var bar := ColorRect.new()
+        bar.color = col
+        bar.custom_minimum_size = Vector2(maxf(3.0, 520.0 * float(r["share"]) / maxf(0.01, top_share)), 18.0)
+        bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        var holder := Control.new()
+        holder.custom_minimum_size = Vector2(530.0, 18.0)
+        holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        holder.add_child(bar)
+        line.add_child(holder)
+        var d := float(r["delta"])
+        text(line, "%5.1f%%   %s" % [float(r["share"]) * 100.0, String(world.call("hr_text", float(r["th"])))], 190.0, 15, INK)
+        text(line, "" if id in ["solo", "yours"] else PMARKET.trend_text(d), 110.0, 13, GREEN if d > 0.05 else (RED if d < -0.05 else DIM))
+        if bool(r["mine"]):
+            text(line, "YOUR FLEET", 150.0, 13, GOLD)
+        elif not id in ["solo", "yours"]:
+            act(line, "MOVE HERE", not own_pool, func() -> void: do(world.call("pm_join", id)), 150.0)
+    heading("WHERE HASHRATE MOVED", AMBER)
+    var news: Array = world.call("pm_state").get("news", [])
+    var nc := card(Color(0.05, 0.07, 0.09), true)
+    if news.is_empty():
+        text(nc, "Nothing yet: market news shows up month by month (fee cuts, outages, fleets switching pools).", 1300.0, 14, DIM)
+    for n in news.slice(0, 6):
+        text(nc, "•  " + String(n), 1300.0, 14, INK)
+    var how := card(Color(0.05, 0.07, 0.09), true)
+    text(how, "HOW SHARE MOVES: most hashrate is loyal (big farms on contracts). About 8% shops around every month and drifts toward the best fee, payouts, servers and reputation. Each mining company points its whole fleet at one pool and moves it when another pays clearly more. Outages cost a pool members; a pool near 30% draws centralization worries.", 1300.0, 13, DIM)

@@ -62,6 +62,23 @@ func _run() -> void:
 	_shot("pool-how")
 	(world.get("pool_desk") as CanvasLayer).call("close")
 
+	# The pool market: a few months of hashrate moving, from the shop and the desk.
+	world.call("pool_shut_down")
+	(world.get("pm_rng") as RandomNumberGenerator).seed = 7
+	for m in range(6):
+		world.call("_pm_month")
+	world.call("open_shop_catalog", "POOLS")
+	await _settle(6)
+	var shop: CanvasLayer = world.get("shop_catalog")
+	shop.call("select", "pool:stratum9")
+	await _settle(8)
+	_shot("pool-market-shop")
+	shop.call("close_catalog")
+	world.call("open_pool_desk", "market")
+	await _settle(6)
+	_shot("pool-market")
+	(world.get("pool_desk") as CanvasLayer).call("close")
+
 	# The chip lab: the design wizard, a project, a bring-up call, production.
 	player["cash"] = 2.0e8
 	world.call("chip_found")
