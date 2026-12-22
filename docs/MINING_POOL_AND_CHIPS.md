@@ -118,3 +118,42 @@ The market tab shows each pool's share, hashrate and three-month trend, plus a f
 - **Sell:** you can sell to other miners at 88% of the market price, up to 2,000 a month.
 
 **Staying ahead.** Every halving, suppliers ship better machines, so a chip that leads today falls behind. Each chip you ship makes the next one likelier to work.
+
+## From chip to machine to brand (v0.227)
+
+### Name your chip
+
+The chip's name is the sixth choice on DESIGN A CHIP, and the game suggests one. It's free to change until tape-out. After the chip ships, renaming it costs $100K for new markings, datasheets and a launch, on the BUILD A MACHINE tab. Machines have their own names.
+
+### Build a machine (F9 > BUILD A MACHINE)
+
+A chip that passes bring-up becomes a die you can build machines around. It also comes with a ready-made reference machine. A machine is three hashboards of dies, a power supply, fans or cold plates, a control board and firmware. You pick:
+
+| Choice | Options | What it changes |
+|---|---|---|
+| Hashboards | Compact, Standard ★, Dense | chips per board: hashrate, power, build cost |
+| Clocks | Eco, Stock ★, Turbo | Eco: −15% TH/s for 10% better J/TH. Turbo: +12% TH/s for 8% worse J/TH |
+| Power supply | Standard 94%, Titanium 96.5% ★ | 2.6% less power for $120 more a machine |
+| Cooling | Standard, Quiet fans or premium plates | a little less power, +4% appeal to buyers |
+| Firmware | Stock, Autotuning ★ | 3% better J/TH, +5% appeal, $0.8M engineering |
+
+Then you name it (2 to 24 characters). Engineering and certification cost $1.5M or more and take about 60 days, and the preview shows exactly what you'll get first. The finished machine joins your product line: you can build it, install it in your own racks, sell it, or rename it later for $250K.
+
+### Sell under your own brand (F9 > MINER SALES)
+
+Launching your brand costs $5M for a sales team, a test lab and a warranty depot. After that, every month:
+
+- **Demand:** the world's miners buy about 2.5% of the installed fleet again, split into an air market and a hydro market.
+- **How buyers choose:** they compare each maker's best machine on **value**, meaning lifetime profit per dollar of price plus the site capacity (power, cooling, racks) the machine needs. That's why efficient machines win even at a higher price. Then they weigh brand trust, the warranty and how long they'd wait for delivery.
+- **Your settings, per machine:**
+  - price, from 70% to 130% of what a machine that good normally sells for
+  - warranty: 6 months, 1 year or 2 years
+  - production capacity: 1,000 to 20,000 a month (reserving the lines costs $35 per unit of capacity a month)
+
+  The live preview shows your share, orders, how many you can build, and profit, with a tip on what to adjust.
+- **Backlog:** orders beyond capacity wait. If the wait passes two months, buyers cancel and trust falls. Shipping on time builds trust.
+- **Warranty repairs:** machines fail in the field, about 4% a year, and you repair them while the warranty lasts. A bad batch (likelier on newer nodes) fails far more often and costs trust.
+- **Rival customers:** rival companies buy your machines into their real fleets.
+- **Market share:** the market-share chart shows Bitmain, MicroBT, Canaan and your brand month by month. When newer machines overtake yours, buyers drift away, and the game tells you it's time to design the successor.
+
+Your machines also appear in the shop's MINERS section under your brand. A profitable brand adds to your company value.
