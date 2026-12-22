@@ -8913,6 +8913,7 @@ func shop_entries() -> Array:
     out.append_array(_shop_land_entries())
     out.append_array(_shop_company_entries())
     out.append_array(_shop_pool_entries())
+    out.append_array(_shop_maker_entries())
     var advice := shop_advice()
     for e in out:
         e["recommend"] = (e["key"] in advice["keys"])
@@ -9484,6 +9485,9 @@ func shop_buy(key: String, op: String, arg: int = 1) -> String:
             msg = pm_join(id)
         "open_pool_market":
             open_pool_desk("market")
+            return ""
+        "open_miner_sales":
+            open_chip_lab("sales")
             return ""
         _:
             msg = "Nothing to do."
@@ -10092,7 +10096,7 @@ func val_company(idx: int) -> Dictionary:
             if bool((s as Dictionary).get("claimed", false)):
                 sites += 1
         out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
-            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value() + pool_value() + chip_value(), "daily": daily + fleet_cos_daily() + pool_daily(),
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value() + pool_value() + chip_value() + maker_value(), "daily": daily + fleet_cos_daily() + pool_daily(),
             "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
             "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
             "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
@@ -12955,7 +12959,15 @@ func _chip_ship(text: String) -> String:
     var id := "chip_%d_%s" % [int(p["number"]), String(p["cooling"])]
     var model := _chip_model_from(p["spec"], String(p["cooling"]), String(p["name"]), id)
     model["node"] = String(p["node"])
+    model["reference"] = true
+    model["die"] = "die_%d" % int(p["number"])
     (lab["chips"] as Array).append(model)
+    if not lab.has("dies"):
+        lab["dies"] = []
+    (lab["dies"] as Array).append({"id": "die_%d" % int(p["number"]), "name": String(p["name"]).get_slice(" ", 0) + " chip", "node": String(p["node"]),
+        "cooling": String(p["cooling"]), "th": float(model["th"]), "kw": float(model["kw"]), "jth": float(model["jth"])})
+    if maker_launched():
+        maker_listing(id)
     lab["shipped"] = int(lab.get("shipped", 0)) + 1
     (lab["history"] as Array).append({"name": String(p["name"]), "spent": float(p["spent"]), "respins": int(p["respins"]), "jth": float(model["jth"])})
     lab["project"] = {}
@@ -12975,7 +12987,11 @@ func chip_model(id: String) -> Dictionary:
 
 func chip_unit_cost(id: String) -> float:
     var m := chip_model(id)
-    return CHIPS.build_cost(_asic_list_price(m), String(m.get("node", "5nm"))) if not m.is_empty() else 0.0
+    if m.is_empty():
+        return 0.0
+    if m.has("die_cost"):
+        return float(m["die_cost"]) * float(m.get("cost_mult", 1.0)) + float(m.get("parts", 0.0))
+    return CHIPS.build_cost(_asic_list_price(m), String(m.get("node", "5nm")))
 
 func chip_market_price(id: String) -> float:
     var m := chip_model(id)
@@ -13051,6 +13067,7 @@ func _chip_advance(days: float) -> void:
     while float(lab["days"]) >= 30.0:
         lab["days"] = float(lab["days"]) - 30.0
         lab["sold_month"] = 0
+        _maker_month()
     var p := chip_project()
     if not p.is_empty():
         var pay := float(CHIPS.TEAMS[String(p["team"])]["month_cost"]) * days / 30.0
@@ -13084,6 +13101,7 @@ func _chip_advance(days: float) -> void:
                         var t2 := ("BRING-UP: %s has a minor bug: it hashes, but %.0f%% less efficiently. Ship it as is, or pay for a metal-layer respin (F9)." % [String(p["name"]), (CHIPS.SHIP_AS_IS_JTH - 1.0) * 100.0]) if result == "minor" else ("BRING-UP: %s has a major bug: the chip doesn't hash. A full respin is needed, or shelve it (F9)." % String(p["name"]))
                         _rgn_news(t2)
                         _clock_alert(t2, "toast")
+    _machine_advance(days)
     var batches: Array = lab["batches"]
     for b in batches.duplicate():
         b["days"] = float(b["days"]) - days
@@ -13496,3 +13514,435 @@ func _shop_pool_entries() -> Array:
             "specs": specs, "desc": desc, "lock": lock, "needs": "", "next": "",
             "owned": "Your fleet mines here." if bool(r["mine"]) else ("" if not bool(r["yours"]) else "Your pool."), "owned_count": 1 if bool(r["mine"]) else 0, "actions": actions})
     return out
+
+
+# --- v0.227 your miner brand ---------------------------------------------------
+# Sell the machines your chips power to the rest of the network. Each month
+# the world's miners buy about 2.5% of the installed fleet again; air and
+# hydro buyers compare every maker's best machine on value, trust, warranty
+# and delivery time. Your share, backlog, warranty claims and trust follow.
+
+const MAKER = preload("res://systems/miner_maker.gd")
+## Tests: no bad batches or random buyers.
+var maker_events_off := false
+
+func maker_state() -> Dictionary:
+    return chip_state().get("brand", {}) as Dictionary
+
+func maker_launched() -> bool:
+    return not maker_state().is_empty()
+
+func maker_brand_name() -> String:
+    return String(player.get("name", "Your company"))
+
+func maker_launch() -> String:
+    if not chip_lab_open() or chip_models().is_empty():
+        return "Ship a chip first: you need a machine to sell."
+    if maker_launched():
+        return "Your miner brand is already selling."
+    if float(player.get("cash", 0.0)) < MAKER.LAUNCH_COST:
+        return "Launching a brand (sales team, test lab, warranty depot) costs %s; you have %s." % [_rgn_money(MAKER.LAUNCH_COST), _rgn_money(float(player.get("cash", 0.0)))]
+    player["cash"] = float(player["cash"]) - MAKER.LAUNCH_COST
+    chip_state()["brand"] = {"trust": MAKER.START_TRUST, "listings": {}, "history": [], "news": [], "months": 0, "earned": 0.0,
+        "revenue": 0.0, "units": 0, "customers": {}, "last": {}}
+    for m in chip_models():
+        maker_listing(String((m as Dictionary)["id"]))
+    var t := "%s launches its own line of mining machines. Buyers will judge it on price, efficiency, warranty and whether it ships on time." % maker_brand_name()
+    _rgn_news(t)
+    return t
+
+## A model's sales settings, made on first use with the recommended values.
+func maker_listing(id: String) -> Dictionary:
+    var b := maker_state()
+    if b.is_empty():
+        return {}
+    var ls: Dictionary = b["listings"]
+    if not ls.has(id):
+        ls[id] = {"active": true, "price": 0.95, "warranty": "12", "capacity": 3000, "backlog": 0.0, "field": [], "last": {}, "peak_share": 0.0, "warned": false}
+    return ls[id]
+
+func maker_set(id: String, key: String, v: Variant) -> String:
+    var l := maker_listing(id)
+    if l.is_empty():
+        return "Launch your brand first."
+    match key:
+        "price":
+            l["price"] = clampf(snappedf(float(v), 0.01), MAKER.PRICE_MIN, MAKER.PRICE_MAX)
+            return "Price set to %s (%d%% of what a machine this good usually sells for)." % [_rgn_money(maker_price(id)), int(round(float(l["price"]) * 100.0))]
+        "warranty":
+            l["warranty"] = String(v)
+            return "Warranty set to %s." % String(MAKER.warranty(String(v))["name"])
+        "capacity":
+            l["capacity"] = int(v)
+            return "Production capacity set to %d machines a month (%s a month to reserve the lines)." % [int(v), _rgn_money(float(v) * MAKER.CAPACITY_FEE)]
+        "active":
+            l["active"] = bool(v)
+            return ("%s is on sale." if bool(v) else "%s is off sale; open orders still ship.") % String(chip_model(id).get("name", "?"))
+    return ""
+
+func maker_price(id: String) -> float:
+    return chip_market_price(id) * float(maker_listing(id).get("price", 1.0))
+
+func _maker_usd_th_day() -> float:
+    return 144.0 * (block_subsidy_btc + average_fees_btc) * btc_price / maxf(1.0, network_hashrate_th)
+
+func _maker_lead(l: Dictionary) -> float:
+    return 1.0 + float(l.get("backlog", 0.0)) / maxf(1.0, float(l.get("capacity", 1000)))
+
+## Every offer in a market: each maker's best machine, then your models.
+## over: {id: {price, warranty, capacity}} to preview settings.
+func maker_offers(seg: String, over: Dictionary = {}) -> Array:
+    var hp := _maker_usd_th_day()
+    var best := {}
+    for raw in AsicCatalog.on_sale(_asic_models(), 2):
+        var m: Dictionary = raw
+        if MAKER.segment(String(m["cooling"])) != seg or bool(m.get("custom", false)):
+            continue
+        var v := MAKER.value(float(m["th"]), float(m["kw"]), _asic_list_price(m), hp)
+        var mk := String(m.get("maker", "Others"))
+        if not best.has(mk) or v > float((best[mk] as Dictionary)["value"]):
+            best[mk] = {"maker": mk, "model": String(m["name"]), "value": v, "price": _asic_list_price(m), "jth": float(m["kw"]) * 1000.0 / maxf(1.0, float(m["th"])),
+                "trust": float(MAKER.BRAND_TRUST.get(mk, 0.8)), "warranty": 1.0, "lead": 1.0, "mine": false}
+    var out: Array = best.values()
+    if maker_launched():
+        for raw in chip_models():
+            var m: Dictionary = raw
+            var id := String(m["id"])
+            if MAKER.segment(String(m["cooling"])) != seg:
+                continue
+            var l := maker_listing(id).duplicate()
+            if over.has(id):
+                l.merge(over[id], true)
+            if not bool(l["active"]):
+                continue
+            var price := chip_market_price(id) * float(l["price"])
+            out.append({"maker": maker_brand_name(), "model": String(m["name"]), "id": id, "value": MAKER.value(float(m["th"]), float(m["kw"]), price, hp),
+                "price": price, "jth": float(m["jth"]), "trust": float(maker_state()["trust"]), "warranty": float(MAKER.warranty(String(l["warranty"]))["appeal"]) * float(m.get("appeal", 1.0)),
+                "lead": _maker_lead(l), "mine": true})
+    return MAKER.shares(out)
+
+## What a model would sell with these settings: share, orders, profit a month.
+func maker_preview(id: String, over: Dictionary = {}) -> Dictionary:
+    var m := chip_model(id)
+    if m.is_empty() or not maker_launched():
+        return {}
+    var l := maker_listing(id).duplicate()
+    l.merge(over, true)
+    var seg := MAKER.segment(String(m["cooling"]))
+    var share := 0.0
+    for o in maker_offers(seg, {id: over}):
+        if bool(o["mine"]) and String(o["id"]) == id:
+            share = float(o["share"])
+    var orders := MAKER.demand_units(network_hashrate_th, seg) * share
+    var ship := minf(orders, float(l["capacity"]))
+    var price := chip_market_price(id) * float(l["price"])
+    var cost := chip_unit_cost(id)
+    var months := float(MAKER.warranty(String(l["warranty"]))["months"])
+    var claims_steady := MAKER.claims(ship * months, MAKER.FIELD_FAIL_YEAR, cost)
+    var profit := (price - cost) * ship - float(l["capacity"]) * MAKER.CAPACITY_FEE - claims_steady
+    return {"share": share, "orders": orders, "ship": ship, "price": price, "cost": cost, "profit": profit, "short": maxf(0.0, orders - ship),
+        "margin": (price - cost) / maxf(1.0, price), "lead": 1.0 + maxf(0.0, orders - ship) / maxf(1.0, float(l["capacity"]))}
+
+func _maker_news(line: String) -> void:
+    var b := maker_state()
+    var news: Array = b["news"]
+    news.push_front(line)
+    while news.size() > 10:
+        news.pop_back()
+    _rgn_news(line)
+
+func _maker_month() -> void:
+    var b := maker_state()
+    if b.is_empty():
+        return
+    b["months"] = int(b["months"]) + 1
+    var units_by := {}
+    var total_units := 0.0
+    var cash_in := 0.0
+    var month_profit := 0.0
+    var mine_units := 0.0
+    var trust := float(b["trust"])
+    var late := false
+    var lines: Array = []
+    for seg in MAKER.SEGMENTS:
+        var demand := MAKER.demand_units(network_hashrate_th, String(seg))
+        total_units += demand
+        for o in maker_offers(String(seg)):
+            var mk := String(o["maker"]) if not bool(o["mine"]) else "You"
+            if not bool(o["mine"]) and not MAKER.BRAND_TRUST.has(mk):
+                mk = "Others"
+            units_by[mk] = float(units_by.get(mk, 0.0)) + demand * float(o["share"])
+            if bool(o["mine"]):
+                var id := String(o["id"])
+                var l := maker_listing(id)
+                var orders := demand * float(o["share"])
+                l["backlog"] = float(l["backlog"]) + orders
+                var cap := float(l["capacity"])
+                var wh: Dictionary = chip_state()["warehouse"]
+                var stock := float(wh.get(id, 0))
+                var ship := minf(float(l["backlog"]), cap + stock)
+                var from_stock := minf(stock, ship)
+                var built := ship - from_stock
+                wh[id] = int(stock - from_stock)
+                l["backlog"] = float(l["backlog"]) - ship
+                var cost := chip_unit_cost(id)
+                var price := maker_price(id)
+                var revenue := ship * price
+                var spend := built * cost + cap * MAKER.CAPACITY_FEE
+                # Field failures on machines still under warranty.
+                var field: Array = l["field"]
+                var claims := 0.0
+                for f in field:
+                    claims += MAKER.claims(float(f["units"]), float(f["fail"]), cost)
+                    f["months"] = int(f["months"]) - 1
+                l["field"] = field.filter(func(f: Dictionary) -> bool: return int(f["months"]) > 0)
+                var fail := MAKER.FIELD_FAIL_YEAR
+                if not maker_events_off and ship > 0.0 and chip_rng.randf() < MAKER.bad_batch_chance(float(CHIPS.node(String(chip_model(id).get("node", "5nm")))["yield"])):
+                    fail += MAKER.BAD_BATCH_FAIL
+                    trust = maxf(0.3, trust - 0.12)
+                    _maker_news("BAD BATCH: a run of %s machines is failing in the field. Warranty claims are piling up and buyers are wary." % String(o["model"]))
+                if ship > 0.0:
+                    (l["field"] as Array).append({"units": ship, "months": int(MAKER.warranty(String(l["warranty"]))["months"]), "fail": fail})
+                # A long wait loses orders and trust.
+                var lead := _maker_lead(l)
+                if lead > 2.0:
+                    var cancel := float(l["backlog"]) * MAKER.CANCEL_SHARE
+                    l["backlog"] = float(l["backlog"]) - cancel
+                    late = true
+                    lines.append("%d %s orders cancelled: buyers won't wait %.1f months." % [int(cancel), String(o["model"]), lead])
+                var profit := revenue - spend - claims
+                cash_in += profit
+                month_profit += profit
+                mine_units += ship
+                if ship > 0.0:
+                    _maker_customers(chip_model(id), int(ship), price)
+                var share := float(o["share"])
+                l["peak_share"] = maxf(float(l["peak_share"]), share)
+                if not bool(l["warned"]) and int(b["months"]) > 3 and share < float(l["peak_share"]) * 0.5:
+                    l["warned"] = true
+                    _maker_news("Buyers are moving on from %s: newer machines beat it on value. Time to design its successor (F9)." % String(o["model"]))
+                l["last"] = {"orders": orders, "ship": ship, "revenue": revenue, "profit": profit, "claims": claims, "share": share, "lead": lead}
+                b["units"] = int(b["units"]) + int(ship)
+                b["revenue"] = float(b["revenue"]) + revenue
+    # Trust: on-time months build it, late ones cost it.
+    if late:
+        trust = maxf(0.3, trust - 0.05)
+    elif mine_units > 0.0:
+        trust = minf(MAKER.MAX_TRUST, trust + 0.03)
+    b["trust"] = trust
+    player["cash"] = float(player.get("cash", 0.0)) + cash_in
+    b["earned"] = float(b["earned"]) + month_profit
+    chip_state()["earned"] = float(chip_state().get("earned", 0.0)) + month_profit
+    career_state()["year_profit"] = float(career_state()["year_profit"]) + month_profit
+    var shares := {}
+    for k in units_by:
+        shares[k] = float(units_by[k]) / maxf(1.0, total_units)
+    var hist: Array = b["history"]
+    hist.append(shares)
+    while hist.size() > 12:
+        hist.pop_front()
+    b["last"] = {"units": mine_units, "profit": month_profit, "share": float(shares.get("You", 0.0)), "market": total_units}
+    for l2 in lines:
+        _maker_news(String(l2))
+    if mine_units > 0.0:
+        _rgn_news("%s shipped %s miners last month: %.1f%% of all new machines sold." % [maker_brand_name(), _rgn_group(int(mine_units)), float(shares.get("You", 0.0)) * 100.0])
+
+## Some of every month's machines go to rival companies, into their fleets.
+func _maker_customers(model: Dictionary, units: int, price: float) -> void:
+    if rivals.is_empty() or maker_events_off:
+        return
+    var b := maker_state()
+    var pool := units / 3
+    for k in range(2):
+        var idx := chip_rng.randi() % rivals.size()
+        var r: Dictionary = rivals[idx]
+        if bool(r.get("merged", false)) or int(r.get("acquired_by", -1)) == -2:
+            continue
+        var afford := int(float(r.get("cash", 0.0)) * 0.25 / maxf(1.0, price))
+        var n := mini(pool / 2, afford)
+        if n <= 0:
+            continue
+        r["cash"] = float(r.get("cash", 0.0)) - float(n) * price
+        _asic_rival_sync(r)
+        _asic_add(r["asic_lots"], model, n)
+        r["machines"] = int(r.get("machines", 0)) + n
+        var cust: Dictionary = b["customers"]
+        cust[String(r["name"])] = int(cust.get(String(r["name"]), 0)) + n
+        if n >= 200:
+            _maker_news("%s buys %s %s machines for its fleet." % [String(r["name"]), _rgn_group(n), String(model["name"])])
+
+## This month's market, combined: [[maker, share]], biggest first.
+func maker_market() -> Array:
+    var b := maker_state()
+    var hist: Array = b.get("history", [])
+    var shares: Dictionary = {}
+    if not hist.is_empty():
+        shares = hist[hist.size() - 1]
+    else:
+        var total := 0.0
+        for seg in MAKER.SEGMENTS:
+            var d := MAKER.demand_units(network_hashrate_th, String(seg))
+            total += d
+            for o in maker_offers(String(seg)):
+                var mk := "You" if bool(o["mine"]) else (String(o["maker"]) if MAKER.BRAND_TRUST.has(String(o["maker"])) else "Others")
+                shares[mk] = float(shares.get(mk, 0.0)) + d * float(o["share"])
+        for k in shares:
+            shares[k] = float(shares[k]) / maxf(1.0, total)
+    var out: Array = []
+    for k in shares:
+        out.append([String(k), float(shares[k])])
+    out.sort_custom(func(a: Array, c: Array) -> bool: return float(a[1]) > float(c[1]))
+    return out
+
+func maker_value() -> float:
+    var b := maker_state()
+    if b.is_empty() or int(b["months"]) == 0:
+        return 0.0
+    return maxf(0.0, float((b["last"] as Dictionary).get("profit", 0.0))) * 18.0
+
+func _shop_maker_entries() -> Array:
+    var out: Array = []
+    if not maker_launched():
+        return out
+    for raw in chip_models():
+        var m: Dictionary = raw
+        var id := String(m["id"])
+        var l := maker_listing(id)
+        var last: Dictionary = l.get("last", {})
+        var pv := maker_preview(id)
+        var specs: Array = [
+            ["Maker", maker_brand_name() + "  (your brand)"],
+            ["Hashrate", "%.0f TH/s" % float(m["th"])],
+            ["Efficiency", "%.2f J/TH" % float(m["jth"])],
+            ["Power", "%.2f kW" % float(m["kw"])],
+            ["Your price", "%s  (%d%% of market)" % [_rgn_money(maker_price(id)), int(round(float(l["price"]) * 100.0))]],
+            ["Build cost", _rgn_money(chip_unit_cost(id))],
+            ["Warranty", String(MAKER.warranty(String(l["warranty"]))["name"])],
+            ["Share of its market", "%.1f%%" % (float(last.get("share", pv.get("share", 0.0))) * 100.0)],
+            ["Backlog", "%s machines  (%.1f months)" % [_rgn_group(int(l["backlog"])), _maker_lead(l)]],
+            ["Status", "on sale" if bool(l["active"]) else "off sale"],
+        ]
+        out.append({"key": "brand:%s" % id, "kind": "brand", "id": id, "cat": "MINERS", "name": String(m["name"]), "price": maker_price(id),
+            "art": "asic_air" if String(m["cooling"]) == "air" else "asic_hydro", "maker": maker_brand_name().substr(0, 14), "color": Color("64ff8c"),
+            "tag": "Your brand  •  %.0f TH/s  •  %.2f J/TH" % [float(m["th"]), float(m["jth"])],
+            "specs": specs, "desc": "Your own machine, on sale to every miner on the network. Set its price, warranty and production on the MINER SALES tab of the chip lab (F9).",
+            "lock": "", "needs": "", "next": "", "owned": "Your brand", "owned_count": 0,
+            "actions": [{"label": "MINER SALES", "op": "open_miner_sales", "arg": 0, "enabled": true}]})
+    return out
+
+
+# --- v0.227 build a machine around your chip ---------------------------------
+# A shipped chip is a die. Engineer a machine around it (hashboards, clocks,
+# power supply, cooling, firmware), name it, and after about two months of
+# engineering and certification it joins your product line.
+
+func machine_dies() -> Array:
+    var lab := chip_state()
+    if not lab.has("dies"):
+        lab["dies"] = []
+        for raw in chip_models():
+            var m: Dictionary = raw
+            if bool(m.get("reference", true)) and not m.has("die_cost"):
+                (lab["dies"] as Array).append({"id": "die_" + String(m["id"]), "name": String(m["name"]).get_slice(" ", 0) + " chip", "node": String(m.get("node", "5nm")),
+                    "cooling": String(m["cooling"]), "th": float(m["th"]), "kw": float(m["kw"]), "jth": float(m["jth"])})
+    return lab["dies"] as Array
+
+func machine_die(id: String) -> Dictionary:
+    for d in machine_dies():
+        if String((d as Dictionary)["id"]) == id:
+            return d
+    return {}
+
+## The die's build cost on its own reference board: what every machine
+## built from it starts from.
+func _machine_die_cost(die: Dictionary) -> float:
+    var ref := {"id": "probe", "name": "probe", "th": float(die["th"]), "kw": float(die["kw"]), "jth": float(die["jth"]), "cooling": String(die["cooling"]), "custom": true}
+    return CHIPS.build_cost(_asic_list_price(ref), String(die["node"]))
+
+func _machine_model(die: Dictionary, choice: Dictionary, name: String, id: String) -> Dictionary:
+    var sp := MAKER.machine_spec(die, choice)
+    return {"id": id, "name": name.strip_edges(), "maker": maker_brand_name(), "cooling": String(die["cooling"]), "th": float(sp["th"]), "kw": float(sp["kw"]),
+        "jth": float(sp["jth"]), "node": String(die["node"]), "projected": false, "custom": true, "reference": false, "die": String(die["id"]),
+        "die_cost": _machine_die_cost(die), "cost_mult": float(sp["cost_mult"]), "parts": float(sp["parts"]), "appeal": float(sp["appeal"]), "config": choice.duplicate()}
+
+func machine_suggest_name(die_id: String) -> String:
+    var die := machine_die(die_id)
+    var tag := String(die.get("name", "HR")).get_slice("-", 0)
+    var n := (chip_state().get("chips", []) as Array).size() + (chip_state().get("machine_projects", []) as Array).size() + 1
+    return "%s %d%s" % [tag, n * 10 + 100, " Hydro" if String(die.get("cooling", "air")) != "air" else " Pro"]
+
+## Everything the machine screen shows for a set of choices.
+func machine_preview(die_id: String, choice: Dictionary) -> Dictionary:
+    var die := machine_die(die_id)
+    if die.is_empty():
+        return {}
+    var m := _machine_model(die, choice, "preview", "preview")
+    var sp := MAKER.machine_spec(die, choice)
+    var market := _asic_list_price(m)
+    var cost := float(m["die_cost"]) * float(m["cost_mult"]) + float(m["parts"])
+    var best := chip_best_on_sale(String(die["cooling"]))
+    var hp := _maker_usd_th_day()
+    var day := float(m["th"]) * hp - float(m["kw"]) * 24.0 * _effective_power_cost()
+    return {"th": float(m["th"]), "kw": float(m["kw"]), "jth": float(m["jth"]), "cost": cost, "market": market, "margin": (market - cost) / maxf(1.0, market),
+        "nre": float(sp["nre"]), "appeal": float(sp["appeal"]), "best": best, "vs_best": (float(best["jth"]) - float(m["jth"])) / maxf(0.1, float(best["jth"])),
+        "day": day, "days": MAKER.MACHINE_DAYS}
+
+func machine_start(die_id: String, choice: Dictionary, name: String) -> String:
+    var die := machine_die(die_id)
+    if die.is_empty():
+        return "Ship a chip first: a machine needs a working chip."
+    if not MAKER.valid_name(name):
+        return "Give the machine a name of 2 to 24 characters."
+    for m in chip_models():
+        if String((m as Dictionary)["name"]).to_lower() == name.strip_edges().to_lower():
+            return "You already sell a machine called %s." % name.strip_edges()
+    var sp := MAKER.machine_spec(die, choice)
+    var nre := float(sp["nre"])
+    if float(player.get("cash", 0.0)) < nre:
+        return "Engineering this machine costs %s (boards, chassis, firmware, certification); you have %s." % [_rgn_money(nre), _rgn_money(float(player.get("cash", 0.0)))]
+    player["cash"] = float(player["cash"]) - nre
+    career_state()["year_profit"] = float(career_state()["year_profit"]) - nre
+    var lab := chip_state()
+    if not lab.has("machine_projects"):
+        lab["machine_projects"] = []
+    lab["machine_seq"] = int(lab.get("machine_seq", 0)) + 1
+    (lab["machine_projects"] as Array).append({"id": "mach_%d" % int(lab["machine_seq"]), "die": die_id, "choice": choice.duplicate(), "name": name.strip_edges(),
+        "days": MAKER.MACHINE_DAYS, "nre": nre})
+    var t := "Engineering starts on the %s: hashboards, chassis, power supply and firmware around the %s. Ready in about %d days." % [name.strip_edges(), String(die["name"]), int(MAKER.MACHINE_DAYS)]
+    _rgn_news(t)
+    return t
+
+func machine_projects() -> Array:
+    return chip_state().get("machine_projects", []) as Array
+
+func _machine_advance(days: float) -> void:
+    var projects := machine_projects()
+    for p in projects.duplicate():
+        p["days"] = float(p["days"]) - days
+        if float(p["days"]) <= 0.0:
+            projects.erase(p)
+            var die := machine_die(String(p["die"]))
+            var m := _machine_model(die, p["choice"], String(p["name"]), String(p["id"]))
+            (chip_state()["chips"] as Array).append(m)
+            if maker_launched():
+                maker_listing(String(m["id"]))
+            var t := "MACHINE READY: the %s is certified and in production: %.0f TH/s at %.2f J/TH. Build it, install it or sell it (F9)." % [String(m["name"]), float(m["th"]), float(m["jth"])]
+            _rgn_news(t)
+            _clock_alert(t, "toast")
+
+func machine_rename(id: String, name: String) -> String:
+    var m := chip_model(id)
+    if m.is_empty():
+        return "No such machine."
+    if not MAKER.valid_name(name):
+        return "Give the machine a name of 2 to 24 characters."
+    if float(player.get("cash", 0.0)) < MAKER.RENAME_COST:
+        return "Renaming (new labels, packaging and a launch push) costs %s." % _rgn_money(MAKER.RENAME_COST)
+    player["cash"] = float(player["cash"]) - MAKER.RENAME_COST
+    var old := String(m["name"])
+    m["name"] = name.strip_edges()
+    for raw in player.get("asic_lots", []):
+        if String((raw as Dictionary)["id"]) == id:
+            (raw as Dictionary)["name"] = m["name"]
+    _rgn_news("%s renames the %s: it now ships as the %s." % [maker_brand_name(), old, String(m["name"])])
+    return "Renamed the %s to the %s (%s)." % [old, String(m["name"]), _rgn_money(MAKER.RENAME_COST)]

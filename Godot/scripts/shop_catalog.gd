@@ -656,6 +656,10 @@ func act(key: String, op: String, arg: int) -> void:
     if op == "open_leaderboard":
         _open_board()
         return
+    if op == "open_miner_sales":
+        close_catalog()
+        world.call("open_chip_lab", "sales")
+        return
     if op == "open_pool_market":
         close_catalog()
         world.call("open_pool_desk", "market")
