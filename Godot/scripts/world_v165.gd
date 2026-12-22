@@ -12874,13 +12874,19 @@ func chip_preview(node_id: String, focus_id: String, team_id: String, verify_id:
         "profit_day": float(q["now"]["profit"]), "locked": int(chip_state().get("shipped", 0)) < need,
         "lock_text": "Ship %d chip first: foundries sell leading-edge capacity only to proven teams." % need if need > 0 else ""}
 
-func chip_start(node_id: String, focus_id: String, team_id: String, verify_id: String, cooling: String) -> String:
+func chip_start(node_id: String, focus_id: String, team_id: String, verify_id: String, cooling: String, chip_name: String = "") -> String:
     if not chip_lab_open():
         return "Open the chip lab first."
     var lab := chip_state()
     if not (lab["project"] as Dictionary).is_empty():
         return "Your team is already on %s." % String(lab["project"]["name"])
+    if chip_name.strip_edges() != "":
+        var bad := _chip_name_problem(chip_name)
+        if bad != "":
+            return bad
     var pv := chip_preview(node_id, focus_id, team_id, verify_id, cooling)
+    if chip_name.strip_edges() != "":
+        pv["name"] = chip_name.strip_edges()
     if bool(pv["locked"]):
         return "LOCKED: " + String(pv["lock_text"])
     var b: Dictionary = pv["budget"]
@@ -12891,7 +12897,7 @@ func chip_start(node_id: String, focus_id: String, team_id: String, verify_id: S
         "node": node_id, "focus": focus_id, "team": team_id, "verify": verify_id, "cooling": cooling, "spec": pv["spec"],
         "best_name": String((pv["best"] as Dictionary).get("name", "")), "stage": "design", "progress": 0.0,
         "design_days": float(b["design_months"]) * 30.0, "fab_days": 0.0, "chance": float(pv["chance"]), "result": "",
-        "spent": 0.0, "respins": 0}
+        "spent": 0.0, "respins": 0, "custom_name": chip_name.strip_edges() != ""}
     var text := "%s: chip project %s begins on %s with a %s team. First silicon in about %.0f months." % [String(player.get("name", "You")), String(pv["name"]), String(CHIPS.node(node_id)["name"]), String(CHIPS.TEAMS[team_id]["name"]).to_lower(), float(b["months"])]
     _rgn_news(text)
     return text
@@ -12964,7 +12970,7 @@ func _chip_ship(text: String) -> String:
     (lab["chips"] as Array).append(model)
     if not lab.has("dies"):
         lab["dies"] = []
-    (lab["dies"] as Array).append({"id": "die_%d" % int(p["number"]), "name": String(p["name"]).get_slice(" ", 0) + " chip", "node": String(p["node"]),
+    (lab["dies"] as Array).append({"id": "die_%d" % int(p["number"]), "name": String(p["name"]) if bool(p.get("custom_name", false)) else String(p["name"]).get_slice(" ", 0) + " chip", "node": String(p["node"]),
         "cooling": String(p["cooling"]), "th": float(model["th"]), "kw": float(model["kw"]), "jth": float(model["jth"])})
     if maker_launched():
         maker_listing(id)
@@ -13867,7 +13873,8 @@ func _machine_model(die: Dictionary, choice: Dictionary, name: String, id: Strin
 
 func machine_suggest_name(die_id: String) -> String:
     var die := machine_die(die_id)
-    var tag := String(die.get("name", "HR")).get_slice("-", 0)
+    var dn := String(die.get("name", "HR"))
+    var tag := dn.get_slice("-", 0) if dn.contains("-") else dn.get_slice(" ", 0)
     var n := (chip_state().get("chips", []) as Array).size() + (chip_state().get("machine_projects", []) as Array).size() + 1
     return "%s %d%s" % [tag, n * 10 + 100, " Hydro" if String(die.get("cooling", "air")) != "air" else " Pro"]
 
@@ -13946,3 +13953,50 @@ func machine_rename(id: String, name: String) -> String:
             (raw as Dictionary)["name"] = m["name"]
     _rgn_news("%s renames the %s: it now ships as the %s." % [maker_brand_name(), old, String(m["name"])])
     return "Renamed the %s to the %s (%s)." % [old, String(m["name"]), _rgn_money(MAKER.RENAME_COST)]
+
+
+# --- v0.227 naming your chips ------------------------------------------------
+const CHIP_RENAME_COST := 100000.0
+
+func _chip_name_problem(name: String) -> String:
+    if not MAKER.valid_name(name):
+        return "Give the chip a name of 2 to 24 characters."
+    var n := name.strip_edges().to_lower()
+    for d in machine_dies():
+        if String((d as Dictionary)["name"]).to_lower() == n:
+            return "You already have a chip called %s." % name.strip_edges()
+    var p := chip_project()
+    if not p.is_empty() and String(p["name"]).to_lower() == n:
+        return "Your chip in design is already called %s." % name.strip_edges()
+    return ""
+
+## Before tape-out the chip's name is only on paper: free to change.
+func chip_rename_project(name: String) -> String:
+    var p := chip_project()
+    if p.is_empty():
+        return "No chip in design."
+    if String(p["stage"]) != "design" and String(p["stage"]) != "tapeout":
+        return "The masks are made: rename it once it ships (%s)." % _rgn_money(CHIP_RENAME_COST)
+    var bad := _chip_name_problem(name)
+    if bad != "":
+        return bad
+    var old := String(p["name"])
+    p["name"] = name.strip_edges()
+    p["custom_name"] = true
+    return "The chip project %s is now called %s." % [old, String(p["name"])]
+
+## After it ships, a new name means new markings, datasheets and a launch.
+func chip_rename(die_id: String, name: String) -> String:
+    var d := machine_die(die_id)
+    if d.is_empty():
+        return "No such chip."
+    var bad := _chip_name_problem(name)
+    if bad != "":
+        return bad
+    if float(player.get("cash", 0.0)) < CHIP_RENAME_COST:
+        return "Renaming a chip (new markings, datasheets and a launch) costs %s." % _rgn_money(CHIP_RENAME_COST)
+    player["cash"] = float(player["cash"]) - CHIP_RENAME_COST
+    var old := String(d["name"])
+    d["name"] = name.strip_edges()
+    _rgn_news("%s renames its %s chip: it is now the %s." % [maker_brand_name(), old, String(d["name"])])
+    return "Renamed the %s chip to %s (%s). Machines keep their own names: rename those on this tab too." % [old, String(d["name"]), _rgn_money(CHIP_RENAME_COST)]

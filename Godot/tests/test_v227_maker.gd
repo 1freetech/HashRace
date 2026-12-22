@@ -61,8 +61,18 @@ func _run() -> void:
 	world.set("maker_events_off", true)
 	player["cash"] = 2.0e8
 	world.call("chip_found")
-	world.call("chip_start", "3nm", "efficiency", "standard", "thorough", "air")
+	if not String(world.call("chip_start", "3nm", "efficiency", "standard", "thorough", "air", "X")).contains("name"):
+		_fail("a one-letter chip name should be refused")
+		return
+	world.call("chip_start", "3nm", "efficiency", "standard", "thorough", "air", "Falcon")
 	var p: Dictionary = world.call("chip_project")
+	if String(p.get("name", "")) != "Falcon":
+		_fail("the chip should take the name you give it")
+		return
+	world.call("chip_rename_project", "Falcon X1")
+	if String(p["name"]) != "Falcon X1":
+		_fail("renaming before tape-out should be free and work")
+		return
 	world.call("_chip_advance", float(p["design_days"]) + 1.0)
 	world.call("chip_tapeout")
 	world.set("chip_roll_override", 0.0)
@@ -73,6 +83,14 @@ func _run() -> void:
 		_fail("a shipped chip should give a die and a reference machine")
 		return
 	var die_id := String((dies[0] as Dictionary)["id"])
+	if String((dies[0] as Dictionary)["name"]) != "Falcon X1" or String((chips[0] as Dictionary)["name"]) != "Falcon X1":
+		_fail("the shipped chip and its reference machine should carry your name: %s / %s" % [str(dies[0]["name"]), str(chips[0]["name"])])
+		return
+	var cash_r := float(player["cash"])
+	world.call("chip_rename", die_id, "Falcon X1b")
+	if String((world.call("machine_die", die_id) as Dictionary)["name"]) != "Falcon X1b" or absf(cash_r - float(player["cash"]) - 100000.0) > 1.0:
+		_fail("renaming a shipped chip should work and cost $100K")
+		return
 
 	# Build a machine around the chip.
 	var choice := {"boards": "standard", "tune": "eco", "psu": "titanium", "thermal": "premium", "firmware": "autotune"}

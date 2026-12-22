@@ -121,6 +121,10 @@ The market tab shows each pool's share, hashrate and three-month trend, plus a f
 
 ## From chip to machine to brand (v0.227)
 
+### Name your chip
+
+The chip's name is the sixth choice on DESIGN A CHIP, and the game suggests one. It's free to change until tape-out. After the chip ships, renaming it costs $100K for new markings, datasheets and a launch, on the BUILD A MACHINE tab. Machines have their own names.
+
 ### Build a machine (F9 > BUILD A MACHINE)
 
 A chip that passes bring-up becomes a die you can build machines around. It also comes with a ready-made reference machine. A machine is three hashboards of dies, a power supply, fans or cold plates, a control board and firmware. You pick:

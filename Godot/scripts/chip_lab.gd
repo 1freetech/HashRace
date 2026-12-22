@@ -10,6 +10,8 @@ var sel := {"node": "5nm", "focus": "balanced", "team": "standard", "verify": "t
 var msel := {"die": "", "boards": "standard", "tune": "stock", "psu": "titanium", "thermal": "standard", "firmware": "autotune"}
 var mname := ""
 var renames := {}
+var cname := ""
+var chip_renames := {}
 const STAGES := ["Architecture", "RTL design", "Verification", "Physical", "Tape-out", "Fab", "Bring-up"]
 
 func setup(owner_world: Node) -> void:
@@ -80,10 +82,25 @@ func _wizard() -> void:
     option_row("4  TEAM", _opts(CHIPS.TEAMS, CHIPS.TEAM_ORDER).map(func(o: Array) -> Array: return [o[0], "%s %s/mo" % [o[1], money(float(CHIPS.TEAMS[o[0]]["month_cost"]))], o[2]]), String(sel["team"]), "standard", func(id: String) -> void: _pick("team", id))
     option_row("5  VERIFICATION", _opts(CHIPS.VERIFY, CHIPS.VERIFY_ORDER), String(sel["verify"]), "thorough", func(id: String) -> void: _pick("verify", id))
     var pv: Dictionary = world.call("chip_preview", sel["node"], sel["focus"], sel["team"], sel["verify"], sel["cooling"])
+    if cname == "":
+        cname = String(pv["name"])
+    var nc := card(Color(0.05, 0.07, 0.09))
+    text(nc, "6  CHIP NAME", 210.0, 15, CYAN)
+    var edit := LineEdit.new()
+    edit.text = cname
+    edit.max_length = 24
+    edit.custom_minimum_size = Vector2(360.0, 36.0)
+    edit.add_theme_font_size_override("font_size", 16)
+    edit.text_changed.connect(func(t: String) -> void: cname = t)
+    nc.add_child(edit)
+    act(nc, "SUGGEST A NAME", true, func() -> void:
+        cname = ""
+        refresh(), 180.0)
+    text(nc, "Free to change until tape-out. Machines built on it get their own names later.", 470.0, 13, DIM)
     var spec: Dictionary = pv["spec"]
     var best: Dictionary = pv["best"]
     var b: Dictionary = pv["budget"]
-    heading("WHAT YOU'LL GET:  %s" % String(pv["name"]), GOLD)
+    heading("WHAT YOU'LL GET:  %s" % cname, GOLD)
     var w := card(Color(0.08, 0.07, 0.03))
     var l := VBoxContainer.new()
     w.add_child(l)
@@ -101,7 +118,9 @@ func _wizard() -> void:
     meter(risk, float(pv["chance"]), 260.0, GREEN if String(pv["risk"]) == "LOW" else AMBER)
     text(r, "You pay the team each month, and the mask set at tape-out. If first silicon has a bug you choose: ship it slower, a cheaper metal-layer respin, or a full respin.", 620.0, 13, DIM)
     var go := card()
-    act(go, "START THE PROJECT", not bool(pv["locked"]), func() -> void: do(world.call("chip_start", sel["node"], sel["focus"], sel["team"], sel["verify"], sel["cooling"])), 240.0)
+    act(go, "START THE PROJECT", not bool(pv["locked"]), func() -> void:
+        do(world.call("chip_start", sel["node"], sel["focus"], sel["team"], sel["verify"], sel["cooling"], cname))
+        cname = "", 240.0)
     text(go, "Starting needs about a quarter of the budget in cash (%s)." % money(float(b["total"]) * 0.25), 900.0, 13, DIM)
 
 func _project(p: Dictionary) -> void:
@@ -135,6 +154,19 @@ func _project(p: Dictionary) -> void:
     var info := card(Color(0.05, 0.07, 0.09), true)
     var spec: Dictionary = p["spec"]
     text(info, "Target: %.0f TH/s at %.2f J/TH a machine  •  spent so far %s  •  team payroll %s a month  •  first-pass odds now %d%%" % [float(spec["th"]), float(spec["jth"]), money(float(p["spent"])), money(float(CHIPS.TEAMS[String(p["team"])]["month_cost"])), int(float(p["chance"]) * 100.0)], 1300.0, 15, INK)
+    if stage == "design" or stage == "tapeout":
+        var rc := card(Color(0.05, 0.07, 0.09))
+        text(rc, "CHIP NAME", 210.0, 15, CYAN)
+        var re := LineEdit.new()
+        re.text = cname if cname != "" else String(p["name"])
+        re.max_length = 24
+        re.custom_minimum_size = Vector2(360.0, 34.0)
+        re.text_changed.connect(func(t: String) -> void: cname = t)
+        rc.add_child(re)
+        act(rc, "RENAME (FREE)", true, func() -> void:
+            do(world.call("chip_rename_project", cname if cname != "" else re.text))
+            cname = "", 180.0)
+        text(rc, "Free until the masks are made at tape-out.", 470.0, 13, DIM)
     var what := {
         "architecture": "The team is choosing the core count, voltage and clock: how much hashing each chip does for its power.",
         "rtl": "Engineers are writing the logic for the SHA-256 cores and the chip's controller.",
@@ -327,6 +359,21 @@ func _machines(open_now: bool) -> void:
         var pc := card(Color(0.05, 0.07, 0.09), true)
         for p in projects:
             text(pc, "%s  •  ready in about %d days" % [String(p["name"]), maxi(0, int(ceil(float(p["days"]))))], 1300.0, 14, INK)
+    heading("YOUR CHIPS", GREEN)
+    for raw in dies:
+        var d: Dictionary = raw
+        var did := String(d["id"])
+        var dc := card(Color(0.05, 0.07, 0.09))
+        text(dc, "%s  •  %s  •  %.2f J/TH on its reference board" % [String(d["name"]), String(CHIPS.node(String(d["node"]))["name"]), float(d["jth"])], 620.0, 15, CYAN)
+        var de := LineEdit.new()
+        de.text = String(chip_renames.get(did, String(d["name"])))
+        de.max_length = 24
+        de.custom_minimum_size = Vector2(300.0, 34.0)
+        de.text_changed.connect(func(t: String) -> void: chip_renames[did] = t)
+        dc.add_child(de)
+        act(dc, "RENAME CHIP  %s" % money(100000.0), true, func() -> void:
+            do(world.call("chip_rename", did, String(chip_renames.get(did, de.text))))
+            chip_renames.erase(did), 220.0)
     heading("YOUR MACHINES", GREEN)
     for raw in world.call("chip_models"):
         var m: Dictionary = raw
@@ -340,7 +387,8 @@ func _machines(open_now: bool) -> void:
         re.text_changed.connect(func(t: String) -> void: renames[id] = t)
         rc.add_child(re)
         act(rc, "RENAME  %s" % money(MAKER.RENAME_COST), true, func() -> void:
-            do(world.call("machine_rename", id, String(renames.get(id, re.text)))), 220.0)
+            do(world.call("machine_rename", id, String(renames.get(id, re.text))))
+            renames.erase(id), 220.0)
 
 func _mchoice() -> Dictionary:
     return {"boards": msel["boards"], "tune": msel["tune"], "psu": msel["psu"], "thermal": msel["thermal"], "firmware": msel["firmware"]}
