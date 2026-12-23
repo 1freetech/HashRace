@@ -2315,6 +2315,7 @@ func _process(delta: float) -> void:
     super._process(delta)
     if run_ready and tutorial_bot == null:
         _tutorial_setup()
+    _om_process(delta)
     if run_ready and not franchise_ui_ready:
         franchise_ensure()
         _fr_install_ui()
@@ -2600,6 +2601,7 @@ func _scaled_financial_preview(days: float) -> Dictionary:
     preview["profit"] = float(preview["profit"]) + credit
     preview["fuel_draw_mwh"] = fuel_draw
     _franchise_apply_preview(preview, days)
+    om_apply_preview(preview, days)
     return preview
 
 func _end_quarter() -> void:
@@ -2632,6 +2634,7 @@ func _end_quarter() -> void:
         _stock_after_settle(advanced)
         _v225_after_settle(advanced)
         _v226_after_settle(advanced)
+        _om_after_settle(advanced)
     if run_ready and run_active and elapsed_campaign_days > previous_days:
         var cuts := rgn_halving_number(rgn_block_height()) - previous_epoch
         if cuts > 0:
@@ -5475,7 +5478,7 @@ func tutorial_park_spot() -> Vector2:
     return want
 
 func tutorial_talking() -> bool:
-    return is_instance_valid(tutorial_bot) and bool(tutorial_bot.call("is_talking"))
+    return (is_instance_valid(tutorial_bot) and bool(tutorial_bot.call("is_talking"))) or om_talking()
 
 func tutorial_can_start() -> bool:
     return run_ready and not campaign_complete and not live_quarter_confirmation_pending and not _negotiation_is_active() \
@@ -5489,7 +5492,7 @@ func tutorial_finished(pages_seen: int) -> void:
 func _walk_input() -> Vector2:
     if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
             or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible) \
-            or (is_instance_valid(news_desk) and news_desk.visible):
+            or (is_instance_valid(news_desk) and news_desk.visible) or (is_instance_valid(om_desk) and om_desk.visible):
         return Vector2.ZERO
     return super._walk_input()
 
@@ -5645,14 +5648,14 @@ func franchise_xp_mult(key: String = "player") -> float:
 func _uptime() -> float:
     var base: float = super._uptime()
     if not franchise.is_empty():
-        base = clampf(base + float(franchise_effects("player")["uptime_bonus"]), 0.5, 0.999)
+        base = clampf(base + float(franchise_effects("player")["uptime_bonus"]) + om_uptime_bonus(), 0.5, 0.999)
     # v0.217 Open faults switch off part of their site.
     var loss := runs_uptime_loss() + shop_used_uptime_loss()
     return base if loss <= 0.0 else clampf(base - loss, 0.2, 0.999)
 
 ## Equipment fault chance multiplier (electrical + mechanical staff).
 func franchise_fault_mult() -> float:
-    return float(franchise_effects("player")["fault_mult"]) if not franchise.is_empty() else 1.0
+    return (float(franchise_effects("player")["fault_mult"]) if not franchise.is_empty() else 1.0) * robots_fault_mult()
 
 func rgn_module_quote(i: int, tier: int, style: String) -> Dictionary:
     var q: Dictionary = super.rgn_module_quote(i, tier, style)
@@ -7930,7 +7933,15 @@ func _try_install_wardrobe() -> void:
             (child as Button).add_theme_font_size_override("font_size", 11)
     var mp := _add_menu_button("MINING POOL [F8]", 494.0, Callable(self, "open_pool_desk").bind(""))
     var cl := _add_menu_button("CHIP LAB  [F9]", 538.0, Callable(self, "open_chip_lab").bind(""))
-    for b in [mp, cl]:
+    # v0.229 The operations desk shares the CLEAR PANELS row.
+    var clear_y := drawer_panel.size.y - 44.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "CLEAR PANELS":
+            clear_y = (child as Button).position.y
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var od := _add_menu_button("OPS DESK [F10]", clear_y, Callable(self, "open_om_desk").bind(""))
+    for b in [mp, cl, od]:
         (b as Button).position.x = 137.0
         (b as Button).size.x = 119.0
         (b as Button).add_theme_font_size_override("font_size", 11)
@@ -8142,6 +8153,13 @@ func _unhandled_input(event: InputEvent) -> void:
                 open_pool_desk("")
             else:
                 open_chip_lab("")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_F10 and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(om_desk) and om_desk.visible:
+                om_desk.call("close")
+            elif not tutorial_talking():
+                open_om_desk("")
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and k.keycode == KEY_Z and run_ready and get_viewport().gui_get_focus_owner() == null:
@@ -8641,7 +8659,9 @@ func runs_crew_quote(id: String) -> Dictionary:
     if job.is_empty() or String(job["type"]) != "fault":
         return {}
     var q: Dictionary = SERVICE_RUNS.crew_quote(job, franchise_fault_mult())
-    return fleet_crew_adjust(job, q)
+    q = fleet_crew_adjust(job, q)
+    q["cost"] = float(q["cost"]) * om_crew_mult()
+    return q
 
 func runs_dispatch_crew(id: String) -> String:
     var job := runs_job(id)
@@ -8913,6 +8933,7 @@ func shop_entries() -> Array:
     out.append_array(_shop_land_entries())
     out.append_array(_shop_company_entries())
     out.append_array(_shop_pool_entries())
+    out.append_array(_shop_robot_entries())
     out.append_array(_shop_maker_entries())
     var advice := shop_advice()
     for e in out:
@@ -9483,6 +9504,10 @@ func shop_buy(key: String, op: String, arg: int = 1) -> String:
             return ""
         "pool_join":
             msg = pm_join(id)
+        "robot_buy":
+            msg = robot_buy(id, false)
+        "robot_lease":
+            msg = robot_buy(id, true)
         "open_pool_market":
             open_pool_desk("market")
             return ""
@@ -10096,7 +10121,7 @@ func val_company(idx: int) -> Dictionary:
             if bool((s as Dictionary).get("claimed", false)):
                 sites += 1
         out = {"idx": -1, "name": String(player.get("name", "You")), "is_player": true, "cash": cash, "debt": debt,
-            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value() + pool_value() + chip_value() + maker_value(), "daily": daily + fleet_cos_daily() + pool_daily(),
+            "btc": float(player.get("sats", 0.0)) / SATS_PER_BTC, "assets": _asset_value() + fleet_cos_value() + pool_value() + chip_value() + maker_value() + robots_value(), "daily": daily + fleet_cos_daily() + pool_daily(),
             "band": String(standing["band"]), "th": _hashrate_th(), "mw": float(player.get("mw", 0.0)),
             "acres": float(player.get("acres", 0.0)), "machines": int(player.get("machines", 0)), "sites": sites,
             "lots": rgn_lots.size(), "merged": false, "fleet_jth": CompanyStanding.fleet_jth(player.get("asic_lots", []))}
@@ -14077,8 +14102,8 @@ func _v228_fitting_supplier(check_gaps: bool) -> int:
     return best
 
 func _v228_busy() -> bool:
-    for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, leaderboard]:
-        if is_instance_valid(desk) and (desk as CanvasItem).visible:
+    for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, leaderboard, om_desk, career_desk, ops_desk, vehicle_shop]:
+        if is_instance_valid(desk) and bool(desk.get("visible")):
             return true
     return tutorial_talking() or build_active or franchise_open() or live_quarter_confirmation_pending
 
@@ -14165,6 +14190,8 @@ func bolt_advice() -> Array:
     elif chip_lab_open() and not chip_models().is_empty() and not maker_launched():
         out.append("You have a working chip: launch your own miner brand on MINER SALES (F9) and sell machines to the whole network.")
     var fit := _v228_fitting_supplier(false)
+    if om_state().is_empty() and int(player.get("machines", 0)) > 0:
+        out.append("You could use an operations manager: someone from your roster, or a robot. They fix faults, pick the run hours and bring you reports. Press F10.")
     if fit >= 0:
         out.append("%s has machines that fit your racks and budget. Ask me to negotiate and I'll get you better leverage." % String(COMPUTER_DEAL_COMPANIES[fit]["name"]))
     if out.size() < 3:
@@ -14208,3 +14235,618 @@ func bolt_negotiate() -> String:
     if room < 8:
         return "Nothing worth negotiating right now, boss: you only have room for %d more machines, and suppliers sell in lots of 8 or more. Buy a few in the shop, or build more room first." % room
     return "Nothing worth negotiating right now, boss: no supplier deal fits your cash (%s). Grow the cash pile and ask me again." % _rgn_money(float(player.get("cash", 0.0)))
+
+
+# --- v0.229 the operations manager and robots ---------------------------------
+# BOLT advises; the operations manager (OM) acts. The OM is a person from your
+# roster or a robot you own or lease. They follow the rules on the operations
+# desk (F10): send crews to faults within a monthly budget, pick the run
+# schedule, sell machines that stay switched off, and sign power contracts.
+# They walk up to you with a report, but never while anyone is talking.
+
+const OM = preload("res://systems/ops_manager.gd")
+const OM_NPC = preload("res://scripts/ops_manager_npc.gd")
+const OM_DESK = preload("res://scripts/om_desk.gd")
+## Real seconds between two reports the player didn't ask for.
+const OM_REPORT_GAP := 240.0
+const OM_URGENT_GAP := 90.0
+var om_desk: CanvasLayer
+var om_npc: Node2D
+var om_gap := 0.0
+var om_dressed := ""
+
+func open_om_desk(tab: String = "") -> void:
+    if not is_instance_valid(om_desk):
+        om_desk = OM_DESK.new()
+        add_child(om_desk)
+        om_desk.call("setup", self)
+    om_desk.call("open", tab)
+
+## BOLT and the manager can both be in reach: only the nearer one answers.
+func talker_is_nearest(who: Node2D) -> bool:
+    for other in [tutorial_bot, om_npc]:
+        if is_instance_valid(other) and other != who and other.visible and other.position.distance_to(rep_pos) < who.position.distance_to(rep_pos):
+            return false
+    return true
+
+func om_talking() -> bool:
+    return is_instance_valid(om_npc) and bool(om_npc.call("is_talking"))
+
+func om_state() -> Dictionary:
+    return player.get("om", {}) as Dictionary
+
+func om_rules() -> Dictionary:
+    var out: Dictionary = OM.DEFAULT_RULES.duplicate()
+    out.merge(player.get("om_rules", {}), true)
+    return out
+
+func om_set_rule(key: String, id: String) -> String:
+    var rules := om_rules()
+    rules[key] = id
+    player["om_rules"] = rules
+    return "Rule changed." if not om_state().is_empty() else "Saved for when you have a manager."
+
+func om_use_recommended() -> String:
+    player["om_rules"] = OM.RECOMMENDED.duplicate()
+    return "Using the recommended rules."
+
+# -- robots --
+
+func robots_owned() -> Array:
+    return player.get("robots", []) as Array
+
+func robot_find(uid: int) -> Dictionary:
+    for r in robots_owned():
+        if int((r as Dictionary)["uid"]) == uid:
+            return r
+    return {}
+
+func robot_buy(id: String, lease: bool) -> String:
+    var m := OM.robot(id)
+    if m.is_empty():
+        return "No such robot."
+    var cost := OM.lease_month(m) if lease else float(m["price"])
+    if float(player.get("cash", 0.0)) < cost:
+        return "%s costs %s; you have %s." % ["The first month's lease on a %s" % String(m["name"]) if lease else "A %s" % String(m["name"]), _rgn_money(cost), _rgn_money(float(player.get("cash", 0.0)))]
+    # A lease is billed as it runs; the check above only asks for a month's cover.
+    if not lease:
+        player["cash"] = float(player["cash"]) - cost
+    var seq := int(player.get("robot_seq", 0)) + 1
+    player["robot_seq"] = seq
+    var list := robots_owned()
+    list.append({"uid": seq, "model": id, "day": elapsed_campaign_days, "leased": lease, "firmware": 0, "firmware_day": elapsed_campaign_days})
+    player["robots"] = list
+    _rgn_news("%s %s a %s robot from %s." % [String(player.get("name", "You")), "leases" if lease else "buys", String(m["name"]), String(m["maker"])])
+    var msg := "%s %s." % [String(m["name"]), "leased for %s a month, service included" % _rgn_money(cost) if lease else "bought for %s" % _rgn_money(cost)]
+    if bool(m["can_lead"]) and om_state().is_empty():
+        return msg + " " + om_appoint("robot", seq)
+    return msg + (" It starts on site duty now. Make it your operations manager on the operations desk (F10)." if bool(m["can_lead"]) else " It starts patrolling now.")
+
+func robot_sell(uid: int) -> String:
+    var r := robot_find(uid)
+    if r.is_empty():
+        return "No such robot."
+    var m := OM.robot(String(r["model"]))
+    var msg := "%s returned to %s." % [String(m["name"]), String(m["maker"])]
+    if not bool(r["leased"]):
+        var value := OM.resale(m, elapsed_campaign_days - float(r["day"]))
+        player["cash"] = float(player["cash"]) + value
+        msg = "%s sold for %s." % [String(m["name"]), _rgn_money(value)]
+    if String(om_state().get("type", "")) == "robot" and int(om_state()["id"]) == uid:
+        msg += " " + om_dismiss()
+    robots_owned().erase(r)
+    _refresh_ui()
+    return msg
+
+func robot_update(uid: int) -> String:
+    var r := robot_find(uid)
+    if r.is_empty():
+        return "No such robot."
+    var why := _robot_update_blocker(r)
+    if why != "":
+        return why
+    var m := OM.robot(String(r["model"]))
+    player["cash"] = float(player["cash"]) - OM.firmware_cost(m)
+    r["firmware"] = int(r["firmware"]) + 1
+    r["firmware_day"] = elapsed_campaign_days
+    return "%s updated: +%d to every rating." % [String(m["name"]), OM.FIRMWARE_GAIN]
+
+func _robot_update_blocker(r: Dictionary) -> String:
+    if int(r["firmware"]) >= OM.FIRMWARE_MAX:
+        return "Its firmware is as new as it gets."
+    if elapsed_campaign_days - float(r["firmware_day"]) < DAYS_PER_YEAR:
+        return "The next firmware update comes out on %s." % rgn_date_text(float(r["firmware_day"]) + DAYS_PER_YEAR)
+    var cost := OM.firmware_cost(OM.robot(String(r["model"])))
+    return "" if float(player.get("cash", 0.0)) >= cost else "The update costs %s." % _rgn_money(cost)
+
+func robot_month_cost(r: Dictionary) -> float:
+    var m := OM.robot(String(r["model"]))
+    return OM.lease_month(m) if bool(r["leased"]) else float(m["upkeep"])
+
+func robots_value() -> float:
+    var v := 0.0
+    for r in robots_owned():
+        if not bool((r as Dictionary)["leased"]):
+            v += OM.resale(OM.robot(String(r["model"])), elapsed_campaign_days - float(r["day"]))
+    return v
+
+func robots_fault_mult() -> float:
+    var cut := 0.0
+    for r in robots_owned():
+        cut += float(OM.robot(String((r as Dictionary)["model"])).get("patrol", 0.0))
+    return 1.0 - minf(cut, OM.PATROL_CAP)
+
+func robot_rows() -> Array:
+    var out: Array = []
+    var om := om_state()
+    for raw in robots_owned():
+        var r: Dictionary = raw
+        var m := OM.robot(String(r["model"]))
+        var leased := bool(r["leased"])
+        out.append({"uid": int(r["uid"]), "model": String(m["id"]), "name": String(m["name"]), "ovr": OM.robot_ovr(m, int(r["firmware"])),
+            "om": OM.rating(OM.robot_attrs(m, int(r["firmware"]))), "can_lead": bool(m["can_lead"]), "leased": leased, "firmware": int(r["firmware"]),
+            "firmware_cost": OM.firmware_cost(m), "can_update": _robot_update_blocker(r) == "", "resale": OM.resale(m, elapsed_campaign_days - float(r["day"])),
+            "is_om": String(om.get("type", "")) == "robot" and int(om["id"]) == int(r["uid"]),
+            "terms": "Leased: %s a month" % _rgn_money(robot_month_cost(r)) if leased else "Yours: %s a month upkeep" % _rgn_money(robot_month_cost(r))})
+    return out
+
+func _shop_robot_entries() -> Array:
+    var out: Array = []
+    var cash := float(player.get("cash", 0.0))
+    for m in OM.ROBOTS:
+        var id := String(m["id"])
+        var mine := 0
+        for r in robots_owned():
+            if String((r as Dictionary)["model"]) == id:
+                mine += 1
+        var ovr := OM.robot_ovr(m)
+        var a: Dictionary = m["attrs"]
+        var om_rating := OM.rating(a)
+        var specs: Array = [["Rating", "%d  %s   %s" % [ovr, OM.stars(ovr), "OM %d" % om_rating if bool(m["can_lead"]) else "can't manage"]],
+            ["Ops / Lead / Fin", "%d / %d / %d" % [int(a["operations"]), int(a["leadership"]), int(a["finance"])]],
+            ["Diag / Elec / Mech", "%d / %d / %d" % [int(a["diagnostics"]), int(a["electrical"]), int(a["mechanical"])]],
+            ["Network / Security", "%d / %d" % [int(a["networking"]), int(a["security"])]],
+            ["On site duty", "%d%% fewer faults" % int(roundf(float(m["patrol"]) * 100.0))]]
+        for row in OM.SPEC_ROWS:
+            var v: Variant = m[row[0]]
+            var t := str(v)
+            match String(row[0]):
+                "height": t = "%s / %s" % [_robot_height(float(v)), _robot_mass(float(m["weight"]))]
+                "speed": t = "%s / %s" % [_robot_speed(float(v)), _robot_mass(float(m["payload"]))]
+            specs.append([String(row[1]), t])
+        specs.append(["Upkeep", "%s a month" % _rgn_money(float(m["upkeep"]))])
+        var actions: Array = [{"label": "BUY  %s" % _v193_short(float(m["price"])), "op": "robot_buy", "arg": 0, "enabled": cash >= float(m["price"])},
+            {"label": "LEASE  %s / MONTH" % _v193_short(OM.lease_month(m)), "op": "robot_lease", "arg": 0, "enabled": cash >= OM.lease_month(m)}]
+        out.append({"key": "robot:%s" % id, "kind": "robot", "id": id, "cat": "ROBOTS", "name": String(m["name"]), "price": float(m["price"]),
+            "art": "robot", "model": id, "color": Color("ffb347"), "tag": "Rating %d  %s" % [ovr, "•  can manage" if bool(m["can_lead"]) else "•  patrol only"],
+            "specs": specs, "desc": String(m["desc"]), "lock": "", "needs": "", "next": "", "owned": "You have %d. See YOUR ROBOTS on the operations desk (F10)." % mine if mine > 0 else "",
+            "owned_count": mine, "actions": actions})
+    return out
+
+func _robot_height(m: float) -> String:
+    if not UNITS.imperial():
+        return "%.2f m" % m
+    var inches := int(roundf(m * 39.3701))
+    return "%d ft %d in" % [int(inches / 12.0), inches % 12]
+
+func _robot_mass(kg: float) -> String:
+    return "%d lb" % int(roundf(kg * 2.20462)) if UNITS.imperial() else "%d kg" % int(roundf(kg))
+
+func _robot_speed(ms: float) -> String:
+    return "%.1f mph" % (ms * 2.23694) if UNITS.imperial() else "%.1f km/h" % (ms * 3.6)
+
+# -- who runs operations --
+
+func _om_person_rating(emp: Dictionary) -> int:
+    return OM.rating(emp["attrs"], FStaff.morale_rating_shift(emp))
+
+func _om_allowance_year(emp: Dictionary) -> float:
+    return 0.0 if bool(emp.get("founder", false)) else roundf(FStaff.salary_for_rating(float(_om_person_rating(emp))) * OM.ALLOWANCE / 100.0) * 100.0
+
+## The same face every time for the same person.
+func _om_cast(emp_id: int) -> int:
+    var generic := CharacterVariants.generic_cast_indices()
+    return generic[posmod(emp_id * 7 + 3, generic.size())]
+
+## Everything about the current manager, or {} when there is none.
+func om_info() -> Dictionary:
+    var om := om_state()
+    if om.is_empty():
+        return {}
+    var spent := float(om.get("spent", 0.0))
+    if String(om["type"]) == "robot":
+        var r := robot_find(int(om["id"]))
+        if r.is_empty():
+            return {}
+        var m := OM.robot(String(r["model"]))
+        var rate := OM.rating(OM.robot_attrs(m, int(r["firmware"])))
+        return {"type": "robot", "name": String(m["name"]), "job": "Operations manager (robot)", "rating": rate, "perks": OM.perks(rate, true),
+            "look": {"robot": String(m["id"])}, "month_cost": robot_month_cost(r), "spent": spent, "note": "%s. Works nights, never quits. Firmware updates raise its ratings." % String(m["type"])}
+    var emp := _fr_find(int(om["id"]))
+    if emp.is_empty():
+        return {}
+    var rating := _om_person_rating(emp)
+    return {"type": "person", "name": String(emp["name"]), "job": "Operations manager", "rating": rating, "perks": OM.perks(rating, false),
+        "look": {"cast": _om_cast(int(emp["id"]))}, "month_cost": _om_allowance_year(emp) / 12.0, "spent": spent,
+        "note": "%s on your roster, morale %d. Earns extra experience from the job." % [String(emp["title"]), FStaff.morale(emp)]}
+
+func om_candidates() -> Array:
+    var out: Array = []
+    var om := om_state()
+    for raw in _fr_company("player").get("staff", []):
+        var e: Dictionary = raw
+        var a: Dictionary = e["attrs"]
+        out.append({"type": "person", "id": int(e["id"]), "name": String(e["name"]), "job": String(e["title"]), "rating": _om_person_rating(e),
+            "look": {"cast": _om_cast(int(e["id"]))}, "current": String(om.get("type", "")) == "person" and int(om["id"]) == int(e["id"]),
+            "detail": "Operations %d, leadership %d, diagnostics %d, finance %d. %s" % [int(a["operations"]), int(a["leadership"]), int(a["diagnostics"]), int(a["finance"]),
+                "Founder: no extra pay." if bool(e.get("founder", false)) else "Extra pay %s a year." % _rgn_money(_om_allowance_year(e))]})
+    for r in robot_rows():
+        if bool(r["can_lead"]):
+            out.append({"type": "robot", "id": int(r["uid"]), "name": String(r["name"]), "job": "Robot", "rating": int(r["om"]), "look": {"robot": String(r["model"])},
+                "current": bool(r["is_om"]), "detail": String(r["terms"]) + ". Reacts in half the time."})
+    out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["rating"]) > int(y["rating"]))
+    return out
+
+func om_appoint(type: String, id: int) -> String:
+    var who := ""
+    if type == "robot":
+        var r := robot_find(id)
+        if r.is_empty():
+            return "No such robot."
+        var m := OM.robot(String(r["model"]))
+        if not bool(m["can_lead"]):
+            return "%s can't manage operations." % String(m["name"])
+        who = String(m["name"])
+    else:
+        var emp := _fr_find(id)
+        if emp.is_empty():
+            return "They're not on your roster."
+        who = String(emp["name"])
+        FStaff.shift_morale(emp, 4.0, "made operations manager")
+    var old := om_state()
+    player["om"] = {"type": type, "id": id, "since": elapsed_campaign_days, "last_report": elapsed_campaign_days, "report_cash": float(player.get("cash", 0.0)),
+        "log": [], "reports": old.get("reports", []), "spent": float(old.get("spent", 0.0)), "month_days": float(old.get("month_days", 0.0)),
+        "check": 0.0, "idle": old.get("idle", {}), "price_avg": float(old.get("price_avg", 0.0)), "price_days": float(old.get("price_days", 0.0)), "need_told": ""}
+    _om_place()
+    _rgn_news("%s now runs operations at %s." % [who, String(player.get("name", "your company"))])
+    _refresh_ui()
+    return "%s is your operations manager. They're by your HQ and will walk up with reports. Set their rules on the RULES tab." % who
+
+func om_dismiss() -> String:
+    var info := om_info()
+    player["om"] = {}
+    if is_instance_valid(om_npc):
+        om_npc.queue_free()
+        om_npc = null
+    om_dressed = ""
+    return "%s has stepped down as operations manager." % String(info.get("name", "Your manager"))
+
+func om_uptime_bonus() -> float:
+    var info := om_info()
+    return 0.0 if info.is_empty() else float(info["perks"]["uptime"])
+
+func om_crew_mult() -> float:
+    var info := om_info()
+    return 1.0 if info.is_empty() else float(info["perks"]["crew_mult"])
+
+## The manager's extra pay, robot upkeep and leases.
+func om_apply_preview(p: Dictionary, days: float) -> void:
+    if days <= 0.0 or not p.has("profit"):
+        return
+    var month := 0.0
+    for r in robots_owned():
+        month += robot_month_cost(r)
+    if String(om_state().get("type", "")) == "person":
+        var emp := _fr_find(int(om_state()["id"]))
+        if not emp.is_empty():
+            month += _om_allowance_year(emp) / 12.0
+    if month <= 0.0:
+        return
+    var cost := month * 12.0 / 365.25 * days
+    p["om_cost"] = cost
+    p["ops_cost"] = float(p.get("ops_cost", 0.0)) + cost
+    p["profit"] = float(p["profit"]) - cost
+
+# -- the day-to-day --
+
+func _om_log(text: String) -> void:
+    var log: Array = om_state()["log"]
+    log.append({"date": rgn_date_text(elapsed_campaign_days), "text": text})
+    while log.size() > 30:
+        log.remove_at(0)
+
+func om_pending_log() -> Array:
+    var out: Array = (om_state().get("log", []) as Array).duplicate()
+    out.reverse()
+    return out
+
+func om_reports() -> Array:
+    return om_state().get("reports", []) as Array
+
+func _om_after_settle(days: float) -> void:
+    var om := om_state()
+    if om.is_empty() or not run_ready:
+        return
+    var info := om_info()
+    if info.is_empty():
+        # Poached, retired or released.
+        om_dismiss()
+        _clock_alert("Your operations manager has left the company. Appoint another: F10.", "notify")
+        return
+    var rules := om_rules()
+    var perks: Dictionary = info["perks"]
+    om["month_days"] = float(om["month_days"]) + days
+    if float(om["month_days"]) >= 30.0:
+        om["month_days"] = fmod(float(om["month_days"]), 30.0)
+        om["spent"] = 0.0
+        if String(info["type"]) == "person":
+            var emp := _fr_find(int(om["id"]))
+            FStaff.add_xp(emp, 45.0 * franchise_xp_mult("player"))
+    _om_faults(rules, perks)
+    _om_track(days)
+    om["check"] = float(om["check"]) - days
+    if float(om["check"]) <= 0.0:
+        om["check"] = float(perks["check_days"])
+        _om_hours(rules)
+        _om_machines(rules)
+        _om_power(rules, perks)
+
+func _om_budget_left() -> float:
+    return maxf(0.0, float(OM.REPAIR_BUDGET[String(om_rules()["repairs"])]) - float(om_state().get("spent", 0.0)))
+
+## Faults nobody is dealing with yet (not yours to finish, no crew sent).
+func _om_unattended() -> Array:
+    var out: Array = []
+    for raw in runs_jobs():
+        var job: Dictionary = raw
+        if String(job["type"]) == "fault" and float(job.get("crew_until", -1.0)) < 0.0 and int(job.get("delivered", 0)) == 0 \
+                and String(runs_cargo().get("job", "")) != String(job["id"]):
+            out.append(job)
+    return out
+
+func _om_faults(rules: Dictionary, perks: Dictionary) -> void:
+    if String(rules["repairs"]) == "off":
+        return
+    for job in _om_unattended():
+        if elapsed_campaign_days - float(job["day"]) < float(perks["respond_days"]):
+            continue
+        var cost := float(runs_crew_quote(String(job["id"]))["cost"])
+        if cost > _om_budget_left() or cost > float(player.get("cash", 0.0)):
+            continue
+        runs_dispatch_crew(String(job["id"]))
+        om_state()["spent"] = float(om_state()["spent"]) + cost
+        _om_log("Sent a crew to fix the %s at %s for %s." % [String(SERVICE_RUNS.fault(String(job["kind"]))["name"]).to_lower(), _runs_place(int(job["site"])), _rgn_money(cost)])
+
+## How long each kind of machine has been off, and the usual power price.
+func _om_track(days: float) -> void:
+    var om := om_state()
+    var idle: Dictionary = om["idle"]
+    var seen := {}
+    for row in rgn_asic_lots_info():
+        var id := String(row["id"])
+        if int(row["count"]) > 0 and int(row["running"]) == 0:
+            seen[id] = float(idle.get(id, 0.0)) + days
+    om["idle"] = seen
+    var price := _om_market_price()
+    var n := float(om["price_days"])
+    om["price_avg"] = price if n <= 0.0 else lerpf(float(om["price_avg"]), price, clampf(days / 180.0, 0.0, 1.0))
+    om["price_days"] = n + days
+
+func _om_market_price() -> float:
+    return float(rgn_power_board()["market"]) * _econ_effect("power_market")
+
+func _om_hours(rules: Dictionary) -> void:
+    if String(rules["hours"]) != "auto" or int(player.get("machines", 0)) <= 0:
+        return
+    var now := clock_policy()
+    var best := now
+    var profits := {}
+    for policy in Intraday.POLICIES:
+        player["run_policy"] = policy
+        profits[policy] = float(_scaled_financial_preview(1.0)["profit"])
+    for policy in Intraday.POLICIES:
+        if float(profits[policy]) > float(profits[best]):
+            best = policy
+    # Only change for a real gain, so the schedule doesn't flicker.
+    if float(profits[best]) - float(profits[now]) < maxf(5.0, absf(float(profits[now])) * 0.01):
+        best = now
+    player["run_policy"] = best
+    if best != now:
+        _om_log("Changed the run schedule to %s: about %s a day better." % [String(Intraday.POLICY_NAMES[best]).to_lower(), _rgn_money(float(profits[best]) - float(profits[now]))])
+        _clock_refresh_hud()
+
+func _om_machines(rules: Dictionary) -> void:
+    if String(rules["machines"]) != "sell":
+        return
+    var idle: Dictionary = om_state()["idle"]
+    for id in idle.keys():
+        if float(idle[id]) < 30.0:
+            continue
+        for row in rgn_asic_lots_info():
+            if String(row["id"]) == String(id):
+                var msg := rgn_asic_sell(String(id), int(row["count"]))
+                if msg.begins_with("Sold"):
+                    _om_log(msg + " They'd been switched off for 30 days.")
+        idle.erase(id)
+
+func _om_power(rules: Dictionary, perks: Dictionary) -> void:
+    if String(rules["power"]) == "off" or rgn_fixed_price > 0.0 or float(player.get("mw", 0.0)) <= 0.0:
+        return
+    var om := om_state()
+    # A month of prices first, then sign when power is no dearer than usual.
+    if float(om["price_days"]) < 30.0 or _om_market_price() > float(om["price_avg"]) * 1.002 or _econ_effect("power_market") > 1.0:
+        return
+    rgn_sign_fixed(int(rules["power"]))
+    rgn_fixed_price = maxf(0.012, rgn_fixed_price * (1.0 - float(perks["power_cut"])))
+    _om_log("Fixed our power at $%.4f/kWh until %s." % [rgn_fixed_price, rgn_date_text(rgn_fixed_until_day)])
+
+# -- reports --
+
+## What only you can settle, most pressing first. Each: [id, line].
+func om_needs() -> Array:
+    var out: Array = []
+    var stuck: Array = []
+    for job in _om_unattended():
+        var cost := float(runs_crew_quote(String(job["id"]))["cost"])
+        if String(om_rules()["repairs"]) == "off" or cost > _om_budget_left() or cost > float(player.get("cash", 0.0)):
+            stuck.append(job)
+    if not stuck.is_empty():
+        var j: Dictionary = stuck[0]
+        var cost := float(runs_crew_quote(String(j["id"]))["cost"])
+        var why := "your rules leave faults to you" if String(om_rules()["repairs"]) == "off" else ("we don't have the cash" if cost > float(player.get("cash", 0.0)) else "that's over this month's repair budget")
+        out.append(["fault:%s" % String(j["id"]), "The %s at %s has %d%% of the site down. A crew costs %s, and %s. Press J to deal with it.%s" % [
+            String(SERVICE_RUNS.fault(String(j["kind"]))["name"]).to_lower(), _runs_place(int(j["site"])), int(float(j["loss"]) * 100.0), _rgn_money(cost), why,
+            "" if stuck.size() == 1 else " %d more like it are waiting." % (stuck.size() - 1)]])
+    var month := float(_scaled_financial_preview(30.0)["profit"])
+    var cash := float(player.get("cash", 0.0))
+    if month < 0.0 and cash < -month * 4.0:
+        out.append(["cash", "At this rate our cash runs out in about %.1f months. We need to cut costs or raise money." % maxf(0.0, cash / -month)])
+    return out
+
+## Useful, but not urgent.
+func _om_ideas() -> String:
+    var off := 0
+    for row in rgn_asic_lots_info():
+        off += int(row["count"]) - int(row["running"])
+    if off > 0:
+        return "%s machines are switched off because they'd lose money at today's prices.%s" % [_rgn_group(off),
+            "" if String(om_rules()["machines"]) == "sell" else " I can sell machines like that if you change my rules."]
+    var month := float(_scaled_financial_preview(30.0)["profit"])
+    if month < 0.0:
+        return "We're losing money every month. Our cash covers it for about %d months, but we need more efficient machines, cheaper power or lower costs." % int(float(player.get("cash", 0.0)) / -month)
+    var room := rgn_miner_room() if player.has("machine_tier") else 0
+    if room >= 10 and float(player.get("cash", 0.0)) > _rgn_unit_price() * 10.0:
+        return "We have rack space and power for %s more machines, and the cash to start filling it." % _rgn_group(room)
+    if rgn_fixed_price <= 0.0 and String(om_rules()["power"]) == "off" and float(player.get("mw", 0.0)) > 0.0:
+        return "We're paying the market price for power. I could sign a fixed contract if you allow it in my rules."
+    return "Everything else is running as it should."
+
+func om_report_pages() -> Array:
+    var om := om_state()
+    if om.is_empty():
+        return ["Nothing to report."]
+    var days := elapsed_campaign_days - float(om["last_report"])
+    var cash := float(player.get("cash", 0.0))
+    var change := cash - float(om["report_cash"])
+    var month := float(_scaled_financial_preview(30.0)["profit"])
+    var hello := "%s, here's your report." % person_name().capitalize() if person_name() == "boss" else "%s, here's your report." % person_name()
+    var pages: Array = []
+    if days < 1.0:
+        pages.append("%s We have %s in cash, and we're on course to %s %s a month." % [hello, _rgn_money(cash), "make" if month >= 0.0 else "lose", _rgn_money(absf(month))])
+    else:
+        pages.append("%s Cash is %s, %s %s over the last %d day%s. We're on course to %s %s a month." % [hello, _rgn_money(cash), "up" if change >= 0.0 else "down", _rgn_money(absf(change)),
+            int(roundf(days)), "" if int(roundf(days)) == 1 else "s", "make" if month >= 0.0 else "lose", _rgn_money(absf(month))])
+    var log: Array = om["log"]
+    if log.is_empty():
+        pages.append("Nothing broke that I had to fix, and I haven't changed anything.")
+    else:
+        # The newest three in full; the rest are on the operations desk.
+        var lines: Array = []
+        for i in range(maxi(0, log.size() - 3), log.size()):
+            lines.append(String(log[i]["text"]))
+        if log.size() > 3:
+            pages.append("I've dealt with %d things. The latest are next, and the full list is on the operations desk (F10)." % log.size())
+        pages.append_array(lines)
+    var needs := om_needs()
+    for n in needs:
+        pages.append("I need a decision from you. " + String(n[1]))
+    if needs.is_empty():
+        pages.append(_om_ideas())
+    return pages
+
+func om_greeting() -> String:
+    var needs := om_needs()
+    if not needs.is_empty():
+        return "Glad you're here. Something needs your decision: ask me for the report."
+    var n: int = (om_state().get("log", []) as Array).size()
+    return "Operations are under control. " + ("Nothing new since we last spoke." if n == 0 else "I've dealt with %d thing%s since we last spoke." % [n, "" if n == 1 else "s"])
+
+## They told you: file the report and start the next one.
+func om_report_heard(_pages_seen: int) -> void:
+    var om := om_state()
+    if om.is_empty():
+        return
+    var needs := om_needs()
+    var ids: Array = needs.map(func(n: Array) -> String: return String(n[0]))
+    var reports := om_reports()
+    reports.push_front({"date": rgn_date_text(elapsed_campaign_days), "who": String(om_info()["name"]), "pages": (om_npc.get("pages") as Array).duplicate() if is_instance_valid(om_npc) else []})
+    while reports.size() > 12:
+        reports.pop_back()
+    om["reports"] = reports
+    om["log"] = []
+    om["last_report"] = elapsed_campaign_days
+    om["report_cash"] = float(player.get("cash", 0.0))
+    om["need_told"] = ",".join(ids)
+    om_gap = 0.0
+
+## Couldn't catch you, or someone else was talking: try again shortly.
+func om_report_missed() -> void:
+    om_gap = minf(om_gap, OM_REPORT_GAP - 15.0) if String(om_rules()["reports"]) != "urgent" else OM_URGENT_GAP - 15.0
+
+func om_call_over() -> void:
+    _om_place()
+    if is_instance_valid(om_npc) and om_can_walk_up() and not bool(om_npc.call("walking_up")):
+        om_npc.call("start_report", om_report_pages())
+
+## Never cut in on a conversation, a screen, a build or a drive.
+func om_can_walk_up() -> bool:
+    return tutorial_can_start() and not someone_talking() and not _v228_busy() and vehicle_riding() == ""
+
+## Why they would walk up now: "need", "due" or "".
+func om_report_due() -> String:
+    var om := om_state()
+    if om.is_empty():
+        return ""
+    var mode := String(om_rules()["reports"])
+    if mode == "off":
+        return ""
+    if om_gap >= OM_URGENT_GAP:
+        var told := String(om["need_told"]).split(",")
+        for n in om_needs():
+            if not told.has(String(n[0])):
+                return "need"
+    var every := 7.0 if mode == "weekly" else 30.0
+    if mode != "urgent" and om_gap >= OM_REPORT_GAP and elapsed_campaign_days - float(om["last_report"]) >= every:
+        return "due"
+    return ""
+
+func om_park_spot() -> Vector2:
+    var spot := tutorial_park_spot() + Vector2(-100.0, 0.0)
+    if grid_nav != null:
+        var cell: Vector2i = grid_nav.nearest_open(grid_nav.world_to_cell(spot))
+        if cell.x >= 0:
+            return grid_nav.cell_to_world(cell)
+    return spot
+
+## Put the manager on campus, looking like themselves.
+func _om_place() -> void:
+    var info := om_info()
+    if info.is_empty() or not run_ready:
+        return
+    var key := "%s:%s" % [String(om_state()["type"]), str(int(om_state()["id"]))]
+    if not is_instance_valid(om_npc):
+        om_npc = OM_NPC.new()
+        om_npc.call("setup", self)
+        add_child(om_npc)
+        om_npc.call("park", om_park_spot())
+        om_dressed = ""
+    if om_dressed != key:
+        om_dressed = key
+        om_npc.call("wear", info["look"], String(info["name"]), String(info["job"]))
+
+var om_tick := 0.0
+
+func _om_process(delta: float) -> void:
+    if not run_ready or om_state().is_empty():
+        if is_instance_valid(om_npc):
+            om_npc.queue_free()
+            om_npc = null
+        return
+    om_gap += delta
+    om_tick -= delta
+    if om_tick > 0.0:
+        return
+    om_tick = 1.0
+    _om_place()
+    if is_instance_valid(om_npc) and not bool(om_npc.call("walking_up")) and om_can_walk_up() and om_report_due() != "":
+        om_npc.call("start_report", om_report_pages())

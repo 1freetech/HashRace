@@ -319,7 +319,7 @@ func _init(world_node: Node) -> void:
         b.toggle_mode = true
         b.set_meta("neon_skip", true)
         b.focus_mode = Control.FOCUS_NONE
-        b.custom_minimum_size = Vector2(176.0, 44.0)
+        b.custom_minimum_size = Vector2(176.0, 41.0)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         b.add_theme_font_size_override("font_size", 15 if String(row[1]).length() < 16 else 11)
         b.clip_text = true

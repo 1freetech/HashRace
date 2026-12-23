@@ -40,11 +40,13 @@ const PNG_ART := {
 ## Item id -> energy master atlas id.
 const ENERGY_ART := {"gas_turbine": "gas_turbine", "hydro_turbine": "hydro_turbine", "nuclear_smr": "nuclear_smr"}
 
+const RobotArt = preload("res://scripts/robot_art.gd")
+
 ## Art ids drawn here.
 const DRAWN := ["asic_air", "asic_hydro", "asic_immersion", "microturbine", "immersion_tank", "pump_skid",
     "transformer_1mw", "transformer_5mw", "fire_system", "warehouse", "core_switch", "fiber", "monitoring",
     "repair_lab", "spares", "thermal_camera", "semi_deal", "security", "wind_farm", "pdu",
-    "land_site", "land_lot", "company", "pool"]
+    "land_site", "land_lot", "company", "pool", "robot"]
 
 ## Chassis colours by maker: [body, accent].
 const MAKER_COLORS := {
@@ -121,6 +123,7 @@ static func draw_item(c: CanvasItem, rect: Rect2, entry: Dictionary, t: float = 
         "land_lot": _land_lot(c, entry, t)
         "company": _company(c, entry, t)
         "pool": _pool(c, entry, t)
+        "robot": RobotArt.draw_shop(c, String(entry.get("model", "")), t)
         _: _crate_fallback(c)
     if entry.has("condition") and art.begins_with("asic_"):
         _wear(c, float(entry["condition"]))

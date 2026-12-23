@@ -417,7 +417,12 @@ func _employee_card(emp: Dictionary) -> void:
     var arrow := "↑" if float(heading["target"]) > float(m) + 2.0 else ("↓" if float(heading["target"]) < float(m) - 2.0 else "→")
     _lbl(body, "MORALE %d %s %s  •  %s" % [m, FStaff.mood(m).to_upper(), arrow, String(emp.get("morale_why", heading["why"]))], Vector2(x + 300, 80), Vector2(260, 20), 11,
         GREEN if m >= 68 else (ORANGE if m >= 35 else Color("ff6b5a")))
-    _lbl(body, "Effect: %s" % String(spec["effect"]), Vector2(x, 100), Vector2(760, 20), 11, DIM)
+    _lbl(body, "Effect: %s" % String(spec["effect"]), Vector2(x, 100), Vector2(560, 20), 11, DIM)
+    var om: Dictionary = world.call("om_state")
+    var is_om := String(om.get("type", "")) == "person" and int(om["id"]) == int(emp["id"])
+    var om_b := _btn(body, "RUNS OPERATIONS  (F10)" if is_om else "MAKE OPERATIONS MANAGER", Vector2(x + 560, 88), Vector2(200, 30), _make_om.bind(int(emp["id"])), 11)
+    om_b.disabled = is_om
+    om_b.tooltip_text = "Runs the day-to-day by your rules and walks up to you with reports."
     var y := 126
     var weights := {String(spec["primary"]): "×3", String((spec["secondary"] as Array)[0]): "×1.5", String((spec["secondary"] as Array)[1]): "×1.5"}
     for attr in FStaff.ATTRIBUTES:
@@ -459,6 +464,9 @@ func _employee_card(emp: Dictionary) -> void:
         career += "\n%s" % String(c)
     var cl := _wrap(body, career, Vector2(x + 560, 284), Vector2(200, 380), 10)
     cl.clip_text = true
+
+func _make_om(id: int) -> void:
+    _say(String(world.call("om_appoint", "person", id)))
 
 func _bonus(id: int) -> void:
     _say(String(world.call("franchise_retention_bonus", id)))
