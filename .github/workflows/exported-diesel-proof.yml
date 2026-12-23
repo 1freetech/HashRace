@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'VERSION'
+      - '.github/workflows/desktop-release.yml'
       - '.github/workflows/exported-diesel-proof.yml'
       - 'Godot/export_presets.cfg'
       - 'Godot/project.godot'

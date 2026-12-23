@@ -429,7 +429,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -504,10 +504,10 @@ jobs:
             exit 0
           fi
           # A new release must not race independent exact-commit CI workflows.
-          # VERSION changes trigger all four workflows; missing/failed checks fail closed.
+          # VERSION and changes to this file trigger all four workflows; missing/failed checks fail closed.
           required='["Hash Race multi-language smoke test","Clean runtime gameplay proof","Archive sprite live proof","Exported diesel deployment proof"]'
           ready=false
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do
             runs="$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
             checks="$(jq -c --argjson required "$required" '[.workflow_runs | group_by(.name)[] | max_by(.id) | select(.name as $n | $required | index($n))]' <<<"$runs")"
             jq -r '.[] | [.name,.status,(.conclusion // "pending")] | @tsv' <<<"$checks"
@@ -526,79 +526,7 @@ jobs:
           cat > RELEASE_NOTES.md <<NOTES
           Hash Race $VERSION includes the live 2D campaign and validated desktop exports.
 
-          v0.228 lets you type your own company name and your own name when you start a campaign; the presets are optional. Press E by BOLT the robot for advice, a deal negotiated for you, sales-call settings or the tutorial. Suppliers call far less often, only when their offer fits, and never while someone is talking.
-
-          v0.227 takes your chip all the way to a machine and a brand. Build a machine around your chip (hashboards, clocks, power supply, cooling, firmware), name it and pay for its engineering. Then launch your own miner brand and sell to the network against Bitmain, MicroBT and Canaan: set the price, warranty and production; buyers choose on value, trust, warranty and wait time. Track market share month by month, and manage backlogs, warranty repairs, bad batches and rival companies buying your machines.
-
-          v0.226 lets you run your own mining pool and design your own mining chip, with quick setups, recommended choices and a live preview of the outcome. Mining pool (F8): pick PPLNS, PPS+ or FPPS payouts (who carries the block luck), a fee and servers, then watch members arrive and compare blocks found with blocks expected each month, through DDoS attacks, fee wars and orphaned blocks. Choose your mining pool: eight rival pools with their own fees and incentives (fee-free months, loyalty rebates, fee bonuses, merge mining). Where your fleet mines changes what it earns, and market share moves monthly as miners, hosting firms and rival fleets switch pools. Chip lab (F9): design an ASIC in five choices (process node, focus, cooling, team, verification), take it through RTL design, tape-out, the fab and bring-up (ship a buggy chip or pay for a respin), then build miners below market price to install or sell.
-
-          v0.225 adds a career layer and fleet businesses. New vehicles unlock the first time your cash reaches their price, with a NEW VEHICLES AVAILABLE banner: a Luxury Grand Tourer, a Hypercar, and work vehicles you can buy by the fleet (Cargo Van, Box Truck, Heavy-Duty Crew Truck). Three trucks and twelve service runs let you found a logistics company; a cargo van and a training facility with trainers let you found a mobile hashboard repair company. Both earn monthly, level up and add to your company value. Hostile bids are now tender offers that can take your company over and end the campaign; fight back with greenmail, a white knight or a counter-bid, and deal with activist funds. Every campaign ends with a graded scorecard (career desk, key Z), and 14 milestones unlock logos, palettes, founding charters and market scenarios for later campaigns.
-
-          v0.224 brings the franchise and company layer: a League Leaders board with 27 stats, yearly awards and a trophy case (F7); a staff roster with realistic salaries, 1-20 year contracts, morale, a payroll forecast and rival poaching you can outbid on a negotiation screen; personal vehicles you can buy and drive (V) with the driver shown inside, public buses, and imperial or metric units; difficulty presets (easy to expert) with sliders; hashprice hedging contracts and delivery runs; a picture shop catalog that lists every lot for sale; drag-and-drop building placement; rival buyouts, mergers, a stock market with IPOs and subsidiaries, and a valuation leaderboard. You can rename your company at any time (HASHWIRE, key I), rivals rebrand after mergers, and news and the inbox are sorted by category. Pick from 48 logos in 16 color schemes; brand reputation lifts company value and lowers hiring costs, and a rename keeps 75% of it. The HASHWIRE story journal is now on Y.
-
-          v0.200 integrates the HASHWIRE story journal, optional tutorial, mixed ASIC fleets, founder relationships, real-time clock, contextual economic events and negotiated rival ASIC quantities. See docs/v0200-integration.md for integration scope.
-
-          v0.199 adds the halving campaign: choose a starting region, market scenario, power contract and objective (survive three halvings, reach 0.01% of global hashrate, or acquire the starting fleet leader). The block-height subsidy cut drives modeled mining economics, distressed rivals and recovery-phase purchase prices. F5 saves locally, confirmed turns autosave, and LOAD SAVED CAMPAIGN restores the strategic state from setup. F6 reports phase, estimated operating margin, payback and break-even power cost. Save/load uses a backup slot and synchronizes equipment reliability dates before saving. The live regression exercises the first real subsidy cut and exact player/rival state restoration.
-
-          v0.198 puts the whole game in one build. The region maps, ownership, cargo and open-lot work (made alongside v0.193-v0.197 but missing from those releases) joins the walking and close-button work: a five-region world map around HQ City (press G, or walk through the green gates) with Frontier build sites from 1 MW to 10 GW and a calendar clock that runs to the last satoshi; land, pods and machines that can each belong to someone different, shown on every hover card; sea freight you can watch unload at the Supply Port; and open lots on every region map you can buy and build a business on. Walking sideways is now rigged from the standing pose: each leg stays whole, the legs pass each other and the arm swings against them. Region maps use the same new walker as HQ City.
-
-          v0.195 makes walking feel solid: the camera and every walking character now sit on the same screen-pixel grid, so characters no longer shimmer a pixel against the ground while moving, and the passing steps lift the body one pixel for a natural walking bob.
-
-          v0.197 rebuilds walking from scratch. The old movement code is gone and one new walker now moves the player: a quick, smooth start and stop, the same speed on diagonals, sliding along walls, slipping around corners and doorway edges instead of stopping dead, and click-to-walk routes that finish or give up instead of pushing forever. You can no longer get stuck next to a character: if you ever end up standing on blocked ground you can walk out in any direction. Typing an amount in a counter offer no longer walks the player, gamepads can walk too, and the negotiation screen now has an X button like every other screen (Esc still closes it).
-
-          v0.196 makes every screen easy to leave: character and building dialogs, company, market, treasury, life + site, league, wardrobe and the menu all have an X button in the top-right corner, and Esc closes whichever screen is on top, so talking to someone never leaves you stuck. Neutral is also removed from the gender choices; you now pick Woman or Man at campaign setup and in the wardrobe.
-
-          v0.194 makes the legs actually swap when walking sideways: the side-view art always led with the same leg, so each left/right stride now alternates between the near leg and the shaded far leg, for the main character and every walking cast member.
-
-          v0.193 gives the main character and every walking cast member a smooth walk: each direction now plays a proper stride, pass, stride, pass cycle (two steps per cycle, feet alternating facing up and down), the head no longer flickers or slides from frame to frame, and figures are centred on the neck instead of the swinging arms (side-view head wobble about 10 px down to about 2 px).
-
-          v0.192 makes deals feel like conversations. Reps on the street call out partnership pitches as you pass, and open with that pitch when you talk to them; surprise supplier offers open with them approaching you. Negotiations are now NEGOTIATE (talk them down), COUNTER OFFER (type your own dollar amount) and WALK AWAY, with a running conversation log, a patience rating out of 10, final offers, and counterparties who walk out if you stall or lowball. Every company now trades on its own: rivals buy miners from suppliers, sell spare power to each other, scoop up machines from struggling rivals and sign service contracts, and the HASHWIRE news reel at the top of the screen reports each deal with real amounts, including yours. Counterparties negotiate from their actual position: struggling companies open lower, give more ground and may offer to sell the whole company cheap (a discounted BUY COMPANY merger); dominant ones open higher, concede less and push harder if you look like you need the deal. Every rep now has a Roman tech name, such as Cornelia Cachius and Brutus Bandwidthus. Companies have punchier names too: Vantablock, Neon Halo, Arclight, Iron Comet, Zerohour, Bluefire, Signal Peak, Parallax, Hexforge and Epoch Prime mine; Cobalt Compute, Voltara Systems and Northstar Silicon sell hardware; partners include Cascadia Power, Forgelight Silicon and Satoshi Vault.
-
-          v0.191 puts every character in the main character's build and turns negotiations into a battle screen: the counterparty stands front-on across from your negotiator seen from behind, with name cards, RESOLVE and LEVERAGE bars, a battle intro, typed-out dialogue, offer and counter hits with price pop-ups, a free SIZE UP read of the other side, a deal-chance bar, keyboard selection and a celebration when the deal closes. Both negotiators hold a planted standing pose in battle, talking to anyone in the world shows their portrait in the dialog box, street reps are no longer blurry or jittery, and every amount on screen shows thousands separators.
-
-          v0.189 cleans up the main character: the leftover green debug pointer no longer sticks out of his face, chest or hair, his shadow sits under his feet instead of floating off to the side, side-view walking stays steady instead of jittering, turning no longer makes him jump sideways, and he is scaled to match the rest of the cast.
-
-          v0.188 lets you pick from ten named characters at the start (skin tone, hair style, hair color and suit), shows skin tones with full palettes, turns blocky street reps into a varied cast in the player's build, makes bought Wardrobe outfits visible, and adds sidewalks, crosswalks, street lights, three rival HQ designs and a proper Battery Storage site.
-
-          v0.187 gives Rook Calder, the Site Infrastructure Lead, a distinct four-facing workwear sprite and a short greeting step in the default 2D campaign. Press E nearby for the existing rival contracts.
-
-          v0.186 adds the uploaded four-facing kVA Transformer under NAV → Infrastructure → Facilities → Electrical Substation → kVA Transformer. While deployed, it reduces modeled feeder losses on a bounded portion of contracted power. It does not add generation or change tariffs.
-
-          v0.185 puts the uploaded four-facing Fuel Reserve Tank into the live 2D campaign. Open NAV → Infrastructure → Diesel / Hydrogen → Diesel Generator → Fuel Reserve. The tank stores prepaid fuel for existing diesel equipment, not new nameplate MW. Buy, fill, turn, and store it on its own service pad.
-
-          v0.184 gives Imani Vale, the Power Systems Lead, a distinctive four-direction sprite and a greeting step in the default 2D campaign. Press E within reach for the existing rival contracts.
-
-          v0.183 gives Juno Kade, the Silicon Operations Lead, a distinct four-facing sprite with an animated greeting in the default 2D campaign. Approach Juno when playing as a rival company and press E for the original contracts. The contracts and outcomes are unchanged.
-
-          v0.182 adds the uploaded four-view Power Container to the live 2D campaign. Open NAV → Infrastructure → Power Container. It costs \$210,000, adds 2 MW nameplate and 0.70 MW modeled average output at its existing 35% capacity factor, and occupies its own pad. Rotate, store or redeploy it without replacing the diesel or hydrogen units.
-
-          v0.180 gives the catering and event partnership representatives distinct four-direction sprites and greeting steps in the default 2D campaign. Approach either representative and press E for the original partnership dialogue. Partnership costs and effects are unchanged.
-
-          v0.179 adds the original four-view Hydro Cooling Loop to the playable campus. Open NAV → Infrastructure → Facilities → Hydro Cooling Loop. It costs \$280,000 and removes up to 1.2 MW of heat in the simulation while deployed, without generating power. Rotate, store or redeploy it on its own pad.
-
-          v0.178 gives the Cascadia Utility District representative four-direction motion and idle poses from the existing 16-frame field-operator sprite sheet. Approach on foot to see the greeting step and press E for the original utility dialogue.
-
-          v0.177 adds a buyable AI Operations Rack with four original brand-neutral views. Open NAV → Infrastructure → Facilities → AI Operations Rack. It costs \$165,000 and adds 35 kW of electrical load and 30 kW of heat, with a small uptime bonus. It can be turned, stored or redeployed on its own pad.
-
-          v0.176 puts the original C-01 cooling container in the playable campus. Open NAV → Infrastructure → Facilities → C-01 Dry Cooler. It costs \$72,000 and adds 450 kW of cooling, not electrical generation. The cooler has four views and can be stored or redeployed on its own service pad.
-
-          v0.175 adds the four-view Coal Power Block as a buyable, deployable system on its own 2D campus pad. Open NAV → Infrastructure → Energy Market → More Sources → Coal 40 MW. The block costs \$4,000,000, adds 40 MW nameplate (34.4 MW average), and can be turned, stored or redeployed.
-
-          v0.174 adds the original four-view Methane Gas-to-Power Unit to the 2D campus. Open NAV → Infrastructure → Diesel / Hydrogen → Methane 8 MW. It costs \$780,000, adds 8 MW nameplate (7.36 MW average), and can be turned, stored or redeployed on its own pad.
-
-          v0.173 updates the playable 2D campus with the supplied art-direction patch: new facility sprites, shoreline scenery, layered terrain, and lighting. Existing buyable equipment and character interactions remain in the campaign.
-
-          v0.172 puts the original four-view LPG / Propane Generator on a dedicated campus pad. Open NAV → Infrastructure → Energy Market → LPG 6 MW. It costs \$640,000, supplies 6 MW nameplate (5.7 MW average), and can be turned, stored, or redeployed without buying it again. Oil and geothermal power keep independent pads.
-
-          v0.171 adds the original four-view Geothermal Power Block to the live campus. Open NAV → Infrastructure → Energy Market → More Sources → Geothermal 25 MW. The unit costs \$5.5 million, adds 25 MW nameplate (23.25 MW average), and can be turned, stored, or redeployed without rebuying it. The geothermal plant, oil field, and mining hall keep separate space and gameplay effects.
-
-          v0.170 moves blocked representatives onto nearby dry, reachable ground. Their names, character art, relationships, and contract and conversation targets stay intact. The Energy, Treasury, and Finance representatives now have room for their directional approach steps.
-
-          v0.169 brings the original four-view pumpjack into the playable Oil Field + Generator. Open NAV → Infrastructure → Energy Market → More Sources → Oil 25 MW to buy, deploy, turn, store, or redeploy it. The unit costs \$3.2 million, adds 25 MW of nameplate capacity, and uses a dedicated solid pad without replacing the campus’s other power source.
-
-          v0.168 adds the deployable Modular Mining Hall with four views from the original factory artwork. Purchase, rotate, or store it under NAV → Infrastructure → Facilities. The hall adds 1,200 usable miner slots; energy is still required.
-
-          The six campus representatives now have four-direction walk frames. Representatives on clear ground can take a short step toward the player while their interaction anchors stay in place. The v0.167 diesel and hydrogen systems remain playable.
+          $(cat docs/RELEASE_NOTES.md)
 
           ### Gameplay screenshot
 

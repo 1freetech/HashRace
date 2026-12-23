@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'VERSION'
+      - '.github/workflows/desktop-release.yml'
       - '.github/workflows/archive-sprite-proof.yml'
       - 'Godot/art/props/hr_sprite_sheets/**'
       - 'Godot/art/props/site_props/**'
