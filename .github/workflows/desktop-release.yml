@@ -429,7 +429,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -504,10 +504,10 @@ jobs:
             exit 0
           fi
           # A new release must not race independent exact-commit CI workflows.
-          # VERSION changes trigger all four workflows; missing/failed checks fail closed.
+          # VERSION and changes to this file trigger all four workflows; missing/failed checks fail closed.
           required='["Hash Race multi-language smoke test","Clean runtime gameplay proof","Archive sprite live proof","Exported diesel deployment proof"]'
           ready=false
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 180); do
             runs="$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
             checks="$(jq -c --argjson required "$required" '[.workflow_runs | group_by(.name)[] | max_by(.id) | select(.name as $n | $required | index($n))]' <<<"$runs")"
             jq -r '.[] | [.name,.status,(.conclusion // "pending")] | @tsv' <<<"$checks"

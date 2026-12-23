@@ -4,6 +4,7 @@ on:
     branches: [main, automation/v164-wind-forward-port]
     paths:
       - 'VERSION'
+      - '.github/workflows/desktop-release.yml'
       - 'Godot/**'
       - '.github/workflows/gameplay-proof.yml'
   pull_request:
