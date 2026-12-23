@@ -72,6 +72,11 @@ var pages_seen := 0
 ## office tour) with its id so the world knows which one finished.
 var pages: Array = PAGES
 var script_id := ""
+## The operations manager (scripts/ops_manager_npc.gd) shares this walk-up
+## and dialog; these are what it changes.
+var state_meta := "hashrace_tutorial_state"
+var name_label: Label
+var prompt := "[E] TALK TO BOLT"
 
 func setup(owner_world: Node2D) -> void:
     world = owner_world
@@ -129,7 +134,7 @@ func _build_dialog() -> void:
     portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     frame_box.add_child(portrait)
-    var name_label := Label.new()
+    name_label = Label.new()
     name_label.text = "BOLT  •  CAMPUS ASSISTANT"
     name_label.position = Vector2(180.0, 14.0)
     name_label.add_theme_font_size_override("font_size", 18)
@@ -197,7 +202,7 @@ func open_menu() -> void:
     talk_hint.text = "1-5 or click  •  ESC  close"
     portrait.texture = frames[F_WAVE] if not frames.is_empty() else null
     facing_left = _player_pos().x < position.x
-    world.set_meta("hashrace_tutorial_state", "menu")
+    world.set_meta(state_meta, "menu")
 
 func _close_menu() -> void:
     if menu_box != null:
@@ -259,7 +264,7 @@ func _begin() -> void:
     pages_seen = 0
     state = State.APPROACH
     visible = true
-    world.set_meta("hashrace_tutorial_state", "approach")
+    world.set_meta(state_meta, "approach")
 
 ## Stand by the HQ, ready to replay the tutorial.
 func park(spot: Vector2) -> void:
@@ -270,7 +275,7 @@ func park(spot: Vector2) -> void:
     visible = true
     talk_layer.visible = false
     facing_left = true
-    world.set_meta("hashrace_tutorial_state", "parked")
+    world.set_meta(state_meta, "parked")
 
 ## Finish the current line, or turn the page; past the last page, leave.
 func advance() -> void:
@@ -296,10 +301,11 @@ func finish() -> void:
         world.call("tutorial_finished", pages_seen)
     state = State.LEAVE
     path = _route(position, park_spot)
-    world.set_meta("hashrace_tutorial_state", "leave")
+    world.set_meta(state_meta, "leave")
 
 func near_player() -> bool:
-    return position.distance_to(_player_pos()) <= REPLAY_RANGE
+    # Two of them in reach: the nearer one answers.
+    return position.distance_to(_player_pos()) <= REPLAY_RANGE and bool(world.call("talker_is_nearest", self))
 
 # -- movement ----------------------------------------------------------------------
 
@@ -351,7 +357,7 @@ func _process(delta: float) -> void:
                 facing_left = _player_pos().x < position.x
                 talk_layer.visible = true
                 _refresh_text()
-                world.set_meta("hashrace_tutorial_state", "talk")
+                world.set_meta(state_meta, "talk")
         State.TALK:
             var text: String = pages[page]
             if shown < float(text.length()):
@@ -461,14 +467,17 @@ func _draw() -> void:
         draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
     draw_texture_rect(tex, dest, false)
     draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+    _draw_prompt(dest.position.y)
+    if state == State.TALK and portrait != null:
+        portrait.texture = frames[_current_frame()]
+
+## "[E] TALK TO ..." above the head while you can.
+func _draw_prompt(top: float) -> void:
     if state == State.PARKED and near_player():
         var font := ThemeDB.fallback_font
-        var label := "[E] TALK TO BOLT"
+        var label := prompt
         var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-        var top := dest.position.y
         var box := Rect2(Vector2(-w * 0.5 - 6.0, top - 18.0), Vector2(w + 12.0, 20.0))
         draw_rect(box, Color(0.0, 0.0, 0.0, 0.92), true)
         draw_rect(box, Color("39ff14"), false, 1.0)
         draw_string(font, Vector2(-w * 0.5, top - 3.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff7a1a"))
-    if state == State.TALK and portrait != null:
-        portrait.texture = frames[_current_frame()]
