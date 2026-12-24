@@ -8,7 +8,6 @@ extends CanvasLayer
 # Regions are separate scenes, so each one is built off-screen once, frozen,
 # drawn into a picture and freed. The game is paused while the view is open.
 
-const Catalog = preload("res://scripts/region_catalog.gd")
 const REGION_SCENE := "res://scenes/region.tscn"
 const HQ_SIZE := Vector2(3300.0, 2000.0)
 ## Board units per region. 1.6 : 1, the same shape as the 1440 x 900 view.
@@ -21,6 +20,9 @@ const SPANS: Array[float] = [1.1, 2.06, 3.34]
 const HEADER := 62.0
 const REFRESH_MS := 120000
 
+## Loaded when the game starts, not preloaded: autoloads compile before a fresh
+## checkout has imported the art these scripts refer to.
+var Catalog: GDScript
 var board: Control
 var pictures: Dictionary = {}
 var taken_at: Dictionary = {}
@@ -37,6 +39,7 @@ var filling := false
 var run_id := 0
 
 func _ready() -> void:
+    Catalog = load("res://scripts/region_catalog.gd")
     layer = 3000
     process_mode = Node.PROCESS_MODE_ALWAYS
     visible = false
