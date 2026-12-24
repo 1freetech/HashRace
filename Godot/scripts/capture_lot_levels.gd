@@ -77,7 +77,7 @@ func _run() -> void:
 		region.set("gate_cooldown", 9999.0)
 		await _settle(6)
 		var r: Rect2 = LotCatalog.lot(id)["rect"]
-		region.call("set_zoom_index", 2)
+		region.call("set_zoom", 0.75)
 		region.set("rep_pos", Vector2(r.get_center().x, r.end.y + 70.0))
 		region.set("facing", "down")
 		region.set("hover_pinned", true)

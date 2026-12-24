@@ -9,6 +9,8 @@ run/main_scene="res://scenes/campaign_setup.tscn"
 config/features=PackedStringArray("4.7")
 
 [autoload]
+DisplayQuality="*res://autoloads/display_quality.gd"
+WorldAtlas="*res://autoloads/world_atlas.gd"
 SceneManager="*res://autoloads/scene_manager.gd"
 NeonUI="*res://autoloads/neon_ui.gd"
 ExportedDieselProbe="*res://autoloads/exported_diesel_probe.gd"
@@ -21,8 +23,9 @@ window/size/viewport_width=1440
 window/size/viewport_height=900
 window/size/window_width_override=1440
 window/size/window_height_override=900
-window/stretch/mode="viewport"
-window/stretch/scale_mode="integer"
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/stretch/scale_mode="fractional"
 
 [input]
 

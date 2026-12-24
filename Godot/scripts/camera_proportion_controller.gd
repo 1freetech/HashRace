@@ -3,12 +3,21 @@ class_name HashRaceCameraProportionController
 
 signal zoom_changed(zoom_value: float, mode_name: String)
 
-# Lower zoom values show more of the city. The presets deliberately avoid
-# arbitrary per-frame scaling: players switch between a small set of stable
-# views while all world positions remain pixel-snapped by the live renderer.
-const ZOOM_LEVELS: Array[float] = [0.75, 1.0, 1.5, 2.0]
-const ZOOM_NAMES: Array[String] = ["CITY", "STREET", "DETAIL", "CLOSE"]
+# Lower zoom values show more of the city. Players step through a small set of
+# stable views; the widest shows the whole HQ map, and one more step back opens
+# the all-maps view (autoloads/world_atlas.gd).
+const ZOOM_LEVELS: Array[float] = [0.45, 0.6, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0]
+const ZOOM_NAMES: Array[String] = ["WHOLE CITY", "WIDE", "CITY", "NEAR", "STREET", "BLOCK", "DETAIL", "CLOSE"]
+const GLIDE_SECONDS := 0.18
 
+signal zoomed_past_widest
+
+## A fast wheel spin stops at the widest view; the next step after this pause
+## opens the all-maps view.
+const PAST_WIDEST_PAUSE_MS := 350
+
+var glide: Tween
+var last_step_ms := -PAST_WIDEST_PAUSE_MS
 var camera: Camera2D
 var world_size := Vector2.ZERO
 var zoom_index: int = 0
@@ -22,10 +31,29 @@ func bind(target_camera: Camera2D, map_size: Vector2, initial_index: int = 0) ->
     _apply_zoom()
 
 func zoom_in() -> void:
-    set_zoom_index(zoom_index + 1)
+    _glide_to(zoom_index + 1)
 
 func zoom_out() -> void:
-    set_zoom_index(zoom_index - 1)
+    if zoom_index == 0:
+        if Time.get_ticks_msec() - last_step_ms >= PAST_WIDEST_PAUSE_MS:
+            zoomed_past_widest.emit()
+        return
+    _glide_to(zoom_index - 1)
+
+## The same step as set_zoom_index, eased so the eye can follow it.
+func _glide_to(value: int) -> void:
+    if not is_instance_valid(camera) or not is_inside_tree():
+        set_zoom_index(value)
+        return
+    last_step_ms = Time.get_ticks_msec()
+    var from := camera.zoom
+    set_zoom_index(value)
+    if camera.zoom.is_equal_approx(from):
+        return
+    var target := camera.zoom
+    camera.zoom = from
+    glide = create_tween()
+    glide.tween_property(camera, "zoom", target, GLIDE_SECONDS).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 func reset_zoom() -> void:
     set_zoom_index(default_zoom_index)
@@ -41,6 +69,9 @@ func set_zoom_index(value: int) -> void:
 func _apply_zoom() -> void:
     if not is_instance_valid(camera):
         return
+    if glide != null:
+        glide.kill()
+        glide = null
     var value := ZOOM_LEVELS[zoom_index]
     camera.zoom = Vector2(value, value)
     camera.limit_left = 0
@@ -52,7 +83,7 @@ func _apply_zoom() -> void:
 func _camera_shortcuts_allowed() -> bool:
     if not is_inside_tree():
         return false
-    # Do not steal +, -, 0 or Ctrl+wheel while the player is editing a field,
+    # Do not steal +, -, 0 or the wheel while the player is editing a field,
     # operating a menu, or otherwise has keyboard focus inside the HUD.
     return get_viewport().gui_get_focus_owner() == null
 
@@ -63,18 +94,19 @@ func _unhandled_input(event: InputEvent) -> void:
         var key_event := event as InputEventKey
         if not key_event.pressed or key_event.echo:
             return
-        if key_event.keycode == KEY_MINUS:
+        if key_event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
             zoom_out()
             get_viewport().set_input_as_handled()
-        elif key_event.keycode == KEY_EQUAL:
+        elif key_event.keycode in [KEY_EQUAL, KEY_KP_ADD]:
             zoom_in()
             get_viewport().set_input_as_handled()
         elif key_event.keycode == KEY_0:
-            reset_zoom()
+            _glide_to(default_zoom_index)
             get_viewport().set_input_as_handled()
     elif event is InputEventMouseButton:
         var mouse_event := event as InputEventMouseButton
-        if not mouse_event.pressed or not mouse_event.ctrl_pressed:
+        # Over a panel the wheel scrolls that panel, not the camera.
+        if not mouse_event.pressed or get_viewport().gui_get_hovered_control() != null:
             return
         if mouse_event.button_index == MOUSE_BUTTON_WHEEL_UP:
             zoom_in()
@@ -90,7 +122,7 @@ func current_mode_name() -> String:
     return ZOOM_NAMES[zoom_index]
 
 func debug_camera_proportion_ready() -> bool:
-    return ZOOM_LEVELS.size() == 4 and ZOOM_LEVELS[0] < 1.0 and ZOOM_LEVELS[ZOOM_LEVELS.size() - 1] >= 2.0
+    return ZOOM_LEVELS.size() >= 4 and ZOOM_LEVELS[0] < 1.0 and ZOOM_LEVELS[ZOOM_LEVELS.size() - 1] >= 2.0
 
 func debug_focus_safe_shortcuts_ready() -> bool:
     return has_method("_camera_shortcuts_allowed") and ZOOM_LEVELS.size() == ZOOM_NAMES.size()

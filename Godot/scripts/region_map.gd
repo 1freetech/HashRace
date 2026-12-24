@@ -8,6 +8,7 @@ const Catalog = preload("res://scripts/region_catalog.gd")
 const Units = preload("res://systems/units.gd")
 const Sites = preload("res://scripts/site_modules.gd")
 const MapWidget = preload("res://scripts/region_world_map.gd")
+const CameraBar = preload("res://scripts/camera_bar.gd")
 const Variants = preload("res://scripts/character_variants.gd")
 const Custom = preload("res://scripts/character_customization.gd")
 const PlayerWalker = preload("res://scripts/player_walker.gd")
@@ -32,8 +33,12 @@ const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const REGION_SCENE := "res://scenes/region.tscn"
 ## Camera zoom steps, as HQ City (- / = / 0, Ctrl+wheel). The Frontier adds
 ## two wider steps so a whole 10 GW campus fits on screen.
-const ZOOM_LEVELS: Array[float] = [0.35, 0.5, 0.75, 1.0, 1.5]
-const ZOOM_DEFAULT := 2
+const ZOOM_LEVELS: Array[float] = [0.35, 0.5, 0.6, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0]
+const ZOOM_DEFAULT := 0.75
+const ZOOM_GLIDE_SECONDS := 0.18
+## A fast wheel spin stops at the widest view; the next step after this pause
+## opens the all-maps view.
+const PAST_WIDEST_PAUSE_MS := 350
 
 const TILE := 48.0
 ## Same walk as HQ City: the player moves through player_walker.gd (144 px/s,
@@ -88,7 +93,11 @@ var hover_rect: Rect2 = Rect2()
 var hover_refresh: float = 0.0
 ## Set by debug_hover_at: keeps a card up without a real mouse (tours).
 var hover_pinned: bool = false
-var zoom_index: int = ZOOM_DEFAULT
+## This map's steps: the first fits the whole region, then ZOOM_LEVELS above it.
+var zoom_levels: Array[float] = []
+var zoom_index: int = 0
+var zoom_glide: Tween
+var last_zoom_ms := -PAST_WIDEST_PAUSE_MS
 # Supply Port: yard fences ({a, b} segments) and trucks driving the roads.
 var fences: Array = []
 var traffic: Array = []
@@ -126,6 +135,8 @@ var vehicle_shop: CanvasLayer
 var flash_text: String = ""
 var flash_time: float = 0.0
 var minimap: Control
+## Built only to be photographed for the all-maps view: no player figure.
+var picture_only := false
 var world_map: Control
 
 func _ready() -> void:
@@ -167,7 +178,13 @@ func _ready() -> void:
     rep_pos = gate_pos - Vector2(arrive["dir"]) * 170.0
     facing = PlayerWalker.facing_for(rep_pos - gate_pos, "down")
     camera = Camera2D.new()
-    camera.zoom = Vector2.ONE * ZOOM_LEVELS[zoom_index]
+    var base_view := get_viewport_rect().size
+    var fit := maxf(base_view.x / map_size.x, base_view.y / map_size.y)
+    zoom_levels = [minf(fit, ZOOM_DEFAULT)]
+    for level in ZOOM_LEVELS:
+        if level > fit * 1.1:
+            zoom_levels.append(level)
+    set_zoom(ZOOM_DEFAULT)
     camera.limit_left = 0
     # The HUD bar covers about 80 screen px (about 107 world px at 0.75 zoom),
     # so let the camera rise above the map edge; _draw fills that band with ground.
@@ -177,7 +194,8 @@ func _ready() -> void:
     add_child(camera)
     camera.make_current()
     camera.position = rep_pos
-    _build_player_texture()
+    if not picture_only:
+        _build_player_texture()
     _build_ui()
     _refresh_hud()
 
@@ -854,9 +872,15 @@ func _build_ui() -> void:
 
     prompt_label = Label.new()
     prompt_label.position = Vector2(12.0, 80.0)
-    prompt_label.size = Vector2(1000.0, 24.0)
     prompt_label.add_theme_font_size_override("font_size", 13)
     prompt_label.add_theme_color_override("font_color", Color("ffffff"))
+    # A dark strip behind the hint, so it reads over grass, roads and signs.
+    var hint_back := StyleBoxFlat.new()
+    hint_back.bg_color = Color(0.0, 0.0, 0.0, 0.9)
+    hint_back.set_corner_radius_all(4)
+    hint_back.content_margin_left = 8.0
+    hint_back.content_margin_right = 8.0
+    prompt_label.add_theme_stylebox_override("normal", hint_back)
     ui.add_child(prompt_label)
 
     panel = Panel.new()
@@ -905,6 +929,11 @@ func _build_ui() -> void:
     minimap.tooltip_text = "G: world map"
     minimap.connect("open_requested", _toggle_world_map)
     ui.add_child(minimap)
+    var camera_bar := CameraBar.new()
+    camera_bar.position = minimap.position + Vector2(0.0, minimap.size.y + 4.0)
+    camera_bar.zoom_in_pressed.connect(zoom_in)
+    camera_bar.zoom_out_pressed.connect(zoom_out)
+    ui.add_child(camera_bar)
 
     codex = CodexCard.new()
     codex.name = "CodexCard"
@@ -1405,12 +1434,13 @@ func _process(delta: float) -> void:
     camera.position = rep_pos
     var near := _nearest_building()
     if near.is_empty():
-        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  V ride / get off (SHIFT+V dealer)  •  G world map  •  - / = zoom  •  green signs lead to other regions"
+        prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  V ride / get off (SHIFT+V dealer)  •  G world map  •  wheel or - / = zoom  •  green signs lead to other regions"
     else:
         prompt_label.text = "E  •  %s" % _building_name(near)
     if flash_time > 0.0:
         flash_time -= delta
         prompt_label.text = flash_text
+    prompt_label.size = Vector2.ZERO  # hug the text
     if gate_cooldown > 0.0:
         gate_cooldown -= delta
     else:
@@ -1717,27 +1747,61 @@ func _unhandled_input(event: InputEvent) -> void:
                         open_leaderboard()
                 get_viewport().set_input_as_handled()
             KEY_MINUS, KEY_KP_SUBTRACT:
-                set_zoom_index(zoom_index - 1)
+                zoom_out()
                 get_viewport().set_input_as_handled()
             KEY_EQUAL, KEY_KP_ADD:
-                set_zoom_index(zoom_index + 1)
+                zoom_in()
                 get_viewport().set_input_as_handled()
             KEY_0:
-                set_zoom_index(ZOOM_DEFAULT)
+                set_zoom(ZOOM_DEFAULT)
                 get_viewport().set_input_as_handled()
     elif event is InputEventMouseButton:
         var mb := event as InputEventMouseButton
-        if mb.pressed and mb.ctrl_pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-            set_zoom_index(zoom_index + (1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1))
+        # Over a panel the wheel scrolls that panel, not the camera.
+        if mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and get_viewport().gui_get_hovered_control() == null:
+            if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+                zoom_in()
+            else:
+                zoom_out()
             get_viewport().set_input_as_handled()
 
-## Zoom step; the Frontier may pull back to 0.35 to show a whole campus,
-## other regions stop at 0.5.
+## Jumps to the step nearest this camera zoom (1.0 = one map pixel per UI pixel).
+func set_zoom(value: float) -> void:
+    var best := 0
+    for i in range(zoom_levels.size()):
+        if absf(zoom_levels[i] - value) < absf(zoom_levels[best] - value):
+            best = i
+    set_zoom_index(best)
+
 func set_zoom_index(value: int) -> void:
-    var lowest := 0 if region_id in [Catalog.WEST, Catalog.SOUTHWEST] else 1
-    zoom_index = clampi(value, lowest, ZOOM_LEVELS.size() - 1)
+    zoom_index = clampi(value, 0, zoom_levels.size() - 1)
+    if zoom_glide != null:
+        zoom_glide.kill()
+        zoom_glide = null
     if is_instance_valid(camera):
-        camera.zoom = Vector2.ONE * ZOOM_LEVELS[zoom_index]
+        camera.zoom = Vector2.ONE * zoom_levels[zoom_index]
+
+func zoom_in() -> void:
+    _glide_zoom(zoom_index + 1)
+
+## One step back; past the widest view this opens the all-maps view.
+func zoom_out() -> void:
+    if zoom_index == 0:
+        if Time.get_ticks_msec() - last_zoom_ms >= PAST_WIDEST_PAUSE_MS:
+            WorldAtlas.open()
+        return
+    _glide_zoom(zoom_index - 1)
+
+func _glide_zoom(value: int) -> void:
+    last_zoom_ms = Time.get_ticks_msec()
+    var from := camera.zoom
+    set_zoom_index(value)
+    var target := camera.zoom
+    if target.is_equal_approx(from):
+        return
+    camera.zoom = from
+    zoom_glide = create_tween()
+    zoom_glide.tween_property(camera, "zoom", target, ZOOM_GLIDE_SECONDS).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 func travel_to(target: String) -> void:
     if SceneManager.is_transitioning():
@@ -1984,7 +2048,7 @@ func _draw() -> void:
         var glow := 0.55 + 0.45 * sin(t * 5.0)
         var hc: Color = (codex.get("card") as Dictionary).get("accent", accent) if is_instance_valid(codex) else accent
         draw_rect(hover_rect.grow(4.0), Color(hc.r, hc.g, hc.b, 0.18 * glow), true)
-        draw_rect(hover_rect.grow(4.0), Color(hc.r, hc.g, hc.b, 0.85 * glow), false, 2.0 / ZOOM_LEVELS[zoom_index])
+        draw_rect(hover_rect.grow(4.0), Color(hc.r, hc.g, hc.b, 0.85 * glow), false, 2.0 / camera.zoom.x)
 
 ## Direction off the map toward HQ City (the main gate).
 func _exit_dir() -> Vector2:

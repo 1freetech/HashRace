@@ -17,7 +17,7 @@ camera_proportion_controller.gd provides four views:
 - DETAIL - 1.5x
 - CLOSE - 2.0x
 
-The live world starts in CITY view so more of each district is visible without reducing the source art itself. Minus zooms out, equals zooms in, and zero resets. Ctrl plus mouse wheel also changes the camera preset. The underlying world renderer continues snapping transforms and character movement to pixel positions.
+The live world starts in CITY view so more of each district is visible without reducing the source art itself. Minus zooms out, equals zooms in, and zero resets; the mouse wheel does the same. HQ City has eight steps from 0.45 (the whole city) to 2.0, and each region starts from the zoom that fits its own map. See DISPLAY_AND_CAMERA.md for the all-maps view and display settings. The underlying world renderer continues snapping transforms and character movement to pixel positions.
 
 ## Scene transitions
 

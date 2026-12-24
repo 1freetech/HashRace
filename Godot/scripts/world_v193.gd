@@ -20,6 +20,7 @@ const RGN_REVISION := 1
 const RGN_REGIONS = preload("res://scripts/region_catalog.gd")
 const RGN_SITES = preload("res://scripts/site_modules.gd")
 const RGN_MAP_WIDGET = preload("res://scripts/region_world_map.gd")
+const RGN_CAMERA_BAR = preload("res://scripts/camera_bar.gd")
 const RGN_REGION_SCENE := "res://scenes/region.tscn"
 
 const RGN_START_YEAR := 2027
@@ -1017,6 +1018,12 @@ func _rgn_install_ui() -> void:
     rgn_minimap.tooltip_text = "G: world map"
     rgn_minimap.connect("open_requested", rgn_toggle_world_map)
     rgn_layer.add_child(rgn_minimap)
+    # Camera buttons under the minimap: closer, further, all nine maps.
+    var bar := RGN_CAMERA_BAR.new()
+    bar.position = rgn_minimap.position + Vector2(0.0, rgn_minimap.size.y + 4.0)
+    bar.zoom_in_pressed.connect(func() -> void: get("camera_proportion_controller").call("zoom_in"))
+    bar.zoom_out_pressed.connect(func() -> void: get("camera_proportion_controller").call("zoom_out"))
+    rgn_layer.add_child(bar)
 
     rgn_world_map = RGN_MAP_WIDGET.new()
     rgn_world_map.name = "RegionWorldMap"

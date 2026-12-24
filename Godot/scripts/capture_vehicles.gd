@@ -67,7 +67,7 @@ func _run() -> void:
 	root.add_child(region)
 	current_scene = region
 	region.set("gate_cooldown", 9999.0)
-	region.call("set_zoom_index", 3)
+	region.call("set_zoom", 1.0)
 	(region.get("codex") as Control).visible = false
 	region.set("hover_pinned", true)
 	await _settle(6)
@@ -92,7 +92,7 @@ func _run() -> void:
 	# The same spot zoomed out: riders, people and traffic together.
 	world.call("vehicle_ride", "motorcycle")
 	region.set("facing", "right")
-	region.call("set_zoom_index", 2)
+	region.call("set_zoom", 0.75)
 	await _settle(4)
 	_shot("region-with-traffic")
 	root.remove_child(region)

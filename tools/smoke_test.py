@@ -103,7 +103,7 @@ def main():
     require(texture_spacing, ["MIN_TARGET_SPACING", "CHARACTER_LABEL_GREEN", "_paint_grass_pixels", "_paint_road_pixels", "_paint_lot_pixels", "_paint_water_pixels", "_draw_neon_character_name", "debug_texture_spacing_ready"], "v0.052 visual spacing layer")
     require(building_placer, ["MIN_TARGET_SPACING", "PARTNER_POSITIONS", "RIVAL_POSITIONS", "minimum_building_spacing"], "Building placer")
     require(microtile_rules, ["MICRO_TILE_SIZE", "CELL_MICROTILES", "CELL_SIZE", "MOTIF_NAMES", "building_cladding", "neighbor_mask", "motif_slots", "source_contract_ready"], "Gen-2 microtile rules")
-    assert 'window/stretch/mode="viewport"' in project
+    assert 'window/stretch/mode="canvas_items"' in project, "The game must render at the screen's own resolution"
     require(item_resource, ["class_name HashRaceItemResource", "base_hashrate_ph", "power_draw_mw", "heat_generated_mw", "slot_type"], "ItemResource")
     require(inventory_resource_core, ["ItemLibrary.load_catalog", "catalog_resources", "debug_resource_catalog_ready"], "Resource-backed inventory")
     assert "const CATALOG" not in inventory_resource_core, "Infrastructure source of truth must be .tres resources, not the old inline CATALOG"

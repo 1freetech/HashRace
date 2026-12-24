@@ -52,7 +52,8 @@ func _draw() -> void:
     draw_rect(case_rect, Color(0.02, 0.04, 0.05, 0.92), true)
     draw_rect(case_rect, GREEN, false, 1.0)
     draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 2, -2), Vector2(CASE_W + 4, 4)), Color("2a2f36"), true)
-    draw_line(Vector2(-CASE_W * 0.5, -CASE_H * 0.5), Vector2(CASE_W * 0.5, -CASE_H * 0.5), Color(0.2, 0.9, 0.3, 0.35), 1.0)
+    if not trophies.is_empty():  # the shelf; an empty case shows its words there
+        draw_line(Vector2(-CASE_W * 0.5, -CASE_H * 0.5), Vector2(CASE_W * 0.5, -CASE_H * 0.5), Color(0.2, 0.9, 0.3, 0.35), 1.0)
     var shown := mini(trophies.size(), PER_ROW * 2)
     for i in range(shown):
         var t: Dictionary = trophies[trophies.size() - shown + i]
