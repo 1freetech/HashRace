@@ -1,5 +1,9 @@
 name: Hash Race Godot Desktop Release
 
+# Recovery: if GitHub errors during a merge, main can move without a push event,
+# so no workflows run and nothing is published. A manual run does not help: the
+# release job only accepts the four required checks from a push to main. Merge
+# another change to this file (or VERSION), which triggers all of them again.
 on:
   push:
     branches: [main]
