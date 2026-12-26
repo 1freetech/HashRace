@@ -2,7 +2,15 @@
 
 ## Resolution
 
-The game draws at the window's own resolution (`canvas_items` stretch, `fractional` scale), so text, menus and drawn buildings use every pixel of a 1080p, 4K or 8K screen. Layout still uses a 1440 x 900 canvas, so a wider screen shows bars at the sides.
+The game draws at the window's own resolution (`canvas_items` stretch, `fractional` scale), so text, menus and drawn buildings use every pixel of a 1080p, 4K or 8K screen.
+
+## Widescreen
+
+Screens are laid out on a 1440 x 900 canvas. On a wider window (16:9, 21:9, 32:9) `autoloads/wide_layout.gd` lets the canvas grow sideways, so there are no side bars: the map fills the screen, HUD pieces follow the left and right edges, top bars stretch, and big screens stay centred. Windows at 16:10 are unchanged; narrower ones (5:4, 4:3) keep bars above and below.
+
+Panels directly on a CanvasLayer are placed automatically and need no code: keep using 1440 x 900 positions. `set_meta("wide_layout", ...)` on a panel or its layer overrides the rule with `left`, `center`, `right`, `stretch` or `free`. For a panel on a full-screen Control, call `WideLayout.track(panel, "center")`.
+
+The widest camera steps stop where the map still fills the screen from side to side. `tests/test_wide_layout.gd` checks five screen shapes.
 
 The game opens maximized. F11 or Alt+Enter switches fullscreen, and the choice is remembered in `user://display.cfg`. Runs started with command-line arguments (tests and proofs) keep the window size they ask for.
 

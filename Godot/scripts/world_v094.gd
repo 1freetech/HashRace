@@ -117,6 +117,7 @@ func _install_navigation_shell() -> void:
 
     toast_label = Label.new()
     toast_label.name = "GameplayToast"
+    toast_label.set_meta("wide_layout", "free")
     toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -150,6 +151,9 @@ func _install_navigation_shell() -> void:
         mining_ops_restore_button.visible = false
 
     get_viewport().size_changed.connect(_layout_navigation_shell)
+    # HQ is kept off the tree while you visit a region; the window may have
+    # changed by the time you are back.
+    tree_entered.connect(func() -> void: _layout_navigation_shell.call_deferred())
     _layout_navigation_shell()
     _activate_workspace("world")
     _refresh_nav_turn_button()
@@ -243,7 +247,7 @@ func _objective_money(value: int) -> String:
     return raw + out
 
 func _layout_navigation_shell() -> void:
-    if not is_instance_valid(toast_label):
+    if not is_instance_valid(toast_label) or not is_inside_tree():
         return
     var viewport_size := get_viewport_rect().size
     var toast_width := minf(720.0, maxf(240.0, viewport_size.x - 28.0))

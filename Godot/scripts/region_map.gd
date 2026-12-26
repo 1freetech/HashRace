@@ -178,13 +178,10 @@ func _ready() -> void:
     rep_pos = gate_pos - Vector2(arrive["dir"]) * 170.0
     facing = PlayerWalker.facing_for(rep_pos - gate_pos, "down")
     camera = Camera2D.new()
-    var base_view := get_viewport_rect().size
-    var fit := maxf(base_view.x / map_size.x, base_view.y / map_size.y)
-    zoom_levels = [minf(fit, ZOOM_DEFAULT)]
-    for level in ZOOM_LEVELS:
-        if level > fit * 1.1:
-            zoom_levels.append(level)
+    _fit_zoom_levels()
     set_zoom(ZOOM_DEFAULT)
+    if not picture_only:
+        WideLayout.changed.connect(_on_screen_changed)
     camera.limit_left = 0
     # The HUD bar covers about 80 screen px (about 107 world px at 0.75 zoom),
     # so let the camera rise above the map edge; _draw fills that band with ground.
@@ -847,6 +844,7 @@ func _build_ui() -> void:
     bar.position = Vector2(12.0, 10.0)
     bar.size = Vector2(1416.0, 64.0)
     bar.add_theme_stylebox_override("panel", _style(Color("071018e6"), accent.darkened(0.3)))
+    bar.set_meta("wide_layout", "stretch")
     ui.add_child(bar)
     var title := Label.new()
     title.position = Vector2(14.0, 4.0)
@@ -865,12 +863,15 @@ func _build_ui() -> void:
     length_button.position = Vector2(1040.0, 10.0)
     length_button.pressed.connect(_on_cycle_length)
     bar.add_child(length_button)
+    length_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
     turn_button = _button("END TURN", Vector2(190.0, 44.0))
     turn_button.position = Vector2(1216.0, 10.0)
     turn_button.pressed.connect(_on_end_turn)
     bar.add_child(turn_button)
+    turn_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 
     prompt_label = Label.new()
+    prompt_label.set_meta("wide_layout", "left")
     prompt_label.position = Vector2(12.0, 80.0)
     prompt_label.add_theme_font_size_override("font_size", 13)
     prompt_label.add_theme_color_override("font_color", Color("ffffff"))
@@ -938,6 +939,7 @@ func _build_ui() -> void:
     codex = CodexCard.new()
     codex.name = "CodexCard"
     codex.visible = false
+    codex.set_meta("wide_layout", "free")
     ui.add_child(codex)
 
     world_map = MapWidget.new()
@@ -1766,6 +1768,20 @@ func _unhandled_input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
 
 ## Jumps to the step nearest this camera zoom (1.0 = one map pixel per UI pixel).
+## The widest step fills the screen with the map: no wider, on any shape of screen.
+func _fit_zoom_levels() -> void:
+    var view := get_viewport_rect().size
+    var fit := maxf(view.x / map_size.x, view.y / map_size.y)
+    zoom_levels = [fit if WideLayout.extra() > 0.0 else minf(fit, ZOOM_DEFAULT)]
+    for level in ZOOM_LEVELS:
+        if level > fit * 1.1:
+            zoom_levels.append(level)
+
+func _on_screen_changed() -> void:
+    var was := zoom_levels[zoom_index]
+    _fit_zoom_levels()
+    set_zoom(was)
+
 func set_zoom(value: float) -> void:
     var best := 0
     for i in range(zoom_levels.size()):

@@ -66,6 +66,7 @@ func _tool(text: String, x: float, width: float, tip: String, action: Callable) 
     b.size = Vector2(width, 34.0)
     b.pressed.connect(action)
     board.add_child(b)
+    WideLayout.track(b, "right")
 
 func _cell_center(id: String) -> Vector2:
     return (Vector2(Catalog.GRID_CELL[id]) + Vector2(0.5, 0.5)) * (CELL + Vector2.ONE * GAP)
@@ -126,6 +127,8 @@ func set_step(value: int) -> void:
 
 func _clamped(point: Vector2, across: float) -> Vector2:
     var half := (CELL + Vector2.ONE * GAP) * across * 0.5
+    # A widescreen sees further to the sides.
+    half.x *= maxf(1.0, board.size.x / (board.size.y * 1.6))
     var full := _board_size()
     var out := full * 0.5
     for axis in range(2):
@@ -279,7 +282,7 @@ func _process(delta: float) -> void:
     board.queue_redraw()
 
 func _scale() -> float:
-    return board.size.x / ((CELL.x + GAP) * span)
+    return minf(board.size.x, board.size.y * 1.6) / ((CELL.x + GAP) * span)
 
 func _cell_rect(id: String) -> Rect2:
     var s := _scale()

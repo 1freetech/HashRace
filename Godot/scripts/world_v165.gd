@@ -3269,6 +3269,7 @@ func _v193_build_ticker() -> void:
     style.set_border_width_all(1)
     style.set_corner_radius_all(6)
     bar.add_theme_stylebox_override("panel", style)
+    bar.set_meta("wide_layout", "stretch")
     v193_ticker_layer.add_child(bar)
     v193_ticker_tag = Label.new()
     v193_ticker_tag.text = " HASHWIRE "
@@ -3289,6 +3290,8 @@ func _v193_build_ticker() -> void:
     v193_ticker_clip.clip_contents = true
     v193_ticker_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
     bar.add_child(v193_ticker_clip)
+    v193_ticker_clip.anchor_right = 1.0
+    v193_ticker_clip.offset_right = -6.0
     v193_ticker_label = Label.new()
     v193_ticker_label.position = Vector2(1148.0, 5.0)
     v193_ticker_label.add_theme_font_size_override("font_size", 16)

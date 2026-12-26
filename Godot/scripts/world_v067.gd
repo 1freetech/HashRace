@@ -18,6 +18,8 @@ func _ready() -> void:
 func _install_mining_ops_widget() -> void:
     mining_ops_layer = CanvasLayer.new()
     mining_ops_layer.name = "MiningOpsHUD"
+    # The widget can be dragged and places itself on the real screen.
+    mining_ops_layer.set_meta("wide_layout", "free")
     mining_ops_layer.layer = 26
     add_child(mining_ops_layer)
 
@@ -40,11 +42,13 @@ func _install_mining_ops_widget() -> void:
         energy_status_label.visible = false
 
     get_viewport().size_changed.connect(_layout_mining_ops_widget)
+    # Again on the way back from a region: the window may have changed there.
+    tree_entered.connect(func() -> void: _layout_mining_ops_widget.call_deferred())
     _layout_mining_ops_widget()
     mining_ops_widget.call("force_refresh")
 
 func _layout_mining_ops_widget() -> void:
-    if not is_instance_valid(mining_ops_widget):
+    if not is_instance_valid(mining_ops_widget) or not is_inside_tree():
         return
     var viewport_size: Vector2 = get_viewport_rect().size
     mining_ops_widget.call("set_screen_scale", viewport_size)
