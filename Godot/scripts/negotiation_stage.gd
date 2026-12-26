@@ -71,6 +71,8 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var view := get_viewport_rect().size
 	_draw_backdrop(view)
+	# The fighters and their platforms are placed for the 1440 canvas.
+	draw_set_transform(Vector2(roundf(WideLayout.extra() * 0.5), 0.0))
 	var opp_foot := OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 0.0) + Vector2(-26.0, 14.0) * opponent_lunge
 	var ply_foot := PLAYER_FOOT + Vector2(player_slide * 1000.0, 0.0) + Vector2(34.0, -22.0) * player_lunge
 	_draw_platform(OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 6.0), Vector2(190.0, 40.0), Color("6fa860"))
@@ -84,6 +86,7 @@ func _draw() -> void:
 	if celebrate > 0.0:
 		_draw_celebration(view)
 	_draw_popups()
+	draw_set_transform(Vector2.ZERO)
 	if wipe > 0.0:
 		_draw_wipe(view)
 

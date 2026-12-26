@@ -48,7 +48,8 @@ func build_background() -> void:
     bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     bg.color = Color("061015")
     add_child(bg)
-    for x in range(0, 1440, 48):
+    # Wide enough for a 32:9 screen.
+    for x in range(0, 3312, 48):
         var line := ColorRect.new()
         line.position = Vector2(x, 0)
         line.size = Vector2(1, 900)
@@ -57,7 +58,7 @@ func build_background() -> void:
     for y in range(0, 900, 48):
         var line := ColorRect.new()
         line.position = Vector2(0, y)
-        line.size = Vector2(1440, 1)
+        line.size = Vector2(3312, 1)
         line.color = Color("0b1b22")
         bg.add_child(line)
 
@@ -78,6 +79,7 @@ func build_menu() -> void:
     style.corner_radius_bottom_right = 14
     panel.add_theme_stylebox_override("panel", style)
     add_child(panel)
+    WideLayout.track(panel, "center")
 
     var title := Label.new()
     title.position = Vector2(34, 14)
@@ -534,6 +536,7 @@ func _run_menu() -> void:
     box.size = Vector2(264, 0)
     box.add_theme_constant_override("separation", 12)
     add_child(box)
+    WideLayout.track(box, "center")
     var title := Label.new()
     title.text = "CAMPAIGN SCENARIO"
     box.add_child(title)

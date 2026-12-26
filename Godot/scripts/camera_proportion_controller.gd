@@ -27,14 +27,33 @@ func bind(target_camera: Camera2D, map_size: Vector2, initial_index: int = 0) ->
     camera = target_camera
     world_size = map_size
     default_zoom_index = clampi(initial_index, 0, ZOOM_LEVELS.size() - 1)
-    zoom_index = default_zoom_index
+    zoom_index = maxi(default_zoom_index, _widest_index())
+    if not WideLayout.changed.is_connected(_on_screen_changed):
+        WideLayout.changed.connect(_on_screen_changed)
     _apply_zoom()
+
+## A widescreen view can be wider than the map at the widest steps. Those steps
+## stop where the map still fills the screen from side to side.
+func _cover_zoom() -> float:
+    if WideLayout.extra() <= 0.0 or world_size.x <= 0.0:
+        return 0.0
+    return (WideLayout.BASE.x + WideLayout.extra()) / world_size.x
+
+func _widest_index() -> int:
+    var least := 0
+    for i in range(ZOOM_LEVELS.size()):
+        if ZOOM_LEVELS[i] <= _cover_zoom():
+            least = i
+    return least
+
+func _on_screen_changed() -> void:
+    set_zoom_index(zoom_index)
 
 func zoom_in() -> void:
     _glide_to(zoom_index + 1)
 
 func zoom_out() -> void:
-    if zoom_index == 0:
+    if zoom_index <= _widest_index():
         if Time.get_ticks_msec() - last_step_ms >= PAST_WIDEST_PAUSE_MS:
             zoomed_past_widest.emit()
         return
@@ -59,7 +78,7 @@ func reset_zoom() -> void:
     set_zoom_index(default_zoom_index)
 
 func set_zoom_index(value: int) -> void:
-    var next_index := clampi(value, 0, ZOOM_LEVELS.size() - 1)
+    var next_index := clampi(value, _widest_index(), ZOOM_LEVELS.size() - 1)
     if next_index == zoom_index and is_instance_valid(camera):
         _apply_zoom()
         return
@@ -72,7 +91,7 @@ func _apply_zoom() -> void:
     if glide != null:
         glide.kill()
         glide = null
-    var value := ZOOM_LEVELS[zoom_index]
+    var value := current_zoom()
     camera.zoom = Vector2(value, value)
     camera.limit_left = 0
     camera.limit_top = 0
@@ -116,7 +135,7 @@ func _unhandled_input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
 
 func current_zoom() -> float:
-    return ZOOM_LEVELS[zoom_index]
+    return maxf(ZOOM_LEVELS[zoom_index], _cover_zoom())
 
 func current_mode_name() -> String:
     return ZOOM_NAMES[zoom_index]

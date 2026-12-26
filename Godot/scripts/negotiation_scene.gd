@@ -302,6 +302,9 @@ func configure(context_data: Dictionary) -> void:
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
     _rng.randomize()
+    # The stage fills the screen; the cards stay around the two negotiators.
+    set_meta("wide_layout", "center")
+    stage.set_meta("wide_layout", "free")
     _style_ui()
     _connect_buttons()
     _apply_context_to_ui()

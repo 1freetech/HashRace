@@ -18,6 +18,7 @@ func _ready() -> void:
 func _install_league_ui() -> void:
     var layer := CanvasLayer.new()
     layer.name = "LeagueStandingsLayer"
+    layer.set_meta("wide_layout", "right")
     layer.layer = 13
     add_child(layer)
     league_rank_label = Label.new()

@@ -324,6 +324,13 @@ jobs:
           timeout 180s godot --headless --path Godot --script res://tests/test_camera_views.gd 2>&1 | tee /tmp/hashrace-camera-views.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMERA VIEWS FAIL" /tmp/hashrace-camera-views.log; then exit 1; fi
           grep -q "CAMERA VIEWS PASS" /tmp/hashrace-camera-views.log
+      - name: Widescreen layout without side bars
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_wide_layout.gd 2>&1 | tee /tmp/hashrace-wide-layout.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|WIDE LAYOUT FAIL" /tmp/hashrace-wide-layout.log; then exit 1; fi
+          grep -q "WIDE LAYOUT PASS" /tmp/hashrace-wide-layout.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

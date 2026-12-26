@@ -166,6 +166,7 @@ func _ensure_fade_overlay() -> void:
     _fade_rect.name = "Fade"
     _fade_rect.position = Vector2.ZERO
     _fade_rect.size = get_viewport().get_visible_rect().size
+    _fade_rect.set_meta("wide_layout", "free")
     _fade_rect.color = Color.BLACK
     _fade_rect.modulate.a = 0.0
     _fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE

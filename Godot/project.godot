@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.7")
 
 [autoload]
 DisplayQuality="*res://autoloads/display_quality.gd"
+WideLayout="*res://autoloads/wide_layout.gd"
 WorldAtlas="*res://autoloads/world_atlas.gd"
 SceneManager="*res://autoloads/scene_manager.gd"
 NeonUI="*res://autoloads/neon_ui.gd"
