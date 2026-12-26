@@ -61,7 +61,7 @@ for marker in ["class_name HashRaceSimulationManager","signal tick_processed","T
     assert marker in simulation, marker
 for marker in ["SimulationManager","PhysicalPlacementGrid","RackContainer","_sync_physical_racks","_on_simulation_tick","debug_modular_architecture_ready","debug_simulation_snapshot"]:
     assert marker in world, marker
-assert 'window/stretch/scale_mode="integer"' in project
+assert 'window/stretch/scale_mode="fractional"' in project
 assert '2d/snap/snap_2d_transforms_to_pixel=true' in project
 assert '2d/snap/snap_2d_vertices_to_pixel=true' in project
 assert 'const BASE_SIZE := Vector2(528.0, 248.0)' in widget

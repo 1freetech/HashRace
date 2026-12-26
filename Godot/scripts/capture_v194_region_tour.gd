@@ -327,7 +327,7 @@ func _run() -> void:
             var pos: Vector2 = spot if spot is Vector2 else spot[0]
             var zoom := 2 if spot is Vector2 else int(spot[1])
             var label := str(i + 1) if spot is Vector2 else "%d-%s" % [i + 1, String(spot[2])]
-            region.call("set_zoom_index", zoom)
+            region.call("set_zoom", [0.35, 0.5, 0.75, 1.0, 1.5][zoom])
             region.set("rep_pos", pos)
             region.set("facing", "down")
             # No stray codex card from wherever the real mouse is.

@@ -317,6 +317,13 @@ jobs:
           timeout 400s godot --headless --path Godot --script res://tests/test_v229_ops_manager.gd 2>&1 | tee /tmp/hashrace-v229.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V229 FAIL" /tmp/hashrace-v229.log; then exit 1; fi
           grep -q "V229 PASS" /tmp/hashrace-v229.log
+      - name: Camera steps, the all-maps view and native resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s godot --headless --path Godot --script res://tests/test_camera_views.gd 2>&1 | tee /tmp/hashrace-camera-views.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|CAMERA VIEWS FAIL" /tmp/hashrace-camera-views.log; then exit 1; fi
+          grep -q "CAMERA VIEWS PASS" /tmp/hashrace-camera-views.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

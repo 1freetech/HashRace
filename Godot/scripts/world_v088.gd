@@ -29,7 +29,8 @@ func _install_camera_proportion_controller() -> void:
     camera_proportion_controller = CameraProportionController.new()
     camera_proportion_controller.name = "CameraProportionController"
     add_child(camera_proportion_controller)
-    camera_proportion_controller.bind(camera, WORLD_SIZE, 0)
+    camera_proportion_controller.bind(camera, WORLD_SIZE, 2)
+    camera_proportion_controller.zoomed_past_widest.connect(func() -> void: WorldAtlas.open())
 
 func _v080_entity_depth(entity: Dictionary) -> float:
     var kind := String(entity.get("kind", ""))

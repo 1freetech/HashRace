@@ -35,7 +35,7 @@ func _run() -> void:
     root.add_child(region)
     current_scene = region
     region.set("gate_cooldown", 9999.0)
-    region.call("set_zoom_index", 2)
+    region.call("set_zoom", 0.75)
     await _settle(4)
     var road_y: float = load("res://scripts/region_catalog.gd").FRONTIER_SPLIT.y
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))

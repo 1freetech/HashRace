@@ -41,6 +41,8 @@ func transition_to(
 
     if preserve_current_scene and is_instance_valid(tree.current_scene):
         var current := tree.current_scene
+        # The screen is black: picture HQ City for the all-maps view.
+        await WorldAtlas.before_leaving(current)
         tree.root.remove_child(current)
         _scene_stack.append({
             "node": current,
