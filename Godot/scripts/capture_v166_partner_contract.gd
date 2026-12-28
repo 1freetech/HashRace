@@ -96,7 +96,7 @@ func _run() -> void:
         return
     if not _require(dialog_text.text.contains("Relationship 80/100") and dialog_text.text.contains("AVAILABLE"), "initial relationship and contract terms are not shown"):
         return
-    if not _require(action_row.get_child_count() == 1 and (action_row.get_child(0) as Button).text == "NEGOTIATE CONTRACT", "representative does not expose the negotiate action"):
+    if not _require(action_row.get_child_count() == 2 and (action_row.get_child(0) as Button).text == "NEGOTIATE CONTRACT" and (action_row.get_child(1) as Button).text == "SCOUT REPORT", "representative does not expose the negotiate action"):
         return
     if not _capture("v166-partner-representative.png"):
         return
@@ -204,7 +204,7 @@ func _run() -> void:
     await _wait_frames(2)
     if not _require(dialog_text.text.contains("Relationship 86/100") and dialog_text.text.contains("SIGNED"), "signed state and improved relationship did not persist in the live representative interaction"):
         return
-    if not _require(action_row.get_child_count() == 0, "signed partner still offers a second contract action"):
+    if not _require(action_row.get_child_count() == 1 and (action_row.get_child(0) as Button).text == "SCOUT REPORT", "signed partner still offers a second contract action"):
         return
     if not _capture("v166-partner-contract-signed.png"):
         return
