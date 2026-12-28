@@ -597,6 +597,10 @@ func _show_detail(e: Dictionary) -> void:
         d_specs.add_child(k)
         var v := Label.new()
         v.text = String(row[1])
+        if v.text.length() > 34:
+            # Long rows wrap, or they would push the whole column off the panel.
+            v.custom_minimum_size = Vector2(238.0, 0.0)
+            v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         v.add_theme_font_size_override("font_size", 13)
         v.add_theme_color_override("font_color", Color("eef1f3"))
         v.set_meta("neon_skip", true)

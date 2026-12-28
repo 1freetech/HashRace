@@ -83,6 +83,22 @@ func update(day: float, context: Dictionary) -> Dictionary:
     if int(context.get("chip", 0)) < 3 and int(context.get("machines", 0)) > 0 and day - float(seen.get("research", -1000.0)) >= 365.0:
         return _offer(day, "research", "research", "Semiconductor research briefing",
             "Partner Ridge is evaluating efficiency improvements. Compare research costs against your current J/TH and cash position.")
+    # v0.232 Offers about your people. Each choice has a cost and an effect
+    # (world_v165.gd _story_choice).
+    if int(context.get("people", 0)) > 0:
+        var star := String(context.get("star", "your best engineer"))
+        if cash > 60000.0 and day - float(seen.get("profile", -1000.0)) >= 300.0:
+            return _offer(day, "profile", "choice", "HASHWIRE wants to profile %s" % star,
+                "A reporter would like a day with %s of %s. Good press lifts morale and your name. A quiet no costs nothing." % [star, company],
+                {"choices": [["GIVE THE INTERVIEW (morale + brand)", "profile"]]})
+        if cash > 150000.0 and day - float(seen.get("masterclass", -1000.0)) >= 330.0:
+            return _offer(day, "masterclass", "choice", "A supplier offers a masterclass",
+                "Factory engineers will train your crew for a week: $40,000 for one specialist, or $90,000 for everybody.",
+                {"choices": [["ONE SPECIALIST ($40,000: +2 skill)", "class_one"], ["THE WHOLE CREW ($90,000: XP for all)", "class_all"]]})
+        if bool(context.get("lab", false)) and cash > 200000.0 and day - float(seen.get("university", -1000.0)) >= 330.0:
+            return _offer(day, "university", "choice", "A university proposes joint research",
+                "Six months of their best graduates in your R&D building for $120,000: a jump on the next breakthrough.",
+                {"choices": [["FUND THE PROJECT ($120,000: +25 research)", "university"]]})
     return {}
 
 func tutorial_progress(machines: int, hashrate: float, settled: bool, profit: float) -> void:
