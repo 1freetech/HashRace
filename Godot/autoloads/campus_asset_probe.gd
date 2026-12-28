@@ -1223,7 +1223,7 @@ func _run_kva_proof() -> void:
     var neighbor: Array = world.get("substation_owned_cells").duplicate()
     var mw := float(company["mw"])
     var supply: float = world.call("_generation_without_storage_mw")
-    var baseline: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    var baseline: Dictionary = {}
     var price := float(inventory.item(KVA)["price"])
     company["cash"] = price - 1.0
     if not await _use_inventory(world, inventory, KVA, "BUY + DEPLOY"):
@@ -1234,9 +1234,16 @@ func _run_kva_proof() -> void:
     if not await _use_inventory(world, inventory, KVA, "BUY + DEPLOY"):
         return
     var active: Dictionary = world.call("_scaled_financial_preview", 1.0)
+    # Buying it also lifts department ratings (v0.232), which move uptime and
+    # the power bill a little. Compare with and without it at equal ratings.
+    inventory.deployed[KVA] = 0
+    baseline = world.call("_scaled_financial_preview", 1.0)
+    inventory.deployed[KVA] = 1
     var rate: float = world.call("_effective_power_cost")
     var credit := float(active["feeder_saving"])
-    if not _check(inventory.deployed_quantity(KVA) == 1 and is_equal_approx(company["cash"], cash - price) and is_equal_approx(company["mw"], mw) and is_equal_approx(world.call("_generation_without_storage_mw"), supply) and credit > 0.0 and credit <= 2.0 * 24.0 * 1000.0 * rate * 0.02 + 0.001 and is_equal_approx(float(baseline["power_cost"]) - float(active["power_cost"]), credit) and is_equal_approx(baseline["mined_btc"], active["mined_btc"]), "wrong transformer cash, feeder cap, or unchanged generation"):
+    # The team's own discount applies to the bill after the feeder credit.
+    var staff_rate := float(world.call("franchise_effects", "player")["power_mult"])
+    if not _check(inventory.deployed_quantity(KVA) == 1 and is_equal_approx(company["cash"], cash - price) and is_equal_approx(company["mw"], mw) and is_equal_approx(world.call("_generation_without_storage_mw"), supply) and credit > 0.0 and credit <= 2.0 * 24.0 * 1000.0 * rate * 0.02 + 0.001 and is_equal_approx(float(baseline["power_cost"]) - float(active["power_cost"]), credit * staff_rate) and is_equal_approx(baseline["mined_btc"], active["mined_btc"]), "wrong transformer cash, feeder cap, or unchanged generation"):
         return
     var pad: Vector2 = world.get("kva_transformer_pad")
     var cells: Array = world.get("kva_transformer_owned_cells").duplicate()
