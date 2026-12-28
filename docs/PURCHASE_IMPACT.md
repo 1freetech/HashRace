@@ -1,4 +1,4 @@
-# What you buy, who learns, who talks (next release)
+# What you buy, who learns, who talks (v0.232)
 
 Press **C** anywhere (or RATINGS in the drawer) for the company desk:
 RATINGS, RESEARCH and SCOUTING REPORTS.
