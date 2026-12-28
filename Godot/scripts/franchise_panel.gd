@@ -399,6 +399,9 @@ func _select(id: int) -> void:
     confirm_release = -1
     refresh()
 
+func _scouting(id: int) -> void:
+    world.call("open_impact_desk", "people", "emp:%d" % id)
+
 func _employee_card(emp: Dictionary) -> void:
     var x := 590
     var ovr := FStaff.overall(emp)
@@ -435,7 +438,9 @@ func _employee_card(emp: Dictionary) -> void:
         var up := _btn(body, "+1 (%d XP)" % cost, Vector2(x + 428, y - 2), Vector2(110, 24), _upgrade.bind(int(emp["id"]), attr), 10)
         up.disabled = int(emp["xp"]) < cost or v >= 99
         y += 28
-    _wrap(body, "100 XP per point up to potential; points above potential cost more. Potential sets the expected ceiling and growth speed, not a hard limit.", Vector2(x, y), Vector2(540, 36), 10, DIM)
+    _wrap(body, "100 XP per point up to potential; points above potential cost more. Potential sets the expected ceiling and growth speed, not a hard limit.", Vector2(x, y), Vector2(400, 36), 10, DIM)
+    # v0.232 Your own people have scouting reports too.
+    _btn(body, "SCOUTING REPORT", Vector2(x + 408, y), Vector2(148, 30), _scouting.bind(int(emp["id"])), 11)
     y += 40
     var train_cost: float = world.call("franchise_training_cost")
     _btn(body, "TRAINING  (%s, +100 XP)" % _money(train_cost), Vector2(x, y), Vector2(200, 30), _train.bind(int(emp["id"])), 11)

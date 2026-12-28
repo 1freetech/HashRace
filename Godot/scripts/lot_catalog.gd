@@ -94,6 +94,9 @@ const BUSINESSES: Array = [
     {"id": "training", "name": "Training Facility", "short": "TRAINING", "cost": 25000.0, "days": 14.0, "rev": 0.0, "upkeep": 400.0, "kw": 15.0, "load": 0.5,
         "ground": "concrete", "fit": {},
         "blurb": "Where your staff learn: XP x1.00 as a Training Room, up to x2.00 as an Advanced Technology Institute. It grows in place, one level at a time, if the lot is big enough. One per company."},
+    {"id": "rnd", "name": "R&D Lab", "short": "R&D LAB", "cost": 450000.0, "days": 40.0, "rev": 0.0, "upkeep": 9000.0, "kw": 60.0, "load": 0.8,
+        "ground": "concrete", "fit": {},
+        "blurb": "Where your engineers work toward the most powerful, most efficient miner: patents and chip designs come faster, and breakthroughs make every chip you design better. One per company."},
 ]
 
 ## The training facility, level by level (cost and XP multiplier come from
@@ -198,6 +201,12 @@ const LEVELS := {
         {"name": "Hosting Yard (4 MW)", "sign": "HOSTING 4MW", "scale": 4.0, "days": 60.0, "fill": 4.0},
         {"name": "Hosting Yard (7 MW)", "sign": "HOSTING 7MW", "scale": 7.0, "days": 90.0, "fill": 7.0},
         {"name": "Hosting Yard (11 MW)", "sign": "HOSTING 11MW", "scale": 11.0, "days": 120.0, "fill": 11.0},
+    ],
+    "rnd": [
+        {"name": "R&D Lab", "sign": "R&D LAB", "scale": 1.0, "days": 40.0},
+        {"name": "R&D Center", "sign": "R&D CENTER", "scale": 2.6, "days": 70.0, "min_acres": 1.5},
+        {"name": "Silicon Research Campus", "sign": "SILICON LAB", "scale": 6.0, "days": 110.0, "min_acres": 2.4},
+        {"name": "Advanced Computing Institute", "sign": "R&D INST", "scale": 14.0, "days": 160.0, "min_acres": 3.0},
     ],
 }
 const FILL_KINDS := ["solar", "battery", "hosting"]
@@ -366,6 +375,26 @@ static func _level_row(r: Rect2, biz_id: String, level: int, brand_name: String,
                 {"kind": "data_center", "w": 220.0, "fw": 220.0, "name": "%s AI" % brand_name, "accent": Color("b48cff"), "main": true, "frame": Vector2(220.0, 150.0)},
                 {"kind": "data_center", "w": 140.0, "fw": 140.0, "name": "", "accent": Color("b48cff"), "main": true, "frame": Vector2(140.0, 150.0)},
                 {"kind": "transformer", "level": 1, "fw": 112.0},
+            ]
+        "rnd":
+            var cy := Color("35c9ff")
+            if level == 2:
+                return [
+                    {"kind": "glass_tower", "w": 100.0, "h": minf(tower_h, 170.0), "fw": 136.0, "off": 68.0, "style": "flat", "glass": "blue", "name": brand_name,
+                        "main": true, "frame": Vector2(136.0, minf(tower_h, 170.0) * 0.85)},
+                    {"kind": "warehouse", "w": 130.0, "fw": 130.0, "wall": 90.0, "roof": 28.0, "name": "CLEAN ROOM", "accent": cy, "sd": sd, "main": true, "frame": Vector2(130.0, 110.0)},
+                ]
+            if level == 3:
+                return [
+                    {"kind": "data_center", "w": 190.0, "fw": 190.0, "name": "%s R&D" % brand_name, "accent": cy, "main": true, "frame": Vector2(190.0, 150.0)},
+                    {"kind": "glass_tower", "w": 104.0, "h": tower_h, "fw": 140.0, "off": 70.0, "style": "stepped" if tower_h > 180.0 else "flat", "glass": "blue", "name": brand_name,
+                        "main": true, "frame": Vector2(140.0, tower_h * 0.85)},
+                ]
+            return [
+                {"kind": "data_center", "w": 190.0, "fw": 190.0, "name": "%s R&D" % brand_name, "accent": cy, "main": true, "frame": Vector2(190.0, 150.0)},
+                {"kind": "glass_tower", "w": 104.0, "h": tower_h, "fw": 140.0, "off": 70.0, "style": "stepped" if tower_h > 180.0 else "flat", "glass": "blue", "name": brand_name,
+                    "main": true, "frame": Vector2(140.0, tower_h * 0.85)},
+                {"kind": "dish", "fw": 60.0, "sd": sd},
             ]
     return []
 
@@ -619,6 +648,13 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                     var cx := zone.end.x - 152.0 - 70.0 * float(k2)
                     if cx - 30.0 > zone.position.x + w + 16.0:
                         decor.append({"kind": "cooler", "pos": Vector2(cx, by), "w": 60.0, "idx": k2})
+        "rnd":
+            if not lv_row.is_empty():
+                _place_row(decor, zone, by, lv_row)
+            else:
+                var w := minf(170.0, zone.size.x - 20.0)
+                decor.append({"kind": "data_center", "pos": Vector2(roundf(zone.position.x + w * 0.5 + 8.0), by), "w": w,
+                    "name": "R&D LAB", "accent": Color("35c9ff"), "sd": sd, "main": true, "frame": Vector2(w, 134.0)})
         "training":
             _training_campus(decor, r, zone, a, by, brand_name, clampi(level, 1, TRAINING.size() - 1), sd)
         "hosting":

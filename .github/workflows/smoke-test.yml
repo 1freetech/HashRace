@@ -331,6 +331,13 @@ jobs:
           timeout 240s godot --headless --path Godot --script res://tests/test_wide_layout.gd 2>&1 | tee /tmp/hashrace-wide-layout.log
           if grep -E "SCRIPT ERROR|Parse Error|ERROR:|WIDE LAYOUT FAIL" /tmp/hashrace-wide-layout.log; then exit 1; fi
           grep -q "WIDE LAYOUT PASS" /tmp/hashrace-wide-layout.log
+      - name: Purchase ratings, the research program, live stories and scouting reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s godot --headless --path Godot --script res://tests/test_v232_impact.gd 2>&1 | tee /tmp/hashrace-v232.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:|V232 FAIL" /tmp/hashrace-v232.log; then exit 1; fi
+          grep -q "V232 PASS" /tmp/hashrace-v232.log
       - name: Install virtual display for real rendered-frame proof
         shell: bash
         run: |

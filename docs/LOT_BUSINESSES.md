@@ -32,8 +32,10 @@ training facility (v0.203) uses the same rule.
 | Solar | 1.5 MW, 50d | 3 MW, 65d | 5 MW, 90d | 8 MW, 120d | 11 MW, 150d |
 | Battery storage | 4 MWh, 45d | 8 MWh, 60d | 16 MWh, 90d | 32 MWh, 120d | |
 | Hosting yard | 1 MW, 35d | 2 MW, 45d | 4 MW, 60d | 7 MW, 90d | 11 MW, 120d |
+| R&D building (one per company) | R&D Lab, 40d | R&D Center ×2.6, 70d, 1.5 ac | Silicon Research Campus ×6, 110d, 2.4 ac | Advanced Computing Institute ×14, 160d, 3.0 ac | |
 | Training facility | Training Room | Technical Laboratory | Engineering Academy | Research University | Advanced Technology Institute |
 
+The R&D building earns no money: see [PURCHASE_IMPACT.md](PURCHASE_IMPACT.md).
 The training facility's costs, upkeep and lot needs are in
 [FRANCHISE.md](FRANCHISE.md).
 

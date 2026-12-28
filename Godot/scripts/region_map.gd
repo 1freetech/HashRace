@@ -1034,7 +1034,8 @@ func _w(method: String, args: Array = []) -> Variant:
     return world.callv(method, args)
 
 func _wa(method: String, args: Array = []) -> Callable:
-    return func() -> String: return String(world.callv(method, args))
+    # v0.232 Whatever it buys also says what it did for the company's ratings.
+    return func() -> String: return String(world.call("impact_run", method, args))
 
 func _world_action(method: String, args: Array = []) -> Callable:
     return func() -> String: return String(world.call("rgn_run_world_action", method, args))
@@ -1321,6 +1322,10 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
                 actions.append({"label": "TRAINING ROOM (up to Lv%d of %d)\n%s • %dd • staff XP" % [top, levels, money.call(float(q["cost"])), int(q["days"])],
                     "call": _wa("rgn_build_business", [id, "training"]), "disabled": cash < float(q["cost"]) or elsewhere})
                 continue
+            if String(bid) == "rnd":
+                actions.append({"label": "R&D LAB (up to Lv%d of %d)\n%s • %dd • faster research" % [top, levels, money.call(float(q["cost"])), int(q["days"])],
+                    "call": _wa("rgn_build_business", [id, "rnd"]), "disabled": cash < float(q["cost"]) or String(_w("rnd_lab_lot")) != ""})
+                continue
             actions.append({"label": "%s (up to Lv%d of %d)\n%s • %dd • %s/mo" % [String(q["name"]).to_upper(), top, levels, money.call(float(q["cost"])), int(q["days"]), money.call(float(q["net"]))],
                 "call": _wa("rgn_build_business", [id, String(bid)]), "disabled": cash < float(q["cost"])})
         actions.append({"label": "SELL THE LOT\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
@@ -1348,6 +1353,8 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
 func _level_lot(id: String, biz: String, s: Dictionary, actions: Array, money: Callable, cash: float) -> void:
     var level := int(s["level"])
     var top := int(s["max_level"])
+    if biz == "rnd":
+        panel_body.text += "\nResearch points x%.2f, chip design x%.2f. Press C, RESEARCH, for the program." % [float(_w("research_points_mult")), float(_w("research_design_speed"))]
     if biz == "training":
         var spec := LotCatalog.training_spec(level)
         panel_body.text += "\nStaff XP x%.2f at Lv%d." % [float(spec["mult"]), level]
@@ -1362,6 +1369,8 @@ func _level_lot(id: String, biz: String, s: Dictionary, actions: Array, money: C
         return
     var q: Dictionary = _w("rgn_biz_quote", [id, biz, level + 1])
     var gain := "XP x%.2f" % float(LotCatalog.training_spec(level + 1)["mult"]) if biz == "training" else "%s/mo" % money.call(float(q["net"]))
+    if biz == "rnd":
+        gain = "research x%.1f" % Research.lab_speed(level + 1)
     actions.append({"label": "UPGRADE: %s Lv%d\n%s • %dd • %s" % [String(q["name"]).to_upper(), level + 1, money.call(float(q["cost"])), int(ceil(float(q["days"]))), gain],
         "call": _wa("rgn_upgrade_business", [id]), "disabled": cash < float(q["cost"])})
 
@@ -1418,7 +1427,7 @@ func _process(delta: float) -> void:
         walker.speed_scale = float(world.call("vehicle_speed_scale"))
     if not typing and not world_map.visible and not (is_instance_valid(shop_catalog) and shop_catalog.visible) \
             and not (is_instance_valid(leaderboard) and leaderboard.visible) and not (is_instance_valid(stock_desk) and stock_desk.visible) \
-            and not (is_instance_valid(news_desk) and news_desk.visible):
+            and not (is_instance_valid(news_desk) and news_desk.visible) and not (is_instance_valid(impact_desk) and impact_desk.visible):
         if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
             motion.y -= 1.0
         if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -1588,6 +1597,12 @@ func _hover_target(p: Vector2) -> Dictionary:
         var ship: Rect2 = port_plan.get("ship", Rect2())
         if ship.has_point(p):
             return {"ref": {"type": "port_ship"}, "rect": ship}
+    # v0.232 The people: everyone has a scouting report.
+    for group in [walkers, people]:
+        for raw in group:
+            var body := Rect2(Vector2(raw["pos"]) + Vector2(-17.0, -72.0), Vector2(34.0, 76.0))
+            if body.has_point(p) and not ((raw as Dictionary).has("plot") and _prop_cleared(raw)):
+                return {"ref": {"type": "person", "cast": int(raw["person"])}, "rect": body}
     var best: Dictionary = {}
     var best_foot := -INF
     for si in range(site_plans.size()):
@@ -1733,6 +1748,13 @@ func _unhandled_input(event: InputEvent) -> void:
                         news_desk.call("close")
                     else:
                         open_news_desk("news")
+                get_viewport().set_input_as_handled()
+            KEY_C:
+                if get_viewport().gui_get_focus_owner() == null and not k.echo:
+                    if is_instance_valid(impact_desk) and impact_desk.visible:
+                        impact_desk.call("close")
+                    else:
+                        open_impact_desk()
                 get_viewport().set_input_as_handled()
             KEY_O:
                 if get_viewport().gui_get_focus_owner() == null and not k.echo:
@@ -2671,6 +2693,20 @@ func open_stock_desk(tab: String = "") -> void:
 ## v0.223 The HASHWIRE desk and your company name, over the map.
 const NewsDesk = preload("res://scripts/news_desk.gd")
 var news_desk: CanvasLayer
+
+## v0.232 Company ratings, the research program and the scouting book.
+const Research = preload("res://systems/research_program.gd")
+const ImpactDesk = preload("res://scripts/impact_desk.gd")
+var impact_desk: CanvasLayer
+
+func open_impact_desk(tab: String = "", person: String = "") -> void:
+    if world == null:
+        return
+    if not is_instance_valid(impact_desk):
+        impact_desk = ImpactDesk.new()
+        add_child(impact_desk)
+        impact_desk.call("setup", world)
+    impact_desk.call("open", tab, person)
 
 func open_news_desk(tab: String = "", cat: String = "") -> void:
     if world == null:

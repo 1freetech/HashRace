@@ -2676,6 +2676,10 @@ func _open_entity(idx: int) -> void:
     _v191_set_portrait(person)
     if person >= 0 and String((entities[idx] as Dictionary).get("kind", "")) == "rival_rep":
         _founder_tall_dialog()
+    if person >= 0:
+        var e3: Dictionary = entities[idx]
+        _append_dialog_action("SCOUT REPORT", Callable(self, "open_impact_desk").bind("people",
+            "rep:%d" % int(e3["rival_idx"]) if String(e3["kind"]) == "rival_rep" else "partner:%d" % int(e3["partner_idx"])), 140.0)
     if person >= 0 and is_instance_valid(dialog_text):
         var e2: Dictionary = entities[idx]
         var pitch := _v192_pitch_for(e2)
@@ -3064,6 +3068,9 @@ func _v193_decorate_rival_rep(rival_idx: int, actions: Array) -> void:
             actions[i] = action
 
 func _v193_hail_bank(entity: Dictionary) -> Array:
+    return _dialogue_bank_for(entity, _v193_hail_base(entity))
+
+func _v193_hail_base(entity: Dictionary) -> Array:
     if String(entity.get("kind", "")) != "rival_rep":
         return V192_HAIL_LINES
     var idx := int(entity.get("rival_idx", -1))
@@ -5495,7 +5502,7 @@ func tutorial_finished(pages_seen: int) -> void:
 func _walk_input() -> Vector2:
     if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
             or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible) \
-            or (is_instance_valid(news_desk) and news_desk.visible) or (is_instance_valid(om_desk) and om_desk.visible):
+            or (is_instance_valid(news_desk) and news_desk.visible) or (is_instance_valid(impact_desk) and impact_desk.visible) or (is_instance_valid(om_desk) and om_desk.visible):
         return Vector2.ZERO
     return super._walk_input()
 
@@ -5632,7 +5639,7 @@ func _fr_refresh_fx() -> void:
     franchise_fx.clear()
     for key in franchise.get("companies", {}):
         var c: Dictionary = franchise["companies"][key]
-        franchise_fx[key] = FStaff.team_effects(c["staff"], int(c.get("patents", 0)), _fr_alumni_bonus(c))
+        franchise_fx[key] = FStaff.team_effects(c["staff"], int(c.get("patents", 0)), _fr_rating_bonus(String(key), c))
 
 func franchise_effects(key: String = "player") -> Dictionary:
     if franchise_fx.has(key):
@@ -5804,7 +5811,10 @@ func _franchise_after_settle(days: float) -> void:
         var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"])
         FStaff.daily_xp(staff, days, fac, float(fx["xp_mult"]) * _fr_trainer_mult(c))
         # Research: semiconductor staff push chip development toward patents.
-        var pts := float(fx["research_per_day"]) * days * fac
+        # v0.232 Your R&D building and its lead multiply them.
+        var pts := float(fx["research_per_day"]) * days * fac * (research_points_mult() if key == "player" else 1.0)
+        if key == "player":
+            _research_advance(pts)
         c["research_pts"] = float(c.get("research_pts", 0.0)) + pts
         for emp in staff:
             if String((emp as Dictionary)["specialty"]) == "semiconductor":
@@ -5835,6 +5845,7 @@ func _franchise_after_settle(days: float) -> void:
         flows["rnd_spend"] = rnd
         FLeague.sample(c["acc"], snap, days, flows)
     _fr_player_events(days, p1)
+    _impact_day(days)
     _fr_refresh_budgets()
     if franchise_year() == int(franchise["year"]):
         _fr_market_tick(days)
@@ -7620,7 +7631,7 @@ func franchise_scout_person(emp_id: int) -> String:
     var emp: Dictionary = who["emp"]
     if bool(emp.get("scouted", false)):
         return "Already scouted."
-    var cost := 2500.0 * float(1 + int(_fr_company("player").get("facility", 0)))
+    var cost := franchise_scout_person_cost()
     if float(player.get("cash", 0.0)) < cost:
         return "A scouting visit costs %s." % _rgn_money(cost)
     player["cash"] = float(player["cash"]) - cost
@@ -7820,9 +7831,16 @@ func rgn_biz_quote(id: String, biz_id: String, level: int = 0) -> Dictionary:
     return q
 
 func rgn_build_business(id: String, biz_id: String) -> String:
+    var blocked := _rnd_build_block(id, biz_id)
+    if blocked != "":
+        return blocked
     if biz_id == "training":
         return franchise_build_facility(id)
-    return super.rgn_build_business(id, biz_id)
+    var msg: String = super.rgn_build_business(id, biz_id)
+    var tail := msg.find(", then about")
+    if biz_id == "rnd" and tail >= 0:
+        msg = msg.left(tail).replace(" a R&D", " an R&D").replace(" to a Adv", " to an Adv") + ", then your research and chip design run faster for about %s a month." % _rgn_money(-float(rgn_biz_quote(id, "rnd", int((rgn_lots[id] as Dictionary).get("level", 1)))["net"]))
+    return msg
 
 func rgn_demolish_business(id: String) -> String:
     var out: String = super.rgn_demolish_business(id)
@@ -7837,6 +7855,9 @@ func rgn_sell_lot(id: String) -> String:
 func rgn_lot_sign(id: String) -> Dictionary:
     var sign: Dictionary = super.rgn_lot_sign(id)
     var st := rgn_lot_state(id)
+    if String(st.get("biz", "")) == "rnd" and rnd_lab_level() > 0:
+        sign["line"] = "open • research x%.2f • press E" % research_points_mult()
+        return sign
     if String(st.get("biz", "")) != "training":
         return sign
     var spec := RGN_LOT_CATALOG.training_spec(int(st["level"]))
@@ -7944,7 +7965,13 @@ func _try_install_wardrobe() -> void:
             (child as Button).size.x = 119.0
             (child as Button).add_theme_font_size_override("font_size", 11)
     var od := _add_menu_button("OPS DESK [F10]", clear_y, Callable(self, "open_om_desk").bind(""))
-    for b in [mp, cl, od]:
+    # v0.232 Company ratings and the scouting book share the scanner's row.
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text).begins_with("SCANNER"):
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var cp := _add_menu_button("RATINGS [C]", 362.0, Callable(self, "open_impact_desk").bind("", ""))
+    for b in [mp, cl, od, cp]:
         (b as Button).position.x = 137.0
         (b as Button).size.x = 119.0
         (b as Button).add_theme_font_size_override("font_size", 11)
@@ -8146,6 +8173,13 @@ func _unhandled_input(event: InputEvent) -> void:
                 news_desk.call("close")
             else:
                 open_news_desk("news")
+            get_viewport().set_input_as_handled()
+            return
+        if k.pressed and not k.echo and k.keycode == KEY_C and run_ready and get_viewport().gui_get_focus_owner() == null:
+            if is_instance_valid(impact_desk) and impact_desk.visible:
+                impact_desk.call("close")
+            else:
+                open_impact_desk("")
             get_viewport().set_input_as_handled()
             return
         if k.pressed and not k.echo and (k.keycode == KEY_F8 or k.keycode == KEY_F9) and run_ready and get_viewport().gui_get_focus_owner() == null:
@@ -8941,6 +8975,7 @@ func shop_entries() -> Array:
     var advice := shop_advice()
     for e in out:
         e["recommend"] = (e["key"] in advice["keys"])
+    _impact_annotate(out)
     return out
 
 func shop_entry(key: String) -> Dictionary:
@@ -9455,8 +9490,9 @@ func _shop_placed_pad(id: String) -> Vector2:
 
 # --- buying --------------------------------------------------------------------
 
-## Runs one catalog button. Returns the line for the status bar.
-func shop_buy(key: String, op: String, arg: int = 1) -> String:
+## Runs one catalog button. Returns the line for the status bar
+## (shop_buy, below, adds what it did for the company's ratings).
+func _shop_buy_now(key: String, op: String, arg: int = 1) -> String:
     var id := key.get_slice(":", 1)
     var msg := ""
     match op:
@@ -11631,7 +11667,8 @@ func _story_context() -> Dictionary:
     return {"company": player.get("name", "Your company"), "region": run_region,
         "cash": player.get("cash", 0.0), "debt": player.get("debt", 0.0),
         "daily_margin": _project_scaled_profit(1.0), "fixed_price": rgn_fixed_price,
-        "chip": player.get("chip_level", 0), "machines": player.get("machines", 0), "rivals": rivals}
+        "chip": player.get("chip_level", 0), "machines": player.get("machines", 0), "rivals": rivals,
+        "people": (_fr_company("player").get("staff", []) as Array).size(), "star": dialogue_context().get("star", "your best engineer"), "lab": RESEARCH.blocked(research_state(), rnd_lab_level()) == ""}
 
 func _rgn_events() -> Array:
     var events := super._rgn_events()
@@ -11665,6 +11702,9 @@ func _story_open() -> void:
                     actions.append({"label": "REVIEW RIVAL DEALS", "call": Callable(self, "_story_rival").bind(idx)})
         elif kind == "power":
             actions.append({"label": "SIGN 2-YEAR FIXED POWER", "call": Callable(self, "_story_power")})
+        elif kind == "choice":
+            for ch in pending.get("choices", []):
+                actions.append({"label": String(ch[0]), "call": Callable(self, "_story_choice").bind(String(ch[1]))})
         elif kind == "research":
             actions.append({"label": "VISIT PARTNER RIDGE", "call": Callable(self, "_story_research")})
         else:
@@ -12889,15 +12929,22 @@ func _chip_next_name(cooling: String) -> String:
 ## Everything the design screen shows for a set of choices.
 func chip_preview(node_id: String, focus_id: String, team_id: String, verify_id: String, cooling: String) -> Dictionary:
     var best := chip_best_on_sale(cooling)
-    var spec := CHIPS.spec(node_id, focus_id, best)
+    # v0.232 Breakthroughs improve the design; the R&D building and its lead
+    # shorten it and make first silicon likelier to work.
+    var spec := RESEARCH.apply(CHIPS.spec(node_id, focus_id, best), research_state())
     var b := CHIPS.budget(node_id, team_id, verify_id)
-    var chance := CHIPS.success_chance(node_id, team_id, verify_id, int(chip_state().get("shipped", 0)))
+    var nominal := float(b["design_months"])
+    b["design_months"] = nominal / research_design_speed()
+    b["months"] = float(b["design_months"]) + CHIPS.FAB_MONTHS
+    b["payroll"] = float(CHIPS.TEAMS[team_id]["month_cost"]) * float(b["months"])
+    b["total"] = float(b["payroll"]) + float(b["nre"])
+    var chance := minf(0.97, CHIPS.success_chance(node_id, team_id, verify_id, int(chip_state().get("shipped", 0))) + RESEARCH.success_bonus(rnd_lab_level(), _research_lead_skill()))
     var model := _chip_model_from(spec, cooling, _chip_next_name(cooling), "preview")
     var market := _asic_list_price(model)
     var build := CHIPS.build_cost(market, node_id)
     var q := rgn_asic_quote(model)
     var need := int(CHIPS.node(node_id).get("needs_shipped", 0))
-    return {"spec": spec, "best": best, "budget": b, "chance": chance, "risk": CHIPS.risk_label(chance), "market_unit": market,
+    return {"spec": spec, "best": best, "budget": b, "nominal_months": nominal, "chance": chance, "risk": CHIPS.risk_label(chance), "market_unit": market,
         "build_unit": build, "vs_best": 1.0 - float(spec["jth"]) / maxf(0.01, float(best["jth"])), "name": String(model["name"]),
         "profit_day": float(q["now"]["profit"]), "locked": int(chip_state().get("shipped", 0)) < need,
         "lock_text": "Ship %d chip first: foundries sell leading-edge capacity only to proven teams." % need if need > 0 else ""}
@@ -12924,7 +12971,7 @@ func chip_start(node_id: String, focus_id: String, team_id: String, verify_id: S
     lab["project"] = {"name": String(pv["name"]), "number": int(lab.get("shipped", 0)) + (lab["chips"] as Array).size() + 1,
         "node": node_id, "focus": focus_id, "team": team_id, "verify": verify_id, "cooling": cooling, "spec": pv["spec"],
         "best_name": String((pv["best"] as Dictionary).get("name", "")), "stage": "design", "progress": 0.0,
-        "design_days": float(b["design_months"]) * 30.0, "fab_days": 0.0, "chance": float(pv["chance"]), "result": "",
+        "design_days": float(pv["nominal_months"]) * 30.0, "fab_days": 0.0, "chance": float(pv["chance"]), "result": "",
         "spent": 0.0, "respins": 0, "custom_name": chip_name.strip_edges() != ""}
     var text := "%s: chip project %s begins on %s with a %s team. First silicon in about %.0f months." % [String(player.get("name", "You")), String(pv["name"]), String(CHIPS.node(node_id)["name"]), String(CHIPS.TEAMS[team_id]["name"]).to_lower(), float(b["months"])]
     _rgn_news(text)
@@ -13111,7 +13158,7 @@ func _chip_advance(days: float) -> void:
         match String(p["stage"]):
             "design":
                 var before := CHIPS.phase_at(float(p["progress"]))
-                p["progress"] = minf(1.0, float(p["progress"]) + days / maxf(1.0, float(p["design_days"])))
+                p["progress"] = minf(1.0, float(p["progress"]) + days * research_design_speed() / maxf(1.0, float(p["design_days"])))
                 var after := CHIPS.phase_at(float(p["progress"]))
                 if String(after["id"]) != String(before["id"]):
                     if String(after["id"]) == "tapeout":
@@ -13920,7 +13967,7 @@ func machine_preview(die_id: String, choice: Dictionary) -> Dictionary:
     var day := float(m["th"]) * hp - float(m["kw"]) * 24.0 * _effective_power_cost()
     return {"th": float(m["th"]), "kw": float(m["kw"]), "jth": float(m["jth"]), "cost": cost, "market": market, "margin": (market - cost) / maxf(1.0, market),
         "nre": float(sp["nre"]), "appeal": float(sp["appeal"]), "best": best, "vs_best": (float(best["jth"]) - float(m["jth"])) / maxf(0.1, float(best["jth"])),
-        "day": day, "days": MAKER.MACHINE_DAYS}
+        "day": day, "days": MAKER.MACHINE_DAYS / research_design_speed()}
 
 func machine_start(die_id: String, choice: Dictionary, name: String) -> String:
     var die := machine_die(die_id)
@@ -13953,7 +14000,7 @@ func machine_projects() -> Array:
 func _machine_advance(days: float) -> void:
     var projects := machine_projects()
     for p in projects.duplicate():
-        p["days"] = float(p["days"]) - days
+        p["days"] = float(p["days"]) - days * research_design_speed()
         if float(p["days"]) <= 0.0:
             projects.erase(p)
             var die := machine_die(String(p["die"]))
@@ -14105,7 +14152,7 @@ func _v228_fitting_supplier(check_gaps: bool) -> int:
     return best
 
 func _v228_busy() -> bool:
-    for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, leaderboard, om_desk, career_desk, ops_desk, vehicle_shop]:
+    for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, impact_desk, leaderboard, om_desk, career_desk, ops_desk, vehicle_shop]:
         if is_instance_valid(desk) and bool(desk.get("visible")):
             return true
     return tutorial_talking() or build_active or franchise_open() or live_quarter_confirmation_pending
@@ -14853,3 +14900,794 @@ func _om_process(delta: float) -> void:
     _om_place()
     if is_instance_valid(om_npc) and not bool(om_npc.call("walking_up")) and om_can_walk_up() and om_report_due() != "":
         om_npc.call("start_report", om_report_pages())
+
+
+# ==========================================================================
+# v0.232 Every purchase counts: department ratings, hands-on skills, the
+# research program, the scouting book, live dialogue and HASHWIRE stories
+# ==========================================================================
+
+const IMPACT = preload("res://systems/purchase_impact.gd")
+const RESEARCH = preload("res://systems/research_program.gd")
+const SCOUT_BOOK = preload("res://systems/scouting_book.gd")
+const DIALOGUE = preload("res://systems/dialogue_bank.gd")
+const STORY_WIRE = preload("res://systems/story_wire.gd")
+const IMPACT_DESK = preload("res://scripts/impact_desk.gd")
+var impact_desk: CanvasLayer
+var impact_ledger_hash := 0
+var dialogue_cache: Dictionary = {}
+var dialogue_cache_key := ""
+var story_rng := RandomNumberGenerator.new()
+
+func open_impact_desk(tab: String = "", person: String = "") -> void:
+    if not is_instance_valid(impact_desk):
+        impact_desk = IMPACT_DESK.new()
+        add_child(impact_desk)
+        impact_desk.call("setup", self)
+    for layer in [shop_catalog, leaderboard, stock_desk, news_desk]:
+        if is_instance_valid(layer) and (layer as CanvasLayer).visible:
+            (layer as CanvasLayer).call("close_catalog" if layer == shop_catalog else "close")
+    impact_desk.call("open", tab, person)
+
+# -- what you own ---------------------------------------------------------------------
+
+## Everything the company owns, as {key: how many}. Worked out from the
+## state of the game, so it covers every way of buying, and old saves.
+func purchase_ledger() -> Dictionary:
+    var out := {}
+    if player.is_empty():
+        return out
+    if infrastructure_inventory != null:
+        for id in infrastructure_inventory.owned:
+            var stored := float(infrastructure_inventory.stored_quantity(String(id)))
+            # In storage it counts half; what needs no pad counts in full.
+            if bool((infrastructure_inventory.item(String(id)) as Dictionary).get("deployable", true)):
+                stored *= 0.5
+            out["item:%s" % id] = float(infrastructure_inventory.deployed_quantity(String(id))) + stored
+    for k in vehicle_owned():
+        out["vehicle:%s" % k] = float(vehicle_count(String(k)))
+    for r in robots_owned():
+        var rk := "robot:%s" % String((r as Dictionary)["model"])
+        out[rk] = float(out.get(rk, 0.0)) + 1.0
+    var grid := 0.0
+    for i in range(rgn_sites.size()):
+        var site: Dictionary = rgn_sites[i]
+        if not bool(site.get("claimed", false)):
+            continue
+        out["site:%d" % i] = 1.0
+        for m in site.get("modules", []):
+            if float((m as Dictionary).get("days_left", 0.0)) <= 0.0:
+                out["module"] = float(out.get("module", 0.0)) + 1.0
+        grid += maxf(0.0, float(site.get("grid_limit_mw", 0.0)) - float(RGN_REGIONS.site_def(i).get("grid_mw", RGN_SITES.STARTING_GRID_LIMIT_MW)))
+    if grid > 0.0:
+        out["grid"] = grid
+    for id in rgn_lots:
+        out["lot:%s" % id] = 1.0
+        var level := rgn_lot_running_level(String(id))
+        if level > 0:
+            out["biz:%s@%s" % [String((rgn_lots[id] as Dictionary)["biz"]), id]] = float(level)
+    if int(player.get("machines", 0)) > 0:
+        out["fleet"] = float(player["machines"])
+    var best := 999.0
+    for lot in player.get("asic_lots", []):
+        if int((lot as Dictionary).get("count", 0)) > 0 and float(lot["th"]) > 0.0:
+            best = minf(best, float(lot["kw"]) * 1000.0 / float(lot["th"]))
+    if best < 999.0:
+        out["best_jth"] = best
+    if int(player.get("cooling_level", 0)) > 0:
+        out["cooling"] = float(player["cooling_level"])
+    for id in signed_partners:
+        out["partner:%s" % id] = 1.0
+    for id in rgn_tech:
+        out["tech:%s" % id] = 1.0
+    for i in range(rivals.size()):
+        if int((rivals[i] as Dictionary).get("acquired_by", -1)) == -2:
+            out["company:%d" % i] = 1.0
+    if player.has("stock"):
+        for key in (player["stock"] as Dictionary).get("stakes", {}):
+            out["stake:%s" % key] = 1.0
+    if pool_open():
+        out["pool"] = 1.0
+    if chip_lab_open():
+        out["chip_lab"] = 1.0
+    if maker_launched():
+        out["maker"] = 1.0
+    for co in fleet_cos():
+        out["fleet_co:%s" % String((co as Dictionary)["kind"])] = 1.0
+    return out
+
+## Plain name of a ledger line, for people to say out loud.
+func impact_name(key: String) -> String:
+    var id := key.get_slice(":", 1)
+    match key.get_slice(":", 0):
+        "item":
+            return String((infrastructure_inventory.item(id) as Dictionary).get("name", id.capitalize()))
+        "vehicle":
+            return String(VEHICLES.info(id).get("name", id.capitalize()))
+        "robot":
+            return String(OM.robot(id).get("name", id.capitalize()))
+        "biz":
+            var level := rgn_lot_running_level(id.get_slice("@", 1))
+            return String(RGN_LOT_CATALOG.level_spec(id.get_slice("@", 0), maxi(1, level)).get("name", id))
+        "site":
+            return "the %s site" % String(RGN_REGIONS.site_def(int(id))["name"]).capitalize()
+        "lot":
+            return String(RGN_LOT_CATALOG.lot(id).get("name", id))
+        "partner":
+            for p in PARTNERS:
+                if String((p as Dictionary)["id"]) == id:
+                    return String(p["name"])
+            return id.capitalize()
+        "tech":
+            for p in RGN_CORNER.TECH_PARTNERS:
+                if String((p as Dictionary)["id"]) == id:
+                    return String(p["name"])
+            return id.capitalize()
+        "company":
+            return String(rivals[int(id)]["name"])
+        "stake":
+            return "a stake in %s" % String(rivals[int(id.substr(1))]["name"]) if int(id.substr(1)) < rivals.size() else "a stake"
+        "fleet_co":
+            return String(fleet_co(id).get("name", "a new company"))
+    return {"fleet": "Mining fleet", "grid": "Grid connections", "best_jth": "Most efficient miner", "module": "Site containers and halls", "cooling": "Cooling retrofit",
+        "pool": "Your mining pool", "chip_lab": "The chip lab", "maker": "Your miner brand"}.get(key, key.capitalize())
+
+## Gear points by department for the player or a rival ("r3").
+func impact_gear(key: String = "player") -> Dictionary:
+    if key == "player":
+        return IMPACT.gear(purchase_ledger())
+    var idx := _fr_rival_idx(key)
+    return IMPACT.gear(IMPACT.rival_ledger(rivals[idx])) if idx >= 0 and idx < rivals.size() else {}
+
+## Rating points on top of the staff: retired consultants plus gear.
+func _fr_rating_bonus(key: String, c: Dictionary) -> Dictionary:
+    var out := _fr_alumni_bonus(c)
+    var g := impact_gear(key)
+    for dept in g:
+        out[dept] = float(out.get(dept, 0.0)) + float(g[dept])
+    return out
+
+func company_rating() -> float:
+    return IMPACT.company_rating(franchise_effects("player")["ratings"])
+
+## The RATINGS tab: one row a department, best evidence first.
+func impact_rows() -> Array:
+    var led := purchase_ledger()
+    var g := IMPACT.gear(led)
+    var c := _fr_company("player")
+    var staff: Array = c.get("staff", [])
+    var alumni := _fr_alumni_bonus(c) if not c.is_empty() else {}
+    var ratings: Dictionary = franchise_effects("player")["ratings"]
+    var by := {}
+    for key in led:
+        var pts := IMPACT.line_points(String(key), float(led[key]))
+        for dept in pts:
+            var parts: Array = by.get(dept, [])
+            var n := float(led[key])
+            var label := impact_name(String(key)) + ((" x%d" % int(ceil(n))) if n > 1.0 and String(key).get_slice(":", 0) in ["item", "vehicle", "robot", "module", "fleet"] else "")
+            parts.append([label, float(pts[dept])])
+            by[dept] = parts
+    var out: Array = []
+    for dept in FStaff.SPECIALTY_ORDER:
+        var parts: Array = by.get(dept, [])
+        parts.sort_custom(func(a, b) -> bool: return float(a[1]) > float(b[1]))
+        var from: Array[String] = []
+        for p in parts.slice(0, 4):
+            from.append(String(p[0]))
+        out.append({"dept": dept, "name": IMPACT.dept_name(dept), "rating": float(ratings[dept]), "gear": float(g[dept]),
+            "people": FStaff.specialty_rating(staff, dept, float(alumni.get(dept, 0.0))), "lever": String(IMPACT.LEVERS[dept]),
+            "from": ", ".join(from) + (" +%d more" % (parts.size() - 4) if parts.size() > 4 else "")})
+    return out
+
+# -- people take over new kit -----------------------------------------------------------
+
+## Compare what you own with what your people have already learned on. New
+## kinds of things: +1 skill for whoever runs that department. More of the
+## same: hands-on XP. Returns what happened ("" if nothing new). Counts only
+## ever go up, so selling and buying again teaches nothing twice.
+func impact_sync() -> String:
+    if franchise.is_empty() or player.is_empty():
+        return ""
+    var led := purchase_ledger()
+    if led.hash() == impact_ledger_hash and franchise.has("impact_seen"):
+        return ""
+    impact_ledger_hash = led.hash()
+    var fresh := not franchise.has("impact_seen")
+    var seen: Dictionary = franchise.get("impact_seen", {})
+    var kinds: Dictionary = franchise.get("impact_kinds", {})
+    var staff: Array = _fr_company("player").get("staff", [])
+    var before := company_rating() if not fresh else 0.0
+    var lines: Array[String] = []
+    var arrived := ""
+    for raw in led:
+        var key := String(raw)
+        if key in ["grid", "best_jth"]:
+            continue
+        # The fleet counts by doublings: a hundred orders of one miner are
+        # not a hundred lessons.
+        var n := int(floor(log(float(led[key]) + 1.0) / log(2.0))) if key == "fleet" else int(ceil(float(led[key]) - 0.001))
+        var had := int(seen.get(key, 0))
+        if n <= had:
+            continue
+        seen[key] = n
+        var kind := key.get_slice("@", 0) if key.get_slice(":", 0) in ["item", "vehicle", "robot", "biz", "partner"] else key.get_slice(":", 0)
+        if fresh:
+            kinds[kind] = true
+            continue
+        if key.get_slice(":", 0) not in ["fleet", "module", "lot", "partner", "tech", "stake", "company"]:
+            arrived = impact_name(key)
+        var dept := IMPACT.home(key)
+        var who := IMPACT.operator(staff, dept)
+        if who.is_empty():
+            continue
+        var attr := IMPACT.skill_for(dept)
+        var attrs: Dictionary = who["attrs"]
+        if not kinds.has(kind) and int(attrs[attr]) < FStaff.MAX_RATING:
+            attrs[attr] = int(attrs[attr]) + 1
+            who["peak_ovr"] = maxi(int(who.get("peak_ovr", 0)), FStaff.overall(who))
+            lines.append("%s takes on %s: %s %d ▸ %d." % [String(who["name"]), impact_name(key), String(FStaff.ATTRIBUTE_NAMES[attr]), int(attrs[attr]) - 1, int(attrs[attr])])
+        else:
+            var xp := FStaff.add_xp(who, IMPACT.REPEAT_XP * float(mini(3, n - had)))
+            lines.append("%s gets hands-on with %s (+%d XP)." % [String(who["name"]), impact_name(key), xp])
+        kinds[kind] = true
+    franchise["impact_seen"] = seen
+    franchise["impact_kinds"] = kinds
+    _fr_refresh_fx()
+    if fresh:
+        return ""
+    if arrived != "":
+        player["last_buy"] = {"name": arrived, "day": elapsed_campaign_days}
+        dialogue_cache_key = ""
+    var after := company_rating()
+    if int(after / 5.0) > int(before / 5.0) and after >= 50.0:
+        _v193_post("%s's company rating climbs to %d (%s)" % [String(player.get("name", "You")), int(after), IMPACT.company_grade(after)], "MARKETS")
+    if lines.is_empty():
+        return ""
+    var text := " ".join(lines.slice(0, 2)) + (" +%d more." % (lines.size() - 2) if lines.size() > 2 else "")
+    _fr_log(text)
+    return text
+
+## What a purchase did, for the line under the button that made it.
+func impact_after(before: Dictionary) -> String:
+    var after := impact_gear()
+    var up := {}
+    for dept in after:
+        var d := float(after[dept]) - float(before.get(dept, 0.0))
+        if d > 0.0005:
+            up[dept] = d
+    var learned := impact_sync()
+    return ("" if up.is_empty() else "  RATINGS: %s." % IMPACT.gain_text(up)) + ("" if learned == "" else "  " + learned)
+
+func shop_buy(key: String, op: String, arg: int = 1) -> String:
+    impact_sync()  # what was owned before this purchase
+    var before := impact_gear() if not player.is_empty() else {}
+    var msg := _shop_buy_now(key, op, arg)
+    if msg == "" or player.is_empty():
+        return msg
+    if msg.begins_with("Ordered") and key.begins_with("item:"):
+        var g := IMPACT.gain(purchase_ledger(), key)
+        return msg + "  RATINGS on arrival: %s." % IMPACT.gain_text(g)
+    return msg + impact_after(before)
+
+## Runs a map action (buy land, build, sign...) and says what it did for the
+## company's ratings.
+func impact_run(method: String, args: Array = []) -> String:
+    impact_sync()
+    var before := impact_gear()
+    var msg := String(callv(method, args))
+    return msg + impact_after(before) if msg != "" else msg
+
+## The ledger line a shop entry would add to: [[key, amount]...].
+func _impact_entry_keys(e: Dictionary) -> Array:
+    var id := String(e.get("id", ""))
+    match String(e.get("kind", "")):
+        "asic":
+            return [["fleet", 10.0], ["best_jth", float(AsicCatalog.find(_asic_models(), id).get("jth", 999.0))]]
+        "used":
+            for o in shop_used_offers():
+                if String((o as Dictionary)["oid"]) == id:
+                    return [["fleet", 10.0], ["best_jth", float((o["model"] as Dictionary)["jth"])]]
+        "upgrade":
+            return [["cooling", 1.0]]
+        "item", "vehicle", "robot":
+            return [["%s:%s" % [String(e["kind"]), id], 1.0]]
+        "land":
+            return [["site:" + id, 1.0]]
+        "lot":
+            return [["lot:" + id, 1.0]]
+        "company":
+            return [["company:" + id, 1.0]]
+    return []
+
+func _impact_annotate(entries: Array) -> void:
+    if franchise.is_empty():
+        return
+    var led := purchase_ledger()
+    for raw in entries:
+        var e: Dictionary = raw
+        var keys := _impact_entry_keys(e)
+        if keys.is_empty() or (String(e["kind"]) in ["land", "lot", "company"] and int(e.get("owned_count", 0)) > 0):
+            continue
+        var next := led.duplicate()
+        for k in keys:
+            next[k[0]] = minf(float(next.get(k[0], 999.0)), float(k[1])) if String(k[0]) == "best_jth" else float(next.get(k[0], 0.0)) + float(k[1])
+        var before := IMPACT.gear(led)
+        var after := IMPACT.gear(next)
+        var up := {}
+        for dept in after:
+            if float(after[dept]) - float(before[dept]) > 0.0005:
+                up[dept] = float(after[dept]) - float(before[dept])
+        if up.is_empty():
+            continue
+        (e["specs"] as Array).append(["Company rating", IMPACT.gain_text(up, 2) + ("  (per 10)" if String(e["kind"]) in ["asic", "used"] else "")])
+        var kind := String(keys[0][0])
+        var first := not (franchise.get("impact_kinds", {}) as Dictionary).has(kind if String(e["kind"]) in ["item", "vehicle", "robot"] else kind.get_slice(":", 0))
+        var who := IMPACT.operator(_fr_company("player").get("staff", []), IMPACT.home(kind))
+        if first and not who.is_empty():
+            (e["specs"] as Array).append(["Your people", "%s: %s +1" % [String(who["name"]), String(FStaff.ATTRIBUTE_NAMES[IMPACT.skill_for(IMPACT.home(kind))])]])
+
+# -- the research program ------------------------------------------------------------------
+
+func rnd_lab_lot() -> String:
+    for id in rgn_lots:
+        if String((rgn_lots[id] as Dictionary).get("biz", "")) == "rnd":
+            return String(id)
+    return ""
+
+## The level that is open now (an upgrade under way doesn't count yet).
+func rnd_lab_level() -> int:
+    return rgn_lot_running_level(rnd_lab_lot()) if rnd_lab_lot() != "" else 0
+
+func research_state() -> Dictionary:
+    if player.is_empty():
+        return RESEARCH.new_state()
+    if not player.has("research_program"):
+        player["research_program"] = RESEARCH.new_state()
+    return player["research_program"]
+
+## Who leads the program: your pick, or your best researcher.
+func research_lead() -> Dictionary:
+    var staff: Array = _fr_company("player").get("staff", [])
+    var best: Dictionary = {}
+    for raw in staff:
+        var emp: Dictionary = raw
+        if int(emp["id"]) == int(research_state().get("lead", -1)):
+            return emp
+        if best.is_empty() or int(emp["attrs"]["research"]) > int(best["attrs"]["research"]):
+            best = emp
+    return best
+
+func research_set_lead(emp_id: int) -> String:
+    var emp := _fr_find(emp_id)
+    if emp.is_empty():
+        return "They don't work for you."
+    research_state()["lead"] = emp_id
+    dialogue_cache_key = ""
+    return "%s leads research now (research %d)." % [String(emp["name"]), int(emp["attrs"]["research"])]
+
+func _research_lead_skill() -> float:
+    return RESEARCH.lead_skill(research_lead())
+
+func research_points_mult() -> float:
+    return RESEARCH.points_mult(rnd_lab_level(), _research_lead_skill())
+
+func research_design_speed() -> float:
+    return RESEARCH.design_speed(rnd_lab_level(), _research_lead_skill())
+
+## Research points a day now, with the training facility and the program.
+func research_rate() -> float:
+    var c := _fr_company("player")
+    return float(franchise_effects("player")["research_per_day"]) * float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * research_points_mult()
+
+func _research_advance(pts: float) -> void:
+    for raw in RESEARCH.advance(research_state(), pts, rnd_lab_level()):
+        var b: Dictionary = raw
+        player["last_breakthrough"] = {"name": String(b["name"]), "day": elapsed_campaign_days}
+        dialogue_cache_key = ""
+        var lead := research_lead()
+        if not lead.is_empty():
+            FStaff.add_xp(lead, 80.0)
+            FStaff.shift_morale(lead, 6.0, "led a breakthrough")
+        var m := RESEARCH.chip_mult(research_state())
+        _v193_post("BREAKTHROUGH: %s's lab cracks %s" % [String(player.get("name", "You")), String(b["name"]).to_lower()], "MARKETS")
+        var t := "BREAKTHROUGH: %s. Every chip you design from now on: %.1f%% less power per terahash, %.1f%% more hashrate." % [String(b["name"]), (1.0 - float(m["jth"])) * 100.0, (float(m["th"]) - 1.0) * 100.0]
+        _rgn_news(t)
+        _clock_alert(t, "toast")
+
+func _rnd_build_block(id: String, biz_id: String) -> String:
+    var at := rnd_lab_lot()
+    if biz_id == "rnd" and at != "" and at != id:
+        return "Your R&D building is at %s. Upgrade it there, or demolish it first." % String(RGN_LOT_CATALOG.lot(at)["name"])
+    return ""
+
+# -- one day of all this ----------------------------------------------------------------------
+
+func _impact_day(days: float) -> void:
+    if player.is_empty() or franchise.is_empty():
+        return
+    var learned := impact_sync()
+    if learned != "":
+        _rgn_news(learned)
+    var marks: Array = player.get("btc_marks", [])
+    marks.append([elapsed_campaign_days, btc_price])
+    while marks.size() > 2 and float(marks[1][0]) < elapsed_campaign_days - 30.0:
+        marks.remove_at(0)
+    while marks.size() > 45:
+        marks.remove_at(1)
+    player["btc_marks"] = marks
+    if not run_ready:
+        return
+    var state: Dictionary = player.get("story_wire", {})
+    if state.is_empty():
+        state = STORY_WIRE.new_state(elapsed_campaign_days)
+        player["story_wire"] = state
+        story_rng.seed = hash("wire-%s" % String(player.get("name", "")))
+    elif state.has("rng"):
+        story_rng.state = int(state["rng"])
+    for story in STORY_WIRE.update(state, elapsed_campaign_days, dialogue_context(), story_rng):
+        _v193_post(String(story["text"]), String(story["cat"]))
+    state["rng"] = story_rng.state
+
+# -- what is true today: the facts behind dialogue and stories -----------------------------------
+
+func _btc_move() -> float:
+    var marks: Array = player.get("btc_marks", [])
+    if marks.is_empty() or elapsed_campaign_days - float(marks[0][0]) < 20.0:
+        return 0.0
+    return btc_price / maxf(1.0, float(marks[0][1])) - 1.0
+
+func dialogue_context() -> Dictionary:
+    var key := "%d:%d:%s" % [int(elapsed_campaign_days), rivals.size(), String(player.get("name", ""))]
+    if key == dialogue_cache_key:
+        return dialogue_cache
+    var f := {}
+    var ctx := {"flags": f, "you": String(player.get("name", "your company")), "btc": _rgn_money(btc_price), "machines": _rgn_group(int(player.get("machines", 0))), "sector": "engineering"}
+    var buy: Dictionary = player.get("last_buy", {})
+    if not buy.is_empty() and elapsed_campaign_days - float(buy["day"]) <= 21.0:
+        f["bought"] = true
+        ctx["bought"] = _spoken(String(buy["name"]))
+        ctx["bought_name"] = String(buy["name"]).trim_prefix("the ").trim_prefix("Your ")
+    var lab := rnd_lab_level()
+    f["lab"] = lab > 0
+    f["no_lab"] = lab == 0
+    f["rich_enough"] = float(player.get("cash", 0.0)) > 1000000.0
+    var nx := RESEARCH.next(research_state())
+    ctx["next"] = String(nx.get("name", "the next idea")).to_lower()
+    var lead := research_lead()
+    f["lab_lead"] = lab > 0 and not lead.is_empty() and not nx.is_empty()
+    ctx["lead"] = String(lead.get("name", "The lead"))
+    var bt: Dictionary = player.get("last_breakthrough", {})
+    if not bt.is_empty() and elapsed_campaign_days - float(bt["day"]) <= 45.0:
+        f["breakthrough"] = true
+        ctx["breakthrough"] = String(bt["name"]).to_lower()
+    var move := _btc_move()
+    ctx["move"] = "%d" % roundi(absf(move) * 100.0)
+    f["price_up"] = move >= 0.08
+    f["price_down"] = move <= -0.08
+    f["price_flat"] = absf(move) <= 0.02 and (player.get("btc_marks", []) as Array).size() > 10
+    var to_halving := next_halving_day - elapsed_campaign_days
+    ctx["halving_days"] = "%d" % maxi(1, int(to_halving))
+    f["halving_near"] = to_halving > 0.0 and to_halving <= 180.0
+    f["halving_fresh"] = run_halvings > 0 and elapsed_campaign_days - run_last_halving <= 90.0
+    var cash := float(player.get("cash", 0.0))
+    var debt := float(player.get("debt", 0.0))
+    f["debt"] = debt > maxf(50000.0, cash)
+    f["cash"] = cash > 1000000.0 and debt < cash * 0.25
+    f["famous"] = brand_rep() >= 55.0
+    f["big_fleet"] = int(player.get("machines", 0)) >= 500
+    f["robots"] = not robots_owned().is_empty()
+    f["hyper"] = vehicle_owned().has("hyper")
+    f["chip"] = not chip_models().is_empty()
+    var c := _fr_company("player")
+    var staff: Array = c.get("staff", [])
+    var pats := int(c.get("patents", 0))
+    f["patents"] = pats > 0
+    ctx["patents"] = "%d patent%s" % [pats, "" if pats == 1 else "s"]
+    f["people"] = staff.size() >= 6
+    ctx["people"] = str(staff.size())
+    var mood := FStaff.average_morale(staff)
+    f["low_morale"] = not staff.is_empty() and mood < 50.0
+    f["high_morale"] = not staff.is_empty() and mood >= 82.0
+    var ratings: Dictionary = franchise_effects("player")["ratings"]
+    var hi := ""
+    var lo := ""
+    for dept in FStaff.SPECIALTY_ORDER:
+        if hi == "" or float(ratings[dept]) > float(ratings[hi]):
+            hi = dept
+        if lo == "" or float(ratings[dept]) < float(ratings[lo]):
+            lo = dept
+    f["strong_dept"] = float(ratings[hi]) >= 62.0
+    f["weak_dept"] = float(ratings[lo]) < 52.0 and float(ratings[hi]) >= 62.0
+    ctx["strong"] = IMPACT.dept_name(hi).to_lower()
+    ctx["strong_rating"] = str(int(ratings[hi]))
+    ctx["weak"] = IMPACT.dept_name(lo).to_lower()
+    _context_rivals(f, ctx)
+    var star: Dictionary = {}
+    for e in staff:
+        if star.is_empty() or FStaff.overall(e) > FStaff.overall(star):
+            star = e
+    if not star.is_empty():
+        ctx["star"] = String(star["name"])
+        ctx["star_job"] = String(star.get("title", "engineer")).to_lower()
+        ctx["star_quote"] = DIALOGUE.pick("crew", String(star["name"]), int(elapsed_campaign_days), ctx)
+        f["star"] = true
+    dialogue_cache = ctx
+    dialogue_cache_key = key
+    return ctx
+
+func _context_rivals(f: Dictionary, ctx: Dictionary) -> void:
+    var live: Array = []
+    for row in val_table():
+        if not bool((row as Dictionary).get("merged", false)):
+            live.append(row)
+    if live.size() >= 2:
+        f["first"] = int(live[0]["idx"]) == -1
+        f["last"] = int(live[-1]["idx"]) == -1
+        if not bool(f["first"]):
+            var r: Dictionary = rivals[int(live[0]["idx"])]
+            f["rival_leads"] = true
+            ctx["leader"] = String(r["name"])
+            ctx["leader_founder"] = String(_founder(r)["name"])
+            ctx["leader_quote"] = RivalFounders.line(_founder_kind(r), "dominant")
+    var worst := 20.0
+    for raw in rivals:
+        var r: Dictionary = raw
+        if bool(r.get("merged", false)):
+            continue
+        var mem := _founder_memory(r)
+        var mood := RivalFounders.mood(mem)
+        if mood == "grudge" and float(mem["grudge"]) >= worst:
+            worst = float(mem["grudge"])
+            f["grudge"] = true
+            ctx["grudge_company"] = String(r["name"])
+            ctx["grudge_founder"] = String(_founder(r)["name"])
+            ctx["grudge_quote"] = RivalFounders.line(_founder_kind(r), "grudge")
+        elif mood == "ally" and not bool(f.get("ally", false)):
+            f["ally"] = true
+            ctx["ally_company"] = String(r["name"])
+            ctx["ally_founder"] = String(_founder(r)["name"])
+            ctx["ally_quote"] = RivalFounders.line(_founder_kind(r), "ally")
+        if not bool(f.get("rival_weak", false)) and String(_v193_rival_position(r)["band"]) == "DISTRESSED":
+            f["rival_weak"] = true
+            ctx["weak_company"] = String(r["name"])
+
+## "Solar Array" -> "a Solar Array"; names that already read well stay.
+func _spoken(n: String) -> String:
+    if n.begins_with("the ") or n.begins_with("The ") or n.begins_with("a ") or n.begins_with("Your "):
+        return n
+    return ("an " if n.begins_with("R&D") or n.substr(0, 1).to_lower() in ["a", "e", "i", "o", "u"] else "a ") + n
+
+## Reps' opening lines: the usual ones, plus what is true today (twice, so
+## you mostly hear about the day you are having).
+func _dialogue_bank_for(entity: Dictionary, base: Array) -> Array:
+    if player.is_empty() or not run_ready:
+        return base
+    var ctx := dialogue_context()
+    var live := DIALOGUE.lines("rival" if String(entity.get("kind", "")) == "rival_rep" else "partner", ctx, false)
+    return base + live + live
+
+# -- the scouting book: a report on everyone ---------------------------------------------------------
+
+## Everyone in the game: [{id, group, name, role, org}].
+func scouting_people() -> Array:
+    var out: Array = []
+    if player.is_empty():
+        return out
+    out.append({"id": "you", "group": "YOUR TEAM", "name": _person_label(), "role": "Founder", "org": String(player["name"])})
+    var c := _fr_company("player")
+    for e in c.get("staff", []):
+        out.append(_scout_row(e, "YOUR TEAM", String(player["name"])))
+    out.append({"id": "bolt", "group": "YOUR TEAM", "name": "BOLT", "role": "Campus assistant", "org": String(player["name"])})
+    for i in range(rivals.size()):
+        var r: Dictionary = rivals[i]
+        out.append({"id": "founder:%d" % i, "group": "FOUNDERS", "name": String(_founder(r)["name"]), "role": "Founder", "org": String(r["name"])})
+    for raw in entities:
+        var e: Dictionary = raw
+        if String(e.get("kind", "")) == "rival_rep":
+            out.append({"id": "rep:%d" % int(e["rival_idx"]), "group": "REPRESENTATIVES", "name": String(COMPANY_REPS[int(e["profile_idx"])]["name"]),
+                "role": String(COMPANY_REPS[int(e["profile_idx"])]["title"]), "org": String(rivals[int(e["rival_idx"])]["name"])})
+    for i in range(PARTNERS.size()):
+        out.append({"id": "partner:%d" % i, "group": "REPRESENTATIVES", "name": String(PARTNER_REPS[i]["name"]), "role": "%s partner" % String(PARTNERS[i]["sector"]).capitalize(), "org": String(PARTNERS[i]["name"])})
+    for i in range(COMPUTER_DEAL_COMPANIES.size()):
+        out.append({"id": "supplier:%d" % i, "group": "REPRESENTATIVES", "name": String(COMPUTER_DEAL_COMPANIES[i]["rep"]), "role": "Supplier", "org": String(COMPUTER_DEAL_COMPANIES[i]["name"])})
+    for i in range(rivals.size()):
+        for e in _fr_company("r%d" % i).get("staff", []):
+            out.append(_scout_row(e, "RIVAL STAFF", String(rivals[i]["name"])))
+    for e in franchise.get("prospects", []):
+        out.append(_scout_row(e, "MARKET + DRAFT", "Free agent"))
+    for e in (franchise.get("draft", {}) as Dictionary).get("class", []):
+        out.append(_scout_row(e, "MARKET + DRAFT", String((e as Dictionary).get("school", "Draft class"))))
+    for i in range(Palettes.NPC_CAST.size()):
+        out.append({"id": "cast:%d" % i, "group": "LOCALS", "name": String(Palettes.NPC_CAST[i]["name"]), "role": "Around the maps", "org": ""})
+    for m in OM.ROBOTS:
+        out.append({"id": "robot:%s" % String((m as Dictionary)["id"]), "group": "ROBOTS", "name": String(m["name"]), "role": String(m["type"]), "org": String(m["maker"])})
+    var hof: Array = franchise.get("hof", [])
+    for i in range(hof.size()):
+        out.append({"id": "hof:%d" % i, "group": "HALL OF FAME", "name": String(hof[i]["name"]), "role": String(hof[i]["title"]), "org": String(hof[i]["company"])})
+    return out
+
+func _person_label() -> String:
+    var n := person_name()
+    return "You" if n == "boss" else n
+
+func _scout_row(raw: Variant, group: String, org: String) -> Dictionary:
+    var e: Dictionary = raw
+    return {"id": "emp:%d" % int(e["id"]), "group": group, "name": String(e["name"]), "org": org,
+        "role": "%s  •  %d OVR" % [String(FStaff.SPECIALTIES[String(e["specialty"])]["name"]), FStaff.overall(e)]}
+
+## The report on one person: {name, role, org, ratings: [[label, value]],
+## lines, quote, cast (portrait, -1 none)}. Every id scouting_people() lists
+## has one.
+func scouting_report(id: String) -> Dictionary:
+    var arg := id.get_slice(":", 1)
+    var day := int(elapsed_campaign_days)
+    match id.get_slice(":", 0):
+        "you":
+            var led := legacy_scorecard()
+            var c := _fr_company("player")
+            return {"name": _person_label(), "role": "Founder", "org": String(player["name"]), "cast": -1,
+                "ratings": [["Company rating", int(company_rating())], ["Brand", int(brand_rep())], ["Team morale", int(FStaff.average_morale(c.get("staff", [])))],
+                    ["Staff average", int(FStaff.average_ovr(c.get("staff", [])))]],
+                "lines": ["Started %s and has kept it running for %d days." % [String(player["name"]), day], "Career grade: %s." % String(led.get("grade", "?")),
+                    "Runs %s machines with %d people and %s in the bank." % [_rgn_group(int(player.get("machines", 0))), (c.get("staff", []) as Array).size(), _rgn_money(float(player.get("cash", 0.0)))],
+                    "Brand: %s." % brand_rep_tier().to_lower()], "quote": "One more site. Then I'll sleep."}
+        "emp":
+            return _scout_employee(int(arg))
+        "bolt":
+            return _scout_note("BOLT", "Campus assistant", String(player["name"]), SCOUT_BOOK.BOLT, SCOUT_BOOK.traits("BOLT", ["Know-how", "Patience"]), -1)
+        "founder":
+            var r: Dictionary = rivals[int(arg)]
+            var fd := _founder(r)
+            var a := RivalFounders.archetype(String(fd["archetype"]))
+            var out := _scout_note(String(fd["name"]), "Founder  •  %s" % String(a["label"]), String(r["name"]), SCOUT_BOOK.note(SCOUT_BOOK.FOUNDERS, String(fd["name"])), SCOUT_BOOK.founder_traits(a), -1)
+            var mem := _founder_memory(r)
+            var mood := RivalFounders.mood(mem)
+            (out["lines"] as Array).append("Handling: %s" % SCOUT_BOOK.founder_advice(a))
+            (out["lines"] as Array).append({"ally": "With you: an ally.", "grudge": "With you: holds a grudge (%d of 100)." % int(mem["grudge"]), "neutral": "With you: neutral."}[mood])
+            if not (mem.get("log", []) as Array).is_empty():
+                (out["lines"] as Array).append("Remembers: %s" % String(mem["log"][0]))
+            (out["lines"] as Array).append(_scout_company_line(r))
+            return out
+        "rep":
+            var r2: Dictionary = rivals[int(arg)]
+            var rep: Dictionary = {}
+            var cast := -1
+            for raw in entities:
+                var e: Dictionary = raw
+                if String(e.get("kind", "")) == "rival_rep" and int(e["rival_idx"]) == int(arg):
+                    rep = COMPANY_REPS[int(e["profile_idx"])]
+                    cast = _npc_cast_index(e)
+            if rep.is_empty():
+                return {}
+            var o2 := _scout_note(String(rep["name"]), String(rep["title"]), String(r2["name"]), SCOUT_BOOK.note(SCOUT_BOOK.REPS, String(rep["name"])), SCOUT_BOOK.traits(String(rep["name"]), ["Know-how", "Network"]), cast)
+            (o2["lines"] as Array).append(_scout_company_line(r2))
+            return o2
+        "partner":
+            var p: Dictionary = PARTNERS[int(arg)]
+            var pcast := -1
+            for raw in entities:
+                if String((raw as Dictionary).get("kind", "")) == "partner_rep" and int(raw["partner_idx"]) == int(arg):
+                    pcast = _npc_cast_index(raw)
+            var o3 := _scout_note(String(PARTNER_REPS[int(arg)]["name"]), "%s partner" % String(p["sector"]).capitalize(), String(p["name"]), SCOUT_BOOK.note(SCOUT_BOOK.PARTNER_REPS, String(PARTNER_REPS[int(arg)]["name"])),
+                SCOUT_BOOK.traits(String(PARTNER_REPS[int(arg)]["name"]), ["Dealmaking", "Network"]), pcast)
+            (o3["lines"] as Array).append("Signed with you." if signed_partners.has(String(p["id"])) else "On the table: %s. Signing also lifts %s." % [String(p["boost"]), IMPACT.gain_text(IMPACT.gain(purchase_ledger(), "partner:" + String(p["id"])))])
+            return o3
+        "supplier":
+            var s: Dictionary = COMPUTER_DEAL_COMPANIES[int(arg)]
+            return _scout_note(String(s["rep"]), "Supplier", String(s["name"]), SCOUT_BOOK.note(SCOUT_BOOK.SUPPLIERS, String(s["rep"])),
+                [["Bargaining power", int(s["power"])], ["Greed", int(s["greed"])]] + SCOUT_BOOK.traits(String(s["rep"]), ["Dealmaking"]).slice(0, 3), -1)
+        "cast":
+            var n := String(Palettes.NPC_CAST[int(arg)]["name"])
+            var o4 := _scout_note(n, "Around the maps", "", SCOUT_BOOK.note(SCOUT_BOOK.CAST, n), SCOUT_BOOK.traits(n, ["Know-how"]), int(arg))
+            (o4["lines"] as Array).append("Talk of the day: \u201c%s\u201d" % local_says(int(arg)))
+            return o4
+        "robot":
+            var m := OM.robot(arg)
+            var rows: Array = []
+            for attr in FStaff.ATTRIBUTES:
+                rows.append([String(FStaff.ATTRIBUTE_NAMES[attr]), int((m["attrs"] as Dictionary)[attr])])
+            rows.sort_custom(func(x, y) -> bool: return int(x[1]) > int(y[1]))
+            return {"name": String(m["name"]), "role": String(m["type"]), "org": String(m["maker"]), "cast": -1, "ratings": rows.slice(0, 6),
+                "lines": [String(m["desc"]), "Best tool: %s (%d)." % [String(rows[0][0]), int(rows[0][1])], "Needs work: %s (%d)." % [String(rows[-1][0]), int(rows[-1][1])],
+                    "Can run your operations." if bool(m["can_lead"]) else "Patrols and inspects; can't manage people.",
+                    "Owning one lifts %s." % IMPACT.gain_text(IMPACT.gain(purchase_ledger(), "robot:" + arg))], "quote": "Task complete. Awaiting next task."}
+        "hof":
+            var h: Dictionary = (franchise.get("hof", []) as Array)[int(arg)]
+            return {"name": String(h["name"]), "role": String(h["title"]), "org": String(h["company"]), "cast": -1, "ratings": [["Peak rating", int(h["peak"])]],
+                "lines": ["Retired in %d and entered the Hall of Fame." % int(h["year"]), "%s, with %d award%s." % [String(FStaff.SPECIALTIES[String(h["specialty"])]["name"]), int(h["awards"]), "" if int(h["awards"]) == 1 else "s"],
+                    "Now: %s." % String(h["role"]).to_lower()], "quote": "The machines got faster. The questions didn't change."}
+    return {}
+
+func _scout_note(n: String, role: String, org: String, note: Array, ratings: Array, cast: int) -> Dictionary:
+    return {"name": n, "role": role, "org": org, "cast": cast, "ratings": ratings, "lines": SCOUT_BOOK.note_lines(note), "quote": String(note[3])}
+
+func _scout_company_line(r: Dictionary) -> String:
+    if bool(r.get("merged", false)):
+        return "The company: absorbed, no longer independent."
+    return "The company: %s, %s machines, %.1f MW." % [String(_v193_rival_position(r)["band"]).to_lower(), _rgn_group(int(r.get("machines", 0))), float(r.get("mw", 0.0))]
+
+func _scout_employee(emp_id: int) -> Dictionary:
+    var who := franchise_person(emp_id)
+    if who.is_empty():
+        return {}
+    var emp: Dictionary = who["emp"]
+    var rows: Array = []
+    for attr in FStaff.ATTRIBUTES:
+        rows.append([String(FStaff.ATTRIBUTE_NAMES[attr]), int((emp["attrs"] as Dictionary)[attr])])
+    rows.sort_custom(func(x, y) -> bool: return int(x[1]) > int(y[1]))
+    var where := String(who["where"])
+    var mine := where == "roster"
+    # What a contract would take only matters while they don't have yours.
+    var lines := franchise_report(emp_id).filter(func(l: String) -> bool: return not mine or not l.begins_with("Looking for"))
+    if mine or where == "rival":
+        lines.append("Mood: %s." % FStaff.mood(FStaff.morale(emp)).to_lower())
+    if mine and int(research_lead().get("id", -1)) == emp_id and rnd_lab_level() > 0:
+        lines.append("Leads your research program.")
+    var org: String = {"roster": String(player["name"]), "market": "Free agent", "draft": String(emp.get("school", "Draft class")), "rival": String(_fr_company(String(who.get("key", ""))).get("name", ""))}[where]
+    return {"name": String(emp["name"]), "role": "%s  •  %d OVR" % [String(emp.get("title", FStaff.SPECIALTIES[String(emp["specialty"])]["name"])), FStaff.overall(emp)], "org": org,
+        "cast": _om_cast(emp_id), "ratings": rows.slice(0, 6), "lines": lines,
+        "quote": DIALOGUE.pick("crew", String(emp["name"]), int(elapsed_campaign_days), dialogue_context()) if mine else ""}
+
+func local_says(cast: int) -> String:
+    return DIALOGUE.pick("local", String(Palettes.NPC_CAST[cast]["name"]), int(elapsed_campaign_days), dialogue_context())
+
+## The maps' hover card, for a person.
+func rgn_codex(ref: Dictionary) -> Dictionary:
+    if String(ref.get("type", "")) != "person":
+        return super.rgn_codex(ref)
+    var cast := posmod(int(ref.get("cast", 0)), Palettes.NPC_CAST.size())
+    var rep := scouting_report("cast:%d" % cast)
+    var card := _rgn_card(String(rep["name"]).to_upper(), "SCOUTING REPORT", Color("ffcf72"))
+    _rgn_row(card, "WHO", String((rep["lines"] as Array)[0]))
+    _rgn_row(card, "BEST AT", String((rep["lines"] as Array)[1]).trim_prefix("Best at: "), Color("64ff8c"))
+    _rgn_row(card, "WATCH", String((rep["lines"] as Array)[2]).trim_prefix("Watch out: "), Color("ff9f43"))
+    _rgn_row(card, "SAYS", "\u201c%s\u201d" % local_says(cast), Color("b8dce5"))
+    return card
+
+# -- journal offers about your people -----------------------------------------------------------------
+
+func _story_choice(choice: String) -> void:
+    var staff: Array = _fr_company("player").get("staff", [])
+    var cost: float = {"class_one": 40000.0, "class_all": 90000.0, "university": 120000.0}.get(choice, 0.0)
+    if staff.is_empty() or String((campaign_story.state["pending"] as Dictionary).get("kind", "")) != "choice":
+        return
+    if float(player.get("cash", 0.0)) < cost:
+        _rgn_toast("That costs %s." % _rgn_money(cost))
+        return
+    player["cash"] = float(player["cash"]) - cost
+    var note := ""
+    match choice:
+        "profile":
+            var star: Dictionary = staff[0]
+            for e in staff:
+                if FStaff.overall(e) > FStaff.overall(star):
+                    star = e
+            FStaff.shift_morale(star, 12.0, "featured in HASHWIRE")
+            for e in staff:
+                FStaff.shift_morale(e, 3.0)
+            brand_state()["rep"] = clampf(brand_rep() + 3.0, 0.0, 100.0)
+            note = "%s's profile runs: morale up across the team, brand reputation +3." % String(star["name"])
+            _v193_post("A DAY WITH %s of %s: \"%s\"" % [String(star["name"]), String(player["name"]), DIALOGUE.pick("crew", String(star["name"]), int(elapsed_campaign_days), dialogue_context())], "STAFF")
+        "class_one":
+            var ratings: Dictionary = franchise_effects("player")["ratings"]
+            var low := "mining_ops"
+            for dept in FStaff.SPECIALTY_ORDER:
+                if float(ratings[dept]) < float(ratings[low]):
+                    low = dept
+            var who := IMPACT.operator(staff, low)
+            var attr := IMPACT.skill_for(low)
+            who["attrs"][attr] = mini(FStaff.MAX_RATING, int(who["attrs"][attr]) + 2)
+            note = "%s comes back with %s at %d." % [String(who["name"]), String(FStaff.ATTRIBUTE_NAMES[attr]), int(who["attrs"][attr])]
+        "class_all":
+            for e in staff:
+                FStaff.add_xp(e, 60.0)
+            note = "All %d of your people trained for a week." % staff.size()
+        "university":
+            _research_advance(25.0)
+            note = "The students arrive. Research jumps ahead by 25 points."
+    _fr_refresh_fx()
+    dialogue_cache_key = ""
+    campaign_story.finish(elapsed_campaign_days, note)
+    _run_save()
+    _refresh_ui()
+    _story_present("HASHWIRE • YOUR PEOPLE", note, [{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
