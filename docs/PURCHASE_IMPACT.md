@@ -65,11 +65,13 @@ with a cost and an effect: a profile, a masterclass and a university project.
 | `Godot/systems/purchase_impact.gd` | Points per thing, the curve, who takes it over |
 | `Godot/systems/research_program.gd` | Lab and lead speed, the six breakthroughs |
 | `Godot/systems/scouting_book.gd` | Files on everyone who isn't an employee |
+| `Godot/systems/character_lore.gd` | Their backgrounds (docs/CHARACTER_BACKGROUNDS.md) |
 | `Godot/systems/dialogue_bank.gd` | Lines and the facts each needs |
 | `Godot/systems/story_wire.gd` | Stories, gaps and follow-ups |
 | `Godot/scripts/impact_desk.gd` | The C desk |
 | `Godot/tests/test_v232_impact.gd` | Plays all of it in a campaign |
 
 A new item, vehicle, robot, business or partner needs a line in
-`purchase_impact.gd`, and a new character needs one in `scouting_book.gd`.
+`purchase_impact.gd`, and a new character needs one in `scouting_book.gd` and a background in
+`character_lore.gd`.
 The test fails until it has one.

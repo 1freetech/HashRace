@@ -46,6 +46,8 @@ v0.216 redraws the motorcycle in the same detail. It has glossy paint on the tan
 
 v0.232 makes everything you buy count. Each purchase raises one or more of nine department ratings, and the first of each new kind teaches the employee who runs it; the shop shows the gain before you pay. Build an R&D building and pick a research lead to speed up patents, chip design and six breakthroughs that make every chip you design stronger and more efficient. People and HASHWIRE now talk about what is really happening in your campaign, the journal brings three new offers, and everyone in the game has a scouting report. Press C for the new company desk. Scouting a person now charges the price on the button. See docs/PURCHASE_IMPACT.md.
 
+Next release: every character has a past. Founders, representatives, partners, suppliers, the locals and BOLT now have a hometown, a story, something they want and people they know; press C, open SCOUTING REPORTS, and click a name under KNOWS to follow the thread. Founders, suppliers, robots and you have portraits for the first time. Pick your own past from thirteen on the new-campaign screen (a story only, it changes no numbers). The new-campaign and negotiation screens stand in front of a pixel-art mining campus, and negotiations follow the campaign clock through dawn, day, dusk and night. HQ City has real wildflowers instead of loose squares, finer grass and drifting cloud shadows. Panels glow softly, names in the negotiation log are easy to read again, and the Grid & Government gate sign shows its whole name. See docs/CHARACTER_BACKGROUNDS.md.
+
 v0.231 fills widescreen monitors. The bars at the sides are gone on 16:9, 21:9 and 32:9 screens: the map uses the whole width, the menu, clock and minimap follow the screen edges, the news ticker stretches across, and the shop, desks and negotiations stay centred. 16:10 screens look the same as before. Resizing the window while you visit a region no longer leaves HQ's panels in the wrong place. See docs/DISPLAY_AND_CAMERA.md.
 
 v0.230 draws the game at your screen's own resolution, up to 4K and 8K, instead of enlarging a small picture. Text, menus, buildings and characters are sharper, and sprite edges are smooth. The game opens maximized; F11 switches to fullscreen and remembers it. The camera has more zoom steps on the mouse wheel, from all of HQ City to close-up, with buttons under the minimap. Zoom out past the widest step, or press ALL, to see the regions around you or the whole game map, and click a region to travel there. The clock text, region hints and trophy sign are easier to read. See docs/DISPLAY_AND_CAMERA.md.
@@ -148,7 +150,9 @@ An asset counts as integrated only when a fresh run of the actual game visibly r
 
 ## Visual rules
 
-Every dialogue, description and HUD box is neon on black: neon orange titles, names and warnings, neon green text, black panels with neon borders. `Godot/autoloads/neon_ui.gd` applies this to every control as it appears, so new UI picks it up without extra styling.
+Every dialogue, description and HUD box is neon on black: neon orange titles, names and warnings, neon green text, black panels with neon borders. `Godot/autoloads/neon_ui.gd` applies this to every control as it appears, so new UI picks it up without extra styling. Framed panels carry a soft glow in their border colour.
+
+`Godot/scripts/skyline_backdrop.gd` paints the campus behind the new-campaign and negotiation screens (dawn, day, dusk or night). `Godot/scripts/portrait_frame.gd` draws a character portrait in front of a skyline in their own colour.
 
 Campus composition comes before decorative detail. Infrastructure must be grounded, correctly scaled, inside world boundaries, and separated from characters, labels and unrelated objects. Roads are sparse industrial service roads. The zoomed-out silhouette should read as a mining and energy campus without relying on labels.
 

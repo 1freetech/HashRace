@@ -1740,7 +1740,7 @@ func _v191_money(value: float) -> String:
 ## Looks for the battle-style negotiation screen: the player as customised, and
 ## the counterparty as the same cast member the world draws for them.
 func negotiation_character_looks(context: Dictionary) -> Dictionary:
-    var looks := {"player_look": CharacterCustomization.look_for(player)}
+    var looks := {"player_look": CharacterCustomization.look_for(player), "hour": GameClock.hour_of(elapsed_campaign_days)}
     var pos_info := _v193_context_position(context)
     looks["position_score"] = float(pos_info["score"])
     looks["position_band"] = String(pos_info["band"])
@@ -2660,6 +2660,8 @@ func _end_quarter() -> void:
 
 var v191_portrait_frame: Panel
 var v191_portrait: TextureRect
+const PortraitFrame = preload("res://scripts/portrait_frame.gd")
+var v191_portrait_backdrop: Control
 var v191_portrait_cache: Dictionary = {}
 var v191_portrait_person: int = -1
 var v191_label_scan: float = 0.0
@@ -2718,6 +2720,12 @@ func _v191_set_portrait(person: int) -> void:
         v191_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         v191_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
         v191_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # The speaker stands in front of a skyline in their own colour.
+        v191_portrait_backdrop = PortraitFrame.new()
+        v191_portrait_backdrop.set("backdrop_only", true)
+        v191_portrait_backdrop.position = Vector2(2.0, 2.0)
+        v191_portrait_backdrop.size = Vector2(124.0, 148.0)
+        v191_portrait_frame.add_child(v191_portrait_backdrop)
         v191_portrait_frame.add_child(v191_portrait)
         dialog_panel.add_child(v191_portrait_frame)
     v191_portrait_person = person
@@ -2726,6 +2734,7 @@ func _v191_set_portrait(person: int) -> void:
     v191_portrait_frame.visible = shown
     if shown:
         v191_portrait.texture = texture
+        v191_portrait_backdrop.call("show_person", null, Color(Palettes.NPC_CAST[person]["accent"]))
     var left := 160.0 if shown else 18.0
     var width := 828.0 if shown else 970.0
     # Speakers get a taller box so their pitch fits above the details.
@@ -2742,6 +2751,7 @@ func _v191_set_portrait(person: int) -> void:
             c.position.x = left
             c.size.x = width
 
+## Head and shoulders of one cast member's front-facing standing frame.
 func _v191_portrait_texture(person: int) -> Texture2D:
     if v191_portrait_cache.has(person):
         return v191_portrait_cache[person]
@@ -2750,15 +2760,12 @@ func _v191_portrait_texture(person: int) -> Texture2D:
     var cast: Dictionary = Palettes.NPC_CAST[person]
     var look := {"skin": cast["skin"], "hair_style": cast["hair_style"], "hair_color": cast["hair_color"],
         "armor": cast["armor"], "accent": cast["accent"], "lens": cast["lens"], "hat": cast["hat"]}
-    var image := CharacterVariants.build_compact_image(look)
+    var image := CharacterVariants.build_portrait_image(look)
     if image == null:
         return null
-    var atlas := AtlasTexture.new()
-    atlas.atlas = ImageTexture.create_from_image(image)
-    # Head and shoulders of the front-facing standing frame.
-    atlas.region = Rect2(20.0, 4.0, 120.0, 144.0)
-    v191_portrait_cache[person] = atlas
-    return atlas
+    var texture := ImageTexture.create_from_image(image)
+    v191_portrait_cache[person] = texture
+    return texture
 
 ## Amounts are written as "$27500" in many older dialog strings; every label
 ## on screen gets thousands separators so cash always reads the same way.
@@ -3587,7 +3594,7 @@ func _run_save() -> bool:
         "inventory_deployed": infrastructure_inventory.deployed, "market_rng": v193_rng.state})
     for key in ["hashrace_character_skin_tone", "hashrace_character_suit_color", "hashrace_character_gender",
         "hashrace_character_outfit", "hashrace_character_scouter_color", "hashrace_character_scouter_eye",
-        "hashrace_character_hair_style", "hashrace_character_hair_color", "hashrace_character_suit_secondary"]:
+        "hashrace_character_hair_style", "hashrace_character_hair_color", "hashrace_character_suit_secondary", "hashrace_character_origin"]:
         if get_tree().has_meta(key):
             state[key] = get_tree().get_meta(key)
     state["campaign_story"] = campaign_story.state.duplicate(true)
@@ -14910,6 +14917,8 @@ func _om_process(delta: float) -> void:
 const IMPACT = preload("res://systems/purchase_impact.gd")
 const RESEARCH = preload("res://systems/research_program.gd")
 const SCOUT_BOOK = preload("res://systems/scouting_book.gd")
+const LORE = preload("res://systems/character_lore.gd")
+const SCOUT_ROBOTS = preload("res://scripts/robot_art.gd")
 const DIALOGUE = preload("res://systems/dialogue_bank.gd")
 const STORY_WIRE = preload("res://systems/story_wire.gd")
 const IMPACT_DESK = preload("res://scripts/impact_desk.gd")
@@ -15516,9 +15525,110 @@ func _scout_row(raw: Variant, group: String, org: String) -> Dictionary:
         "role": "%s  •  %d OVR" % [String(FStaff.SPECIALTIES[String(e["specialty"])]["name"]), FStaff.overall(e)]}
 
 ## The report on one person: {name, role, org, ratings: [[label, value]],
-## lines, quote, cast (portrait, -1 none)}. Every id scouting_people() lists
-## has one.
+## lines, quote, cast (portrait, -1 none)}, plus their background when they
+## have one: {from, story, wants, ties: [[id, name, how they know them]]}.
+## Every id scouting_people() lists has a report.
 func scouting_report(id: String) -> Dictionary:
+    var out := _scouting_file(id)
+    if out.is_empty():
+        return out
+    var life: Dictionary = player_origin() if id == "you" else LORE.dossier(String(out["name"]))
+    if life.is_empty() or id.begins_with("emp:") or id.begins_with("hof:"):
+        return out
+    out["from"] = String(life["from"])
+    out["story"] = String(life["story"])
+    out["wants"] = String(life["wants"])
+    # Only people who are around: your own company's founder and
+    # representative are never in your campaign.
+    var ids := {}
+    for row in scouting_people():
+        var group := String(row["group"])
+        if group in ["FOUNDERS", "REPRESENTATIVES", "LOCALS"] and not ids.has(String(row["name"])):
+            ids[String(row["name"])] = String(row["id"])
+    var ties: Array = []
+    if id != "you":
+        for tie in LORE.ties(String(out["name"]), ids):
+            ties.append([String(ids[tie[0]]), String(tie[0]), String(tie[1])])
+    out["ties"] = ties
+    return out
+
+## The past you picked on the new-campaign screen, or {} in a campaign saved
+## before there was a choice. It is a story: it changes no numbers.
+func player_origin() -> Dictionary:
+    return LORE.origin(int(get_tree().get_meta("hashrace_character_origin", -1)))
+
+## The colour a person is shown in: their company's, or their own suit's.
+func scouting_accent(id: String) -> Color:
+    var arg := id.get_slice(":", 1)
+    match id.get_slice(":", 0):
+        "you":
+            return Color(CharacterCustomization.suit_color(int(player.get("suit_color_idx", CharacterCustomization.DEFAULT_SUIT_COLOR)))["color"])
+        "bolt":
+            return Color("ff7a1a")
+        "founder", "rep":
+            return COMPANY_ACCENTS[posmod(int(rivals[int(arg)].get("profile_idx", 0)), COMPANY_ACCENTS.size())]
+        "partner":
+            return PARTNER_ACCENTS[posmod(int(arg), PARTNER_ACCENTS.size())]
+        "supplier":
+            return Color(LORE.look(String(COMPUTER_DEAL_COMPANIES[int(arg)]["rep"])).get("accent", Color("ffd36e")))
+        "cast":
+            return Color(Palettes.NPC_CAST[posmod(int(arg), Palettes.NPC_CAST.size())]["accent"])
+        "emp":
+            return Color(Palettes.NPC_CAST[_om_cast(int(arg))]["accent"])
+        "robot":
+            return Color((SCOUT_ROBOTS.LOOKS.get(arg, {}) as Dictionary).get("light", Color("e4c23a")))
+    return Color("ffcf72")
+
+## Which cast member plays this person, or -1 when they have their own look.
+func scouting_cast(id: String) -> int:
+    var arg := id.get_slice(":", 1)
+    match id.get_slice(":", 0):
+        "emp":
+            return _om_cast(int(arg))
+        "cast":
+            return int(arg)
+        "rep", "partner":
+            var kind := "rival_rep" if id.begins_with("rep:") else "partner_rep"
+            var key := "rival_idx" if kind == "rival_rep" else "partner_idx"
+            for raw in entities:
+                if String((raw as Dictionary).get("kind", "")) == kind and int(raw[key]) == int(arg):
+                    return _npc_cast_index(raw)
+    return -1
+
+var scouting_portraits: Dictionary = {}
+
+## Head and shoulders for the report, or null (the frame shows initials).
+func scouting_portrait(id: String, cast: int = -1) -> Texture2D:
+    if cast >= 0:
+        return _v191_portrait_texture(cast)
+    var look: Dictionary = {}
+    var key := id
+    match id.get_slice(":", 0):
+        "you":
+            look = CharacterCustomization.look_for(player)
+            key = "you:" + CharacterCustomization.look_key(player)
+        "founder":
+            key = String(_founder(rivals[int(id.get_slice(":", 1))])["name"])
+            look = LORE.look(key)
+        "supplier":
+            key = String(COMPUTER_DEAL_COMPANIES[int(id.get_slice(":", 1))]["rep"])
+            look = LORE.look(key)
+        "bolt", "robot":
+            if not scouting_portraits.has(key):
+                var sheet: Texture2D = load(SCOUT_ROBOTS.SHEET_PATH) if key == "bolt" else SCOUT_ROBOTS.sheet(id.get_slice(":", 1))
+                var head := AtlasTexture.new()
+                head.atlas = sheet
+                head.region = Rect2(6.0, 0.0, 36.0, 40.0)
+                scouting_portraits[key] = head if sheet != null else null
+            return scouting_portraits[key]
+    if look.is_empty():
+        return null
+    if not scouting_portraits.has(key):
+        var image := CharacterVariants.build_portrait_image(look)
+        scouting_portraits[key] = ImageTexture.create_from_image(image) if image != null else null
+    return scouting_portraits[key]
+
+func _scouting_file(id: String) -> Dictionary:
     var arg := id.get_slice(":", 1)
     var day := int(elapsed_campaign_days)
     match id.get_slice(":", 0):
@@ -15639,6 +15749,9 @@ func rgn_codex(ref: Dictionary) -> Dictionary:
     var rep := scouting_report("cast:%d" % cast)
     var card := _rgn_card(String(rep["name"]).to_upper(), "SCOUTING REPORT", Color("ffcf72"))
     _rgn_row(card, "WHO", String((rep["lines"] as Array)[0]))
+    if rep.has("from"):
+        _rgn_row(card, "FROM", String(rep["from"]))
+        _rgn_row(card, "WANTS", String(rep["wants"]), Color("8fd3ff"))
     _rgn_row(card, "BEST AT", String((rep["lines"] as Array)[1]).trim_prefix("Best at: "), Color("64ff8c"))
     _rgn_row(card, "WATCH", String((rep["lines"] as Array)[2]).trim_prefix("Watch out: "), Color("ff9f43"))
     _rgn_row(card, "SAYS", "\u201c%s\u201d" % local_says(cast), Color("b8dce5"))

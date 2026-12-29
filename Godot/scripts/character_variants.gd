@@ -142,6 +142,16 @@ static func _tint_lut(base: Color, window: Vector2) -> PackedByteArray:
 
 ## look keys: skin, hair_style, hair_color (ints); accent, armor, lens, hat (Colors).
 static func build_compact_image(look: Dictionary) -> Image:
+	return _recolor(look, Rect2i(Vector2i.ZERO, compact_size()))
+
+## Head and shoulders of the front-facing standing frame, for portraits. Only
+## those pixels are recoloured, so a page of portraits opens at once.
+const PORTRAIT_REGION := Rect2i(20, 4, 120, 144)
+
+static func build_portrait_image(look: Dictionary) -> Image:
+	return _recolor(look, PORTRAIT_REGION)
+
+static func _recolor(look: Dictionary, region: Rect2i) -> Image:
 	if not _load_inputs():
 		return null
 	var style := clampi(int(look.get("hair_style", 0)), 0, style_count() - 1)
@@ -159,19 +169,17 @@ static func build_compact_image(look: Dictionary) -> Image:
 	var o_r := int(outline.r8)
 	var o_g := int(outline.g8)
 	var o_b := int(outline.b8)
-	var base := _base_image.get_data()
-	var mask := _mask_image.get_data()
-	var out := base.duplicate()
-	var size := compact_size()
-	var mask_offset := style * size.x * size.y * 4
+	var size := region.size
+	var mask_region := Rect2i(region.position + Vector2i(0, style * compact_size().y), size)
+	var out := _base_image.get_region(region).get_data()
+	var mask := _mask_image.get_region(mask_region).get_data()
 	var total := size.x * size.y * 4
 	var i := 0
 	while i < total:
-		var mi := mask_offset + i
-		var a := mask[mi + 3]
+		var a := mask[i + 3]
 		out[i + 3] = a
 		if a != 0:
-			var cls := mask[mi] >> 4
+			var cls := mask[i] >> 4
 			if cls == Palettes.CLASS_OUTLINE:
 				out[i] = o_r
 				out[i + 1] = o_g
@@ -179,7 +187,7 @@ static func build_compact_image(look: Dictionary) -> Image:
 			elif cls != Palettes.CLASS_BASE:
 				var lut: PackedByteArray = luts[cls] if cls < luts.size() and luts[cls] != null else PackedByteArray()
 				if not lut.is_empty():
-					var s := mask[mi + 1] * 3
+					var s := mask[i + 1] * 3
 					out[i] = lut[s]
 					out[i + 1] = lut[s + 1]
 					out[i + 2] = lut[s + 2]
