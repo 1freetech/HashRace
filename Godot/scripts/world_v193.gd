@@ -891,8 +891,16 @@ func _draw() -> void:
         var plate := Rect2(c - Vector2(120.0, 42.0), Vector2(240.0, 84.0))
         draw_rect(plate, Color(0.02, 0.05, 0.07, 0.78), true)
         draw_rect(plate, Color(accent.r, accent.g, accent.b, pulse), false, 3.0)
-        var arrow := {"north": "^", "south": "v", "west": "<", "east": ">"}
-        draw_string(font, c + Vector2(-114.0, -8.0), "%s  %s" % [String(arrow[id]), String(region["name"])], HORIZONTAL_ALIGNMENT_CENTER, 228.0, 20, accent)
+        # The whole name always fits: long ones are set smaller.
+        var title := String(region["name"])
+        var fs := 20
+        while fs > 13 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 192.0:
+            fs -= 1
+        var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+        draw_string(font, c + Vector2(-tw * 0.5 + 11.0, -8.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, accent)
+        var way: Vector2 = {"north": Vector2.UP, "south": Vector2.DOWN, "west": Vector2.LEFT, "east": Vector2.RIGHT}[id]
+        var tip := c + Vector2(-tw * 0.5 - 6.0, -15.0)
+        draw_colored_polygon(PackedVector2Array([tip + way * 7.0, tip - way * 5.0 + way.orthogonal() * 6.0, tip - way * 5.0 - way.orthogonal() * 6.0]), accent)
         draw_string(font, c + Vector2(-114.0, 22.0), "walk in to travel", HORIZONTAL_ALIGNMENT_CENTER, 228.0, 15, Color("dffaff"))
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -119,20 +119,63 @@ vec3 grass_color(vec2 p) {
 		else if (th > 0.90 && local == o + vec2(1.0, 0.0)) { col = col * 1.10; }
 	}
 
-	// Wildflowers grow in small clumps inside a few meadow patches: each bloom
-	// is a 2x2 head with a darker centre pixel, never single-pixel confetti.
-	float meadow = fbm(p / 210.0 + vec2(91.0, 27.0));
-	vec2 bloom_cell = floor(p / (pixel_size * 3.0));
-	float bh = hash12(bloom_cell + 51.0);
-	if (meadow > 0.64 && bh > 0.90 - (meadow - 0.64) * 1.2) {
-		vec2 local = floor(mod(p, pixel_size * 3.0) / pixel_size);
-		float pick = hash12(bloom_cell + 7.0);
-		vec3 petal = pick < 0.45 ? vec3(0.95, 0.94, 0.86) : (pick < 0.80 ? vec3(0.97, 0.82, 0.33) : vec3(0.90, 0.56, 0.70));
-		if (local == vec2(0.0, 0.0) || local == vec2(1.0, 1.0)) { col = petal; }
-		else if (local == vec2(1.0, 0.0)) { col = petal * 0.85; }
-		else if (local == vec2(0.0, 1.0)) { col = mix(petal, vec3(0.80, 0.55, 0.20), 0.5); }
+	return col;
+}
+
+// Size of a detail pixel: two thirds of a ground pixel, which is two whole
+// screen pixels at the default 0.75 zoom.
+const float FINE = 2.0 / 3.0;
+
+// Wildflowers, drawn on a finer grid than the ground so they read as flowers
+// and not as loose tiles. They grow in drifts inside a few meadows;
+// each one sits at its own spot in its cell, so no rows show. A bloom is four
+// petals round a warm centre, a bud a single petal, both on a dark stem.
+vec3 wildflowers(vec3 col, vec2 fine) {
+	float fp = pixel_size * FINE;
+	float meadow = fbm(fine / 210.0 + vec2(91.0, 27.0));
+	if (meadow < 0.60) { return col; }
+	float drift = vnoise(fine / 38.0 + vec2(5.0, 61.0));
+	float cell_size = fp * 7.0;
+	vec2 cell = floor(fine / cell_size);
+	float h = hash12(cell + 51.0);
+	float dense = (meadow - 0.60) * 2.2 + (drift - 0.5) * 1.5;
+	if (h > clamp(dense, 0.0, 0.42)) { return col; }
+	vec2 local = floor((fine - cell * cell_size) / fp);
+	vec2 at = vec2(2.0) + floor(vec2(hash12(cell + 1.7), hash12(cell + 8.3)) * 3.0);
+	vec2 d = local - at;
+	// One colour per drift, with a few strays.
+	float pick = fract(floor(vnoise(fine / 120.0 + vec2(13.0, 77.0)) * 9.0) * 0.37 + (h < 0.03 ? 0.4 : 0.0));
+	vec3 petal = pick < 0.40 ? vec3(0.95, 0.94, 0.88) : (pick < 0.68 ? vec3(0.96, 0.80, 0.34) : (pick < 0.86 ? vec3(0.88, 0.55, 0.69) : vec3(0.62, 0.56, 0.86)));
+	bool bloom = hash12(cell + 23.0) > 0.35;
+	if (d == vec2(0.0)) { return bloom ? (pick < 0.40 ? vec3(0.93, 0.73, 0.27) : petal * 0.62) : petal; }
+	if (bloom && abs(d.x) + abs(d.y) == 1.0) { return d.y > 0.0 ? petal * 0.84 : petal; }
+	if (d.x == 0.0 && d.y == (bloom ? 2.0 : 1.0)) { return col * 0.66; }
+	return col;
+}
+
+// Fine blades between the coarse tufts, and a slow mown sheen, so a big lawn
+// has some texture up close without turning noisy from far away.
+vec3 grass_blades(vec3 col, vec2 fine) {
+	float fp = pixel_size * FINE;
+	vec2 cell = floor(fine / (fp * 5.0));
+	float h = hash12(cell + 140.0);
+	if (h > 0.80) {
+		vec2 local = floor(fine / fp) - cell * 5.0;
+		vec2 at = floor(vec2(hash12(cell + 2.9), hash12(cell + 6.1)) * vec2(4.0, 2.0));
+		vec2 d = local - at;
+		if (d.x == 0.0 && d.y >= 0.0 && d.y < 2.0) { return d.y < 1.0 ? col * 1.13 + vec3(0.01, 0.02, 0.0) : col * 1.04; }
+		if (d.x == 1.0 && d.y >= 1.0 && d.y < 3.0) { return col * 0.88; }
 	}
 	return col;
+}
+
+// Soft cloud shadows crossing the campus. Stepped in time and in tone so
+// they move like the rest of the pixel art.
+float cloud_shade(vec2 p, float t) {
+	float ct = floor(t * 3.0) / 3.0;
+	vec2 q = p / 430.0 + vec2(ct * 0.017, ct * 0.007);
+	float cover = vnoise(q) * 0.7 + vnoise(q * 2.7 + vec2(4.0, 9.0)) * 0.3;
+	return cover > 0.68 ? 0.90 : (cover > 0.64 ? 0.95 : 1.0);
 }
 
 bool is_intersection(ivec2 n) {
@@ -277,6 +320,7 @@ vec3 forest_color(vec2 p) {
 
 void fragment() {
 	vec2 p = (floor(world_pos / pixel_size) + 0.5) * pixel_size;
+	vec2 fine = (floor(world_pos / (pixel_size * FINE)) + 0.5) * pixel_size * FINE;
 	ivec2 c = ivec2(floor(p / tile_size));
 	int t = tile_at_cell(c);
 	vec3 col;
@@ -299,7 +343,7 @@ void fragment() {
 		vec2 local = mod(p, tile_size * 0.5);
 		if (local.x < pixel_size || local.y < pixel_size) { col *= 0.86; }
 	} else {
-		col = grass_color(p);
+		col = wildflowers(grass_blades(grass_color(p), fine), fine);
 		// Sandy bank where grass meets water.
 		float wd = dist_to(p, 0);
 		float bank = 10.0 + (fbm(p / 30.0) - 0.5) * 10.0;
@@ -324,6 +368,7 @@ void fragment() {
 		} else if (rd < walk + pixel_size * 1.5) { col *= 0.82; }
 		else if (rd < walk + pixel_size * 3.0) { col *= 0.92; }
 	}
+	if (t != T_OUTSIDE) { col *= cloud_shade(p, TIME); }
 	// The node's modulate carries the day/night tint (white by day).
 	COLOR = vec4(col * COLOR.rgb, 1.0);
 }

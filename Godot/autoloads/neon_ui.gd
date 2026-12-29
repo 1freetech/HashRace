@@ -15,6 +15,9 @@ const BLACK := Color(0.0, 0.0, 0.0, 0.97)
 const BUTTON_BLACK := Color(0.02, 0.02, 0.02, 0.96)
 const BUTTON_HOVER := Color(0.08, 0.04, 0.0, 0.96)
 const TITLE_SIZE := 16
+## Framed panels and hovered buttons give off a little of their own light.
+const GLOW_SIZE := 9
+const GLOW_ALPHA := 0.20
 const SWEEP_SECONDS := 0.75
 
 var enabled := true
@@ -164,6 +167,8 @@ func _style_panel(panel: Control) -> void:
     neon.bg_color = Color(0.0, 0.0, 0.0, maxf(flat.bg_color.a, 0.95))
     if flat.border_width_top > 0 or flat.border_width_left > 0:
         neon.border_color = ORANGE if _is_warning(flat.border_color) else GREEN
+        if maxi(flat.border_width_top, flat.border_width_left) >= 2:
+            _glow(neon)
     panel.add_theme_stylebox_override(key, neon)
 
 static func _is_warning(color: Color) -> bool:
@@ -179,4 +184,11 @@ static func _box(bg: Color, border: Color, width: int) -> StyleBoxFlat:
     box.content_margin_right = 6.0
     box.content_margin_top = 2.0
     box.content_margin_bottom = 2.0
+    if width >= 2 and bg.a > 0.0:
+        _glow(box)
     return box
+
+static func _glow(box: StyleBoxFlat) -> void:
+    box.shadow_color = Color(box.border_color.r, box.border_color.g, box.border_color.b, GLOW_ALPHA)
+    box.shadow_size = GLOW_SIZE
+    box.shadow_offset = Vector2.ZERO

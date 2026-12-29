@@ -309,6 +309,7 @@ func _ready() -> void:
     _connect_buttons()
     _apply_context_to_ui()
     stage.set_looks(_player_look(), _opponent_look())
+    stage.set_hour(float(_context.get("hour", 18.5)))
     _build_deal_sheet()
     _build_intro_animation()
     _add_close_button()
@@ -425,7 +426,8 @@ func _build_deal_sheet() -> void:
     _sheet_panel.name = "DealSheet"
     _sheet_panel.position = Vector2(612.0, 214.0)
     _sheet_panel.custom_minimum_size = Vector2(330.0, 0.0)
-    _sheet_panel.size = Vector2(330.0, 228.0)
+    # As tall as its text, so it doesn't cover the other side's pad.
+    _sheet_panel.size = Vector2(330.0, 0.0)
     _sheet_panel.add_theme_stylebox_override("panel", _box(PAPER, RULE, 3, 8))
     add_child(_sheet_panel)
     var margin := MarginContainer.new()
@@ -483,7 +485,7 @@ func _refresh_deal_sheet() -> void:
     var selling := direction == "sell"
     var get_line := sheet_you_get.replace("{qty}", _qty_text())
     var give_line := sheet_you_give.replace("{qty}", _qty_text())
-    var t := "[b][color=#b2552c]DEAL SHEET[/color]  //  %s[/b]\n" % ("YOU ARE SELLING" if selling else "YOU ARE BUYING")
+    var t := "[b][color=#ff9f43]DEAL SHEET[/color]  //  %s[/b]\n" % ("YOU ARE SELLING" if selling else "YOU ARE BUYING")
     t += "[b]You get:[/b] %s\n" % get_line
     t += "[b]You give:[/b] %s\n" % give_line
     if sheet_they_want != "":
@@ -978,7 +980,7 @@ func _walk_away() -> void:
 ## Conversation log: the last few lines, newest typed out.
 func _log(speaker: String, text: String) -> void:
     var you := speaker == "YOU"
-    var tag := "[color=#2f8a52][b]YOU[/b][/color]  " if you else "[color=#b2552c][b]%s[/b][/color]  " % speaker.to_upper()
+    var tag := "[color=#64ff8c][b]YOU[/b][/color]  " if you else "[color=#ff9f43][b]%s[/b][/color]  " % speaker.to_upper()
     var body := text if you or text.begins_with("(") else "\u201c%s\u201d" % text
     _history.append(tag + body)
     # The NEGOTIATION OPEN header stays pinned; the newest lines scroll under it.
@@ -1060,16 +1062,16 @@ func _resolve(success: bool, outcome: String, final_cost_usd: float, reputation_
     }
 
     if success_state:
-        result_label.text = "[color=#1f8a45][b]DEAL CLOSED![/b][/color]  %s for %s  •  ESC to return" % [target_asset_label, _money(cost_state)]
+        result_label.text = "[color=#64ff8c][b]DEAL CLOSED![/b][/color]  %s for %s  •  ESC to return" % [target_asset_label, _money(cost_state)]
         var party := create_tween()
         party.tween_property(stage, "celebrate", 1.4, 1.2).from(0.01)
     elif outcome_state == "insufficient_cash":
-        result_label.text = "[color=#b5651d][b]DEAL STALLED[/b][/color]  The terms exceed available cash  •  ESC to return"
+        result_label.text = "[color=#ffd36e][b]DEAL STALLED[/b][/color]  The terms exceed available cash  •  ESC to return"
         var sag := create_tween()
         sag.tween_property(stage, "player_flash", 0.6, 0.06)
         sag.tween_property(stage, "player_flash", 0.0, 0.2)
     else:
-        result_label.text = "[color=#c0392b][b]NO DEAL[/b][/color]  %s  •  ESC to return" % outcome_state.replace("_", " ").to_upper()
+        result_label.text = "[color=#ff7a6b][b]NO DEAL[/b][/color]  %s  •  ESC to return" % outcome_state.replace("_", " ").to_upper()
 
     _refresh_offer_state()
     _refresh_deal_sheet()

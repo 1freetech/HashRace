@@ -7,6 +7,7 @@ extends CanvasLayer
 const RESEARCH = preload("res://systems/research_program.gd")
 const IMPACT = preload("res://systems/purchase_impact.gd")
 const FStaff = preload("res://systems/franchise_staff.gd")
+const PortraitFrame = preload("res://scripts/portrait_frame.gd")
 const GREEN := Color("6ff0a8")
 const AMBER := Color("ffb347")
 const CYAN := Color("7fe3ff")
@@ -274,6 +275,10 @@ func set_person(id: String) -> void:
     person = id
     refresh()
 
+## Follow a "knows" button to that person's own report.
+func jump_to(id: String) -> void:
+    open("people", id)
+
 func _build_people() -> void:
     var all: Array = world.call("scouting_people")
     var x := 0.0
@@ -299,6 +304,8 @@ func _build_people() -> void:
         b.add_theme_font_size_override("font_size", 13)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         b.clip_text = true
+        b.icon = _face(String(r["id"]))
+        b.add_theme_constant_override("h_separation", 10)
         b.toggle_mode = true
         b.button_pressed = String(r["id"]) == person
         if String(r["id"]) == person:
@@ -316,30 +323,95 @@ func _build_people() -> void:
     if rep.is_empty():
         _label(card, "They have moved on. Pick someone else.", 16, DIM)
         return
+    var accent: Color = world.call("scouting_accent", person)
     var head := HBoxContainer.new()
-    head.add_theme_constant_override("separation", 16)
+    head.add_theme_constant_override("separation", 18)
     card.add_child(head)
-    var cast := int(rep["cast"])
-    if cast >= 0:
-        var pic := TextureRect.new()
-        pic.texture = world.call("_v191_portrait_texture", cast)
-        pic.custom_minimum_size = Vector2(110.0, 132.0)
-        pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-        pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-        pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-        head.add_child(pic)
-    var who := _column(head, 680.0)
+    var pic := PortraitFrame.new()
+    pic.name = "ScoutPortrait"
+    pic.custom_minimum_size = Vector2(150.0, 172.0)
+    head.add_child(pic)
+    pic.call("show_person", world.call("scouting_portrait", person, int(rep["cast"])), accent, String(rep["name"]))
+    var who := _column(head, 650.0)
     _label(who, "SCOUTING REPORT", 13, AMBER)
-    _label(who, String(rep["name"]), 26, INK)
-    _label(who, "%s%s" % [String(rep["role"]), ("  •  " + String(rep["org"])) if String(rep["org"]) != "" else ""], 15, CYAN)
+    _label(who, String(rep["name"]), 28, INK)
+    _label(who, "%s%s" % [String(rep["role"]), ("  •  " + String(rep["org"])) if String(rep["org"]) != "" else ""], 15, accent.lightened(0.25))
+    if rep.has("from"):
+        _label(who, "From:  %s" % String(rep["from"]), 14, DIM, 640.0)
     if String(rep["quote"]) != "":
-        _label(who, "\u201c%s\u201d" % String(rep["quote"]), 15, GREEN, 670.0)
+        _label(who, "\u201c%s\u201d" % String(rep["quote"]), 16, GREEN, 640.0)
+    # Ratings on the left, the short file on the right.
+    var lines: Array = (rep["lines"] as Array).duplicate()
+    var split := HBoxContainer.new()
+    split.add_theme_constant_override("separation", 26)
+    card.add_child(split)
+    var stats := _column(split, 360.0)
     for r in rep["ratings"]:
         var h := HBoxContainer.new()
-        h.add_theme_constant_override("separation", 12)
-        card.add_child(h)
-        _label(h, String(r[0]), 14, DIM, 210.0)
-        _meter(h, float(r[1]), 0.0, 320.0)
+        h.add_theme_constant_override("separation", 10)
+        stats.add_child(h)
+        _label(h, String(r[0]), 14, DIM, 168.0)
+        _meter(h, float(r[1]), 0.0, 146.0)
         _label(h, str(int(r[1])), 15, INK)
-    for l in rep["lines"]:
-        _label(card, "•  " + String(l), 15, INK, 820.0)
+    var notes := _column(split, 430.0)
+    var opening := ""
+    if rep.has("story"):
+        # The first line of the file opens the background below. Yours stays
+        # in the notes: it is about the company, not your past.
+        opening = String(lines.pop_front()) + " " if person != "you" else ""
+    for l in lines:
+        var bullet := HBoxContainer.new()
+        bullet.add_theme_constant_override("separation", 8)
+        notes.add_child(bullet)
+        _label(bullet, "•", 14, accent.lightened(0.25)).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+        _label(bullet, String(l), 14, INK, 406.0)
+    if not rep.has("story"):
+        return
+    _rule(accent)
+    _label(card, "BACKGROUND", 13, AMBER)
+    _label(card, opening + String(rep["story"]), 15, INK, 820.0)
+    var goal := HBoxContainer.new()
+    goal.add_theme_constant_override("separation", 10)
+    card.add_child(goal)
+    _label(goal, "WANTS", 13, AMBER, 60.0)
+    _label(goal, String(rep["wants"]), 15, CYAN, 740.0)
+    if (rep["ties"] as Array).is_empty():
+        return
+    _label(card, "KNOWS", 13, AMBER)
+    for tie in rep["ties"]:
+        var t := HBoxContainer.new()
+        t.add_theme_constant_override("separation", 12)
+        card.add_child(t)
+        var go := _button(t, String(tie[1]), jump_to.bind(String(tie[0])), 210.0)
+        go.custom_minimum_size.y = 30.0
+        go.add_theme_font_size_override("font_size", 13)
+        go.tooltip_text = "Open the report on %s" % String(tie[1])
+        var how := _label(t, String(tie[2]), 14, INK, 590.0)
+        how.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+func _rule(color: Color) -> void:
+    var line := ColorRect.new()
+    line.custom_minimum_size = Vector2(820.0, 1.0)
+    line.color = Color(color.r, color.g, color.b, 0.4)
+    card.add_child(line)
+
+var _faces: Dictionary = {}
+
+## A small face for the list, scaled once with a smooth filter.
+func _face(id: String) -> Texture2D:
+    var tex: Texture2D = world.call("scouting_portrait", id, int(world.call("scouting_cast", id)))
+    if tex == null:
+        return null
+    if not _faces.has(tex):
+        var image := tex.get_image()
+        if image.is_compressed():
+            image.decompress()
+        image.convert(Image.FORMAT_RGBA8)
+        var s := 36.0 / float(image.get_height())
+        image.resize(int(float(image.get_width()) * s), 36, Image.INTERPOLATE_LANCZOS)
+        # On a tile in their colour, so dark hair shows on the black button.
+        var tile := Image.create(36, 38, false, Image.FORMAT_RGBA8)
+        tile.fill((world.call("scouting_accent", id) as Color).darkened(0.62))
+        tile.blend_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i((36 - image.get_width()) / 2, 2))
+        _faces[tex] = ImageTexture.create_from_image(tile)
+    return _faces[tex]

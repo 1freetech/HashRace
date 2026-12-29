@@ -4,6 +4,7 @@ class_name HashRaceCharacterPreview
 const CharacterCustomization = preload("res://scripts/character_customization.gd")
 const DefaultPlayerSheet = preload("res://scripts/default_player_sprite_sheet.gd")
 const CharacterVariants = preload("res://scripts/character_variants.gd")
+const PortraitFrame = preload("res://scripts/portrait_frame.gd")
 
 var skin_idx: int = CharacterCustomization.DEFAULT_SKIN_TONE
 var gender_idx: int = CharacterCustomization.DEFAULT_GENDER
@@ -85,12 +86,11 @@ func _rebuild_texture() -> void:
         )
 
 func _draw() -> void:
-    draw_rect(Rect2(Vector2.ZERO, size), Color("041017"), true)
-    draw_rect(Rect2(Vector2.ZERO, size), Color("28596b"), false, 2.0)
-    for y in range(18, int(size.y) - 18, 24):
-        draw_line(Vector2(14.0, float(y)), Vector2(size.x - 14.0, float(y)), Color("0b2028"), 1.0)
-    for x in range(14, int(size.x) - 14, 24):
-        draw_line(Vector2(float(x), 14.0), Vector2(float(x), size.y - 14.0), Color("0b2028"), 1.0)
+    # Your suit colour lights the scene.
+    var glow := Color(CharacterCustomization.suit_color(suit_color_idx)["color"])
+    if glow.v < 0.4:
+        glow = Color("7d8794")
+    PortraitFrame.paint_scene(self, size, glow)
     draw_string(
         get_theme_default_font(), Vector2(16.0, 24.0), "ACTUAL PLAYER PREVIEW",
         HORIZONTAL_ALIGNMENT_CENTER, size.x - 32.0, 10, Color("64ff8c")
@@ -105,6 +105,13 @@ func _draw() -> void:
         for i in range(20):
             var a := TAU * float(i) / 20.0
             shadow.append(foot + Vector2(cos(a) * 46.0 * scale, sin(a) * 10.0 * scale))
+        # A lit pad under the feet.
+        var pad := PackedVector2Array()
+        for i in range(32):
+            var a := TAU * float(i) / 32.0
+            pad.append(foot + Vector2(cos(a) * 84.0, sin(a) * 15.0))
+        draw_colored_polygon(pad, Color("1a232b"))
+        draw_polyline(pad + PackedVector2Array([pad[0]]), Color(glow.r, glow.g, glow.b, 0.8), 2.0)
         draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.35))
         if compact:
             var cell := CharacterVariants.compact_region(facing, preview_frame)
@@ -120,6 +127,7 @@ func _draw() -> void:
         get_theme_default_font(), Vector2(16.0, size.y - 12.0), caption,
         HORIZONTAL_ALIGNMENT_CENTER, size.x - 32.0, 13 if display_name != "" else 8, Color("dffaff") if display_name != "" else Color("88aab6")
     )
+    draw_rect(Rect2(1.0, 1.0, size.x - 2.0, size.y - 2.0), Color(glow.r, glow.g, glow.b, 0.7), false, 2.0)
 
 func debug_preview_ready() -> bool:
     return preview_texture != null \

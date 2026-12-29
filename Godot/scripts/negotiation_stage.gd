@@ -5,11 +5,13 @@ class_name HashRaceNegotiationStage
 # the counterparty stands front-on, on a platform at the upper right; your
 # character is seen from behind, larger, on a platform at the lower left. Both
 # are the real in-game characters (the shared chibi build at full detail).
+# Behind them is your campus at the current hour (skyline_backdrop.gd).
 #
 # The stage only draws. HashRaceNegotiationScene drives its state: slide-ins,
 # lunges, hit flashes, floating offer tags and the outcome effect.
 
 const CharacterVariants = preload("res://scripts/character_variants.gd")
+const SkylineBackdrop = preload("res://scripts/skyline_backdrop.gd")
 
 const OPPONENT_FOOT := Vector2(1060.0, 404.0)
 const PLAYER_FOOT := Vector2(360.0, 640.0)
@@ -35,6 +37,9 @@ var celebrate := 0.0          # deal closed sparkle burst
 var opponent_pose := 0
 var player_pose := 0
 
+## The campus behind the table, at the hour the talks happen.
+var backdrop: Control
+
 var _time := 0.0
 var _popups: Array[Dictionary] = []
 
@@ -42,7 +47,17 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	backdrop = SkylineBackdrop.new()
+	backdrop.name = "Backdrop"
+	backdrop.show_behind_parent = true
+	backdrop.set("horizon", 0.44)
+	add_child(backdrop)
 	set_process(true)
+
+## 0 to 24. The sky follows the campaign clock.
+func set_hour(hour: float) -> void:
+	backdrop.set("phase", SkylineBackdrop.phase_for_hour(hour))
+	backdrop.queue_redraw()
 
 func set_looks(player_look: Dictionary, opponent_look: Dictionary) -> void:
 	var p := CharacterVariants.build_compact_image(player_look)
@@ -70,13 +85,12 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var view := get_viewport_rect().size
-	_draw_backdrop(view)
 	# The fighters and their platforms are placed for the 1440 canvas.
 	draw_set_transform(Vector2(roundf(WideLayout.extra() * 0.5), 0.0))
 	var opp_foot := OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 0.0) + Vector2(-26.0, 14.0) * opponent_lunge
 	var ply_foot := PLAYER_FOOT + Vector2(player_slide * 1000.0, 0.0) + Vector2(34.0, -22.0) * player_lunge
-	_draw_platform(OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 6.0), Vector2(190.0, 40.0), Color("6fa860"))
-	_draw_platform(PLAYER_FOOT + Vector2(player_slide * 1000.0, 8.0), Vector2(250.0, 50.0), Color("6fa860"))
+	_draw_platform(OPPONENT_FOOT + Vector2(-opponent_slide * 900.0, 6.0), Vector2(190.0, 40.0), opponent_accent)
+	_draw_platform(PLAYER_FOOT + Vector2(player_slide * 1000.0, 8.0), Vector2(250.0, 50.0), player_accent)
 	# Both negotiators hold the standing frame; feet stay planted and only a
 	# slow breath (and a forward lean when they push an offer) moves them.
 	var breath_o := sin(_time * 2.2) * 0.012
@@ -90,54 +104,29 @@ func _draw() -> void:
 	if wipe > 0.0:
 		_draw_wipe(view)
 
-func _draw_backdrop(view: Vector2) -> void:
-	# Sky: dawn over the mining campus.
-	var bands := [Color("1b2d4f"), Color("24406a"), Color("31598a"), Color("4b78a6"), Color("79a3c4"), Color("b9cfd8")]
-	var sky_h := view.y * 0.44
-	for i in range(bands.size()):
-		var y0 := sky_h * float(i) / float(bands.size())
-		draw_rect(Rect2(0.0, y0, view.x, sky_h / float(bands.size()) + 1.0), bands[i], true)
-	# Distant data-center skyline with blinking status lights.
-	var x := -20.0
-	var k := 0
-	while x < view.x:
-		var w := 70.0 + float((k * 37) % 60)
-		var h := 50.0 + float((k * 53) % 90)
-		var top := sky_h - h
-		draw_rect(Rect2(x, top, w, h), Color("1f3148"), true)
-		draw_rect(Rect2(x, top, w, 3.0), Color("2c4664"), true)
-		var lx := x + 8.0
-		while lx < x + w - 8.0:
-			var ly := top + 12.0
-			while ly < sky_h - 8.0:
-				var on := int(floor(_time * 1.5 + lx * 0.13 + ly * 0.07)) % 5 != 0
-				draw_rect(Rect2(lx, ly, 4.0, 3.0), Color("6ff0a8") if on and (int(lx + ly) % 3 == 0) else Color("2f4e6e"), true)
-				ly += 12.0
-			lx += 12.0
-		x += w + 6.0
-		k += 1
-	# Ground: banded field like the classic battle backdrop.
-	var greens := [Color("8fc46c"), Color("86bc64"), Color("7db35c"), Color("74aa55"), Color("6ba14e")]
-	var gy := sky_h
-	var band_h := (view.y - sky_h) / float(greens.size())
-	for i in range(greens.size()):
-		draw_rect(Rect2(0.0, gy + band_h * float(i), view.x, band_h + 1.0), greens[i], true)
-	for i in range(14):
-		var sx := fposmod(float(i) * 173.0 + 40.0, view.x)
-		var sy := sky_h + 30.0 + fposmod(float(i) * 97.0, view.y - sky_h - 60.0)
-		draw_rect(Rect2(sx, sy, 10.0, 3.0), Color(1, 1, 1, 0.12), true)
-		draw_rect(Rect2(sx + 3.0, sy - 3.0, 3.0, 3.0), Color(1, 1, 1, 0.10), true)
-
+## A round steel pad with a ring of lights in the negotiator's own colour.
 func _draw_platform(center: Vector2, radius: Vector2, color: Color) -> void:
-	var outer := PackedVector2Array()
-	var inner := PackedVector2Array()
-	for i in range(40):
-		var a := TAU * float(i) / 40.0
-		outer.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
-		inner.append(center + Vector2(cos(a) * radius.x * 0.86, sin(a) * radius.y * 0.80 - 2.0))
-	draw_colored_polygon(outer, color.darkened(0.35))
-	draw_colored_polygon(inner, color)
-	draw_polyline(outer + PackedVector2Array([outer[0]]), Color("2c4a2a"), 3.0)
+	_fill_ellipse(center + Vector2(0.0, 12.0), radius * 1.06, Color(0.0, 0.0, 0.0, 0.30))
+	_fill_ellipse(center + Vector2(0.0, 8.0), radius, Color("0d1319"))
+	_fill_ellipse(center, radius, Color("2b353f"))
+	_fill_ellipse(center + Vector2(0.0, -1.0), radius * 0.95, Color("46525d"))
+	_fill_ellipse(center + Vector2(0.0, -1.0), radius * 0.80, Color("38434d"))
+	_fill_ellipse(center + Vector2(0.0, -1.0), radius * 0.78, Color("414d57"))
+	# Lights around the rim, with a pulse running through them.
+	var lamps := 28
+	for i in range(lamps):
+		var a := TAU * float(i) / float(lamps)
+		var at := center + Vector2(cos(a) * radius.x * 0.875, sin(a) * radius.y * 0.875 - 1.0)
+		var pulse := 0.55 + 0.45 * maxf(0.0, cos(a * 2.0 - _time * 2.4))
+		draw_rect(Rect2((at - Vector2(5.0, 2.0)).round(), Vector2(10.0, 4.0)), Color(color.r, color.g, color.b, pulse))
+	_fill_ellipse(center, radius * 0.60, Color(color.r, color.g, color.b, 0.07 + 0.03 * sin(_time * 2.4)))
+
+func _fill_ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in range(48):
+		var a := TAU * float(i) / 48.0
+		points.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
+	draw_colored_polygon(points, color)
 
 ## STANDING_POSE is the idle frame of the shared character sheet. pose is a
 ## stance, not a sheet frame: 0 = at ease, anything else = leaning in.

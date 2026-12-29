@@ -3,6 +3,8 @@ extends Control
 const Profiles = preload("res://scripts/company_profiles.gd")
 const CharacterCustomization = preload("res://scripts/character_customization.gd")
 const CharacterPreview = preload("res://scripts/character_preview.gd")
+const SkylineBackdrop = preload("res://scripts/skyline_backdrop.gd")
+const Lore = preload("res://systems/character_lore.gd")
 const GREEN := Color("64ff8c")
 const CYAN := Color("52e7ff")
 const WHITE := Color("dffaff")
@@ -36,31 +38,94 @@ var hair_color_option: OptionButton
 var preset_label: Label
 var preset_idx: int = CharacterCustomization.DEFAULT_PRESET
 var applying_preset: bool = false
+var origin_option: OptionButton
+var origin_from: Label
+var origin_story: Label
+var origin_wants: Label
 
 func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     build_background()
+    build_origin_card()
     build_menu()
     _run_menu()
 
+## The campus at night behind the menu, at any screen width.
 func build_background() -> void:
-    var bg := ColorRect.new()
-    bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    bg.color = Color("061015")
-    add_child(bg)
-    # Wide enough for a 32:9 screen.
-    for x in range(0, 3312, 48):
-        var line := ColorRect.new()
-        line.position = Vector2(x, 0)
-        line.size = Vector2(1, 900)
-        line.color = Color("0b1b22")
-        bg.add_child(line)
-    for y in range(0, 900, 48):
-        var line := ColorRect.new()
-        line.position = Vector2(0, y)
-        line.size = Vector2(3312, 1)
-        line.color = Color("0b1b22")
-        bg.add_child(line)
+    var scene := SkylineBackdrop.new()
+    scene.name = "Backdrop"
+    scene.set("phase", "night")
+    scene.set("ground", "grid")
+    # Low enough to show under the side panels.
+    scene.set("horizon", 0.83)
+    scene.set("disc_at", Vector2(0.91, 0.69))
+    add_child(scene)
+
+## Who you were before the race. Each ready-made look brings its own past;
+## the list swaps in any other. It is a story, so it changes no numbers.
+func build_origin_card() -> void:
+    var card := _side_panel(Vector2(1156, 30), Vector2(272, 450))
+    _side_title(card, "YOUR PAST")
+    origin_option = OptionButton.new()
+    origin_option.position = Vector2(14, 48)
+    origin_option.size = Vector2(244, 38)
+    origin_option.add_theme_font_size_override("font_size", 14)
+    origin_option.fit_to_longest_item = false
+    origin_option.clip_text = true
+    origin_option.tooltip_text = "Your story before the race. It doesn't change your starting numbers."
+    for i in range(Lore.ORIGINS.size()):
+        origin_option.add_item(String(Lore.ORIGINS[i]["trade"]), i)
+    origin_option.item_selected.connect(func(_i: int) -> void: _refresh_origin())
+    card.add_child(origin_option)
+    var lines := VBoxContainer.new()
+    lines.position = Vector2(14, 98)
+    lines.size = Vector2(244, 0)
+    lines.add_theme_constant_override("separation", 8)
+    card.add_child(lines)
+    origin_from = _origin_line(lines, 13)
+    origin_story = _origin_line(lines, 15)
+    var goal := _origin_line(lines, 13)
+    goal.text = "YOU WANT TO"
+    origin_wants = _origin_line(lines, 15)
+
+func _origin_line(parent: Control, font_size: int) -> Label:
+    var label := Label.new()
+    label.custom_minimum_size = Vector2(244, 0)
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_font_size_override("font_size", font_size)
+    label.add_theme_color_override("font_color", WHITE)
+    parent.add_child(label)
+    return label
+
+func _refresh_origin() -> void:
+    var life := Lore.origin(origin_option.selected)
+    origin_from.text = String(life["from"])
+    origin_story.text = String(life["story"])
+    origin_wants.text = String(life["wants"])
+
+## A framed column beside the main panel.
+func _side_panel(pos: Vector2, panel_size: Vector2) -> Panel:
+    var side := Panel.new()
+    side.position = pos
+    side.size = panel_size
+    var style := StyleBoxFlat.new()
+    style.bg_color = PANEL
+    style.border_color = Color("28596b")
+    style.set_border_width_all(2)
+    style.set_corner_radius_all(14)
+    side.add_theme_stylebox_override("panel", style)
+    add_child(side)
+    WideLayout.track(side, "center")
+    return side
+
+func _side_title(side: Control, text_value: String) -> void:
+    var label := Label.new()
+    label.position = Vector2(14, 12)
+    label.size = Vector2(244, 28)
+    label.text = text_value
+    label.add_theme_font_size_override("font_size", 17)
+    label.add_theme_color_override("font_color", CYAN)
+    side.add_child(label)
 
 func build_menu() -> void:
     var panel := Panel.new()
@@ -345,6 +410,8 @@ func _apply_preset(index: int) -> void:
     suit_color_option.select(int(person["suit"]))
     gender_option.select(int(person["gender"]))
     applying_preset = false
+    origin_option.select(clampi(index, 0, Lore.ORIGINS.size() - 1))
+    _refresh_origin()
     _on_character_changed(0)
 
 func _preset_matches() -> bool:
@@ -461,6 +528,7 @@ func start_campaign() -> void:
     get_tree().set_meta("hashrace_character_scouter_eye", scouter_eye_option.get_item_id(scouter_eye_option.selected))
     get_tree().set_meta("hashrace_character_hair_style", hair_style_option.get_item_id(hair_style_option.selected))
     get_tree().set_meta("hashrace_character_hair_color", hair_color_option.get_item_id(hair_color_option.selected))
+    get_tree().set_meta("hashrace_character_origin", origin_option.selected)
     if run_difficulty.is_empty():
         run_difficulty = Difficulty.load_default()
     Difficulty.save_default(run_difficulty)
@@ -523,23 +591,25 @@ var tutorial_check: CheckBox
 func _run_option(box: VBoxContainer, key: String, label_text: String, names: Array, ids: Array) -> void:
     var label := Label.new()
     label.text = label_text
+    label.add_theme_font_size_override("font_size", 13)
     box.add_child(label)
     var opt := OptionButton.new()
+    opt.fit_to_longest_item = false
+    opt.clip_text = true
+    opt.custom_minimum_size = Vector2(244, 0)
     for label_name in names:
         opt.add_item(String(label_name))
     box.add_child(opt)
     run_choices[key] = {"option": opt, "ids": ids}
 
 func _run_menu() -> void:
+    var side := _side_panel(Vector2(12, 30), Vector2(272, 530))
+    _side_title(side, "CAMPAIGN SCENARIO")
     var box := VBoxContainer.new()
-    box.position = Vector2(18, 110)
-    box.size = Vector2(264, 0)
-    box.add_theme_constant_override("separation", 12)
-    add_child(box)
-    WideLayout.track(box, "center")
-    var title := Label.new()
-    title.text = "CAMPAIGN SCENARIO"
-    box.add_child(title)
+    box.position = Vector2(14, 46)
+    box.size = Vector2(244, 0)
+    box.add_theme_constant_override("separation", 9)
+    side.add_child(box)
     _run_option(box, "goal", "Victory objective", ["Survive 3 halvings", "0.01% global hashrate", "Buy the starting leader"], ["survive", "share", "acquire"])
     # v0.225 Milestones from earlier campaigns unlock more scenarios and
     # founding charters (systems/legacy.gd).
@@ -581,6 +651,7 @@ func _run_menu() -> void:
     var hint := Label.new()
     hint.text = "F5 save • F6 goals and ASIC economics. Autosave after turns."
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    hint.add_theme_font_size_override("font_size", 13)
     box.add_child(hint)
 
 func _run_load() -> void:
@@ -590,6 +661,9 @@ func _run_load() -> void:
     var tree := get_tree()
     tree.set_meta("hashrace_company_idx", int(state["company_idx"]))
     tree.set_meta("hashrace_campaign_years", int(state.get("campaign_years", 12)))
+    # A save from before there was a past to pick keeps none.
+    if tree.has_meta("hashrace_character_origin"):
+        tree.remove_meta("hashrace_character_origin")
     for key in state:
         if String(key).begins_with("hashrace_character_"):
             tree.set_meta(key, state[key])

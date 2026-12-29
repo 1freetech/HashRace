@@ -16,6 +16,8 @@ const Vehicles = preload("res://systems/vehicles.gd")
 const OM = preload("res://systems/ops_manager.gd")
 const Founders = preload("res://systems/rival_founders.gd")
 const Palettes = preload("res://scripts/character_palettes.gd")
+const Lore = preload("res://systems/character_lore.gd")
+const Custom = preload("res://scripts/character_customization.gd")
 
 var failed := false
 
@@ -170,7 +172,33 @@ func _run() -> void:
 		_check(Book.PARTNER_REPS.has(String(c["name"])), "no file on %s" % c["name"])
 	for c in world.get("COMPUTER_DEAL_COMPANIES"):
 		_check(Book.SUPPLIERS.has(String(c["rep"])), "no file on %s" % c["rep"])
+	# ... and a life behind it, with ties that hold from both ends.
+	for book in [Book.FOUNDERS, Book.REPS, Book.PARTNER_REPS, Book.SUPPLIERS, Book.CAST]:
+		for n in book:
+			var life := Lore.dossier(String(n))
+			if life.is_empty():
+				_fail("no background on %s" % n)
+				return
+			for key in ["from", "story", "wants"]:
+				_check(String(life.get(key, "")) != "", "%s has no %s" % [n, key])
+			for other in life["ties"]:
+				_check((Lore.dossier(String(other)).get("ties", {}) as Dictionary).has(n), "%s knows %s, but not the other way round" % [n, other])
+			# Your own founder and representative are not in your campaign.
+			for absent in Book.FOUNDERS.keys() + Book.REPS.keys():
+				_check(String(absent) == String(n) or not String(life["story"]).contains(String(absent)), "the story of %s names %s" % [n, absent])
+	for n in Book.FOUNDERS.keys() + Book.SUPPLIERS.keys():
+		_check(not Lore.look(String(n)).is_empty(), "no portrait for %s" % n)
+	_check(Lore.ORIGINS.size() == Custom.CHARACTER_PRESETS.size(), "every ready-made look needs a past")
+	set_meta("hashrace_character_origin", 3)
+	_check(String(world.call("scouting_report", "you").get("story", "")) == String(Lore.ORIGINS[3]["story"]), "your report should tell the past you picked")
+	remove_meta("hashrace_character_origin")
+	_check(not (world.call("scouting_report", "you") as Dictionary).has("story"), "an older save has no past to tell")
+	if failed:
+		return
 	var folk: Array = world.call("scouting_people")
+	var known := {}
+	for row in folk:
+		known[String(row["id"])] = String(row["name"])
 	var groups := {}
 	for row in folk:
 		groups[row["group"]] = int(groups.get(row["group"], 0)) + 1
@@ -180,6 +208,10 @@ func _run() -> void:
 			return
 		for l in rep["lines"]:
 			_check(not _leftover(String(l)), "unfilled report line: " + String(l))
+		for tie in rep.get("ties", []):
+			_check(String(known.get(tie[0], "")) == String(tie[1]), "%s's tie to %s opens the wrong report" % [rep["name"], tie[1]])
+		if not String(row["id"]).begins_with("hof:") and String(row["id"]) != "robot:patch":
+			_check(world.call("scouting_portrait", String(row["id"]), int(rep["cast"])) != null, "no portrait of %s" % rep["name"])
 	_check(groups.size() >= 7, "groups: %s" % str(groups))
 	var card: Dictionary = world.call("rgn_codex", {"type": "person", "cast": 14})
 	_check(not card.is_empty() and str(card).contains("SCOUTING REPORT"), "people on the maps need a hover card")
@@ -220,6 +252,9 @@ func _run() -> void:
 	world.call("open_impact_desk", "people", "founder:0")
 	await process_frame
 	_check(world.get("impact_desk").visible and String(world.get("impact_desk").group) == "FOUNDERS", "the desk should open on a person")
+	world.get("impact_desk").call("jump_to", "cast:25")
+	await process_frame
+	_check(String(world.get("impact_desk").person) == "cast:25" and String(world.get("impact_desk").group) == "LOCALS", "a tie should open that person's report")
 	world.get("impact_desk").call("close")
 	# Journal offers.
 	var n0 := float(player["cash"])
