@@ -1,4 +1,4 @@
-# Character backgrounds
+# Character backgrounds (v0.233)
 
 Everyone you can meet has a life outside the deal: where they come from, what
 happened to them, what they want and who they know.
