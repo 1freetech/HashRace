@@ -17,13 +17,23 @@ extends RefCounted
 ##   walk out in any direction.
 ## - Click routes follow grid waypoints exactly and give up (instead of pushing
 ##   forever) if something blocks the way.
-## - The stride phase follows real distance walked (72 px per full cycle of
-##   four poses), and resets to the first pose when standing still.
+## - The stride phase follows real distance walked (v0.234: 60 px per full
+##   cycle of eight poses, the distance a planted foot travels back in the
+##   rigged side cycle, so the feet stay put on the ground instead of sliding).
+## - Starts and stops read as steps (v0.234): a walk starts on a passing pose
+##   (one foot lifting, alternating feet each time), and a stop caught with the
+##   legs spread first closes them on the next passing pose for SETTLE_SECONDS
+##   before the idle pose, instead of snapping from a full stride to standing.
 
 const SPEED: float = 144.0
 const ACCELERATION: float = 2200.0
 const BRAKING: float = 3200.0
-const STRIDE_DISTANCE: float = 72.0
+const STRIDE_DISTANCE: float = 60.0
+## Poses in one stride cycle (CharacterVariants.WALK_FRAME_COUNT).
+const WALK_FRAMES: int = 8
+## Passing poses (one foot under the hip): where walks start and stops settle.
+const PASSING_FRAMES: Array[int] = [3, 7]
+const SETTLE_SECONDS: float = 0.09
 const COLLISION_STEP: float = 6.0
 const CORNER_SLIP: float = 22.0
 const ARRIVE_RADIUS: float = 2.0
@@ -45,6 +55,10 @@ var route: Array[Vector2] = []
 var route_index: int = 0
 var last_motion: Vector2 = Vector2.ZERO
 var _stall_time: float = 0.0
+## Time left showing the settling pose after a stop (0 = not settling).
+var settle_time: float = 0.0
+## Passing pose the next walk starts on; alternates so both feet lead.
+var _start_frame: int = 3
 
 func configure(walk_bounds: Rect2) -> void:
     bounds = walk_bounds
@@ -71,9 +85,22 @@ func destination() -> Vector2:
 func halt() -> void:
     clear_route()
     velocity = Vector2.ZERO
+    last_motion = Vector2.ZERO
+    stand_pose()
+
+## Show the idle pose now (no settling step).
+func stand_pose() -> void:
     moving = false
     phase = 0.0
-    last_motion = Vector2.ZERO
+    settle_time = 0.0
+
+## Walk frame (1..WALK_FRAMES) for a phase.
+static func frame_of_phase(p: float) -> int:
+    return 1 + mini(int(floor(fposmod(p, TAU) / TAU * WALK_FRAMES)), WALK_FRAMES - 1)
+
+## Phase at the start of a walk frame.
+static func phase_of_frame(frame: int) -> float:
+    return (float(clampi(frame, 1, WALK_FRAMES)) - 1.0 + 0.001) / float(WALK_FRAMES) * TAU
 
 func face_toward(origin: Vector2, target: Vector2) -> void:
     var relation := target - origin
@@ -140,15 +167,38 @@ func tick(delta: float, position: Vector2, input: Vector2, nav) -> Vector2:
         else:
             _stall_time = 0.0
 
-    moving = moved.length() > 0.05
-    if moving:
+    var was_animating := moving
+    if moved.length() > 0.05:
+        if not was_animating:
+            # From standing, lift a foot first: start on a passing pose.
+            phase = phase_of_frame(_start_frame)
+            _start_frame = PASSING_FRAMES[1] if _start_frame == PASSING_FRAMES[0] else PASSING_FRAMES[0]
+        settle_time = 0.0
+        moving = true
         facing = facing_for(wish if steering else moved, facing)
         phase = fposmod(phase + moved.length() * TAU / STRIDE_DISTANCE, TAU)
+    elif steering:
+        # Pushing against a wall: turn to face it, stand still.
+        facing = facing_for(wish, facing)
+        stand_pose()
     else:
-        if steering:
-            # Pushing against a wall: turn to face it, stand still.
-            facing = facing_for(wish, facing)
-        phase = 0.0
+        if was_animating and settle_time <= 0.0:
+            var frame := frame_of_phase(phase)
+            # Legs spread (contact or down): close them on the next passing
+            # pose before standing. Passing and up already read as standing.
+            if frame == 1 or frame == 2:
+                phase = phase_of_frame(PASSING_FRAMES[0])
+                settle_time = SETTLE_SECONDS
+            elif frame == 5 or frame == 6:
+                phase = phase_of_frame(PASSING_FRAMES[1])
+                settle_time = SETTLE_SECONDS
+        if settle_time > 0.0:
+            settle_time -= delta
+            moving = true
+            if settle_time <= 0.0:
+                stand_pose()
+        else:
+            stand_pose()
     return result
 
 ## Pick the drawn facing for a direction. The current facing is kept while the
@@ -242,15 +292,18 @@ static func debug_equal_speed() -> bool:
 static func debug_stride_follows_distance() -> bool:
     var w = load("res://scripts/player_walker.gd").new()
     var p := Vector2.ZERO
-    # Walk exactly half a stride in a straight line with no grid.
+    # Walk exactly half a stride in a straight line with no grid: the phase
+    # advances by half a cycle from the passing pose the walk started on.
     w.velocity = Vector2(SPEED, 0.0)
-    var moved := 0.0
+    p = w.tick(1.0 / 240.0, p, Vector2.RIGHT, null)
+    var start: float = w.phase - p.length() * TAU / STRIDE_DISTANCE
+    var moved := p.length()
     while moved < STRIDE_DISTANCE * 0.5 - 0.001:
         var step := minf(1.0 / 120.0, (STRIDE_DISTANCE * 0.5 - moved) / SPEED)
         var q: Vector2 = w.tick(step, p, Vector2.RIGHT, null)
         moved += q.distance_to(p)
         p = q
-    return absf(w.phase - PI) < 0.01
+    return absf(angle_difference(start + PI, w.phase)) < 0.01 and frame_of_phase(start) in PASSING_FRAMES
 
 static func debug_idle_reset() -> bool:
     var w = load("res://scripts/player_walker.gd").new()
@@ -261,3 +314,29 @@ static func debug_idle_reset() -> bool:
     for _i in range(30):
         p = w.tick(1.0 / 60.0, p, Vector2.ZERO, null)
     return walking_phase > 0.0 and is_zero_approx(w.phase) and not w.moving
+
+## Stops caught mid-stride settle on a passing pose, then stand; walks start
+## on alternating passing poses.
+static func debug_settle_and_start() -> bool:
+    var w = load("res://scripts/player_walker.gd").new()
+    var p := Vector2.ZERO
+    p = w.tick(1.0 / 60.0, p, Vector2.RIGHT, null)
+    var first: int = frame_of_phase(w.phase)
+    # Walk on to a contact pose, then let go.
+    var guard := 0
+    while frame_of_phase(w.phase) != 1 and guard < 600:
+        p = w.tick(1.0 / 240.0, p, Vector2.RIGHT, null)
+        guard += 1
+    # Brake (a few px), then the settle step on the passing pose.
+    var settling := false
+    for _i in range(8):
+        p = w.tick(1.0 / 60.0, p, Vector2.ZERO, null)
+        if w.settle_time > 0.0:
+            settling = w.moving and frame_of_phase(w.phase) == PASSING_FRAMES[0]
+            break
+    for _i in range(12):
+        p = w.tick(1.0 / 60.0, p, Vector2.ZERO, null)
+    var stood: bool = not w.moving and is_zero_approx(w.phase)
+    p = w.tick(1.0 / 60.0, p, Vector2.RIGHT, null)
+    var second: int = frame_of_phase(w.phase)
+    return first == PASSING_FRAMES[0] and settling and stood and second == PASSING_FRAMES[1]

@@ -119,8 +119,7 @@ var rep_animation_state: String:
         if PlayerWalker.FACINGS.has(facing_part):
             walker.facing = facing_part
         if value.ends_with("_idle"):
-            walker.moving = false
-            walker.phase = 0.0
+            walker.stand_pose()
 var rep_step_phase: float:
     get:
         return walker.phase

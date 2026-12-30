@@ -22,7 +22,9 @@ def main():
     validator = read("validate_player_walk_motion.gd")
     assert "const WALK_SPEED: float = PlayerWalker.SPEED" in overworld
     assert "const SPEED: float = 144.0" in movement
-    assert "const STRIDE_DISTANCE: float = 72.0" in movement
+    assert "const STRIDE_DISTANCE: float = 60.0" in movement
+    assert "const WALK_FRAME_COUNT := 8" in read("character_variants.gd")
+    assert "const SETTLE_SECONDS" in movement and "PASSING_FRAMES" in movement
     assert "rep_pos = walker.tick(delta, rep_pos, _walk_input(), _walk_grid())" in overworld
     assert not (SCRIPTS / "rpg_movement.gd").exists(), "old walk helper must stay deleted"
     assert "WALK_FRAME_COUNT := 4" in sheet
@@ -32,7 +34,6 @@ def main():
     for facing, order in {"down": [1, 3, 2, 4], "left": [2, 3, 5, 4], "right": [5, 2, 6, 4], "up": [1, 4, 3, 5]}.items():
         assert f'"{facing}": {order}' in sheet
     assert "for source_index in WALK_SOURCE_ORDER[facing]:" in sheet
-    assert 4 / 8 == 72 / 144
     # Only the walker moves the player; no layer may push rep_pos per frame.
     assert "func _on_player_walked(moved: Vector2)" in rpg
     assert "resolve_axis_motion" not in rpg
@@ -45,7 +46,7 @@ def main():
     for required in ["res://scripts/world_v121.gd", "res://scripts/world_v144.gd", "res://scripts/world_v165.gd"]:
         assert required in live_scripts, f"walk/render gameplay layer is not live: {required}"
     assert 'res://scripts/world_v165.gd' in (ROOT / "Godot/scenes/world.tscn").read_text()
-    print("HASH RACE WALK CONTRACT PASS: full gameplay chain retains 144 px/s, four authored poses, 8 FPS and 72 px cadence")
+    print("HASH RACE WALK CONTRACT PASS: full gameplay chain retains 144 px/s and the eight-pose, 60 px distance-synced cycle")
 
 if __name__ == "__main__":
     main()

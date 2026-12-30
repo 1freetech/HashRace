@@ -18,7 +18,7 @@ const HAT_DEFAULT := Color("f2c230")
 const FRAME_SIZE := Vector2i(160, 240)
 const FRAME_FOOT := Vector2i(80, 232)
 const FACINGS: Array = ["down", "left", "right", "up"]
-const POSES := 6
+const POSES := 10
 
 const HAIR_STYLES: Array = ["Spiky", "Short Crop", "Long", "Top Bun", "Mohawk", "Buzz Cut", "Ponytail", "Hard Hat"]
 const STYLE_HARD_HAT := 7
@@ -100,7 +100,7 @@ const DISPLAY_ALPHA_CUT := 110
 
 # v0.208 The ride pose (the last column): hip (pinned to the seat), and side
 # on the glove's grip and the near boot's sole, in display-cell pixels.
-const RIDE_POSE := 5
+const RIDE_POSE := 9
 const RIDE_POINTS := {
     "down": {"hip": Vector2(30.00, 62.25)},
     "left": {"hip": Vector2(28.46, 60.00), "grip": Vector2(16.02, 55.02), "foot": Vector2(15.40, 76.81)},
