@@ -20,6 +20,7 @@ const PortScenery = preload("res://scripts/port_scenery.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
 const FrontierScenery = preload("res://scripts/frontier_scenery.gd")
+const RegionGround = preload("res://scripts/region_ground.gd")
 const HubScenery = preload("res://scripts/hub_scenery.gd")
 const Corner = preload("res://scripts/corner_catalog.gd")
 const CodexCard = preload("res://scripts/codex_card.gd")
@@ -158,8 +159,11 @@ func _ready() -> void:
     facility_ids = Corner.facilities_in(region_id)
     _place_exit()
     var baked := Scenery.bake_ground(layout, map_size, HUD_TOP_PAD + 2.0)
-    ground_texture = baked["texture"]
     ground_rect = baked["rect"]
+    var ground := RegionGround.new()
+    ground.name = "RegionGround"
+    add_child(ground)
+    ground_texture = ground.grow(baked["texture"], ground_rect, layout)
     cast_texture = Variants.cast_texture()
     # The gravel compound texture tiles.
     texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED

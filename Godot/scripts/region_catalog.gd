@@ -620,7 +620,7 @@ static func _frontier_layout() -> Dictionary:
     for t in trails:
         keep.append((t["rect"] as Rect2).grow(10.0))
     keep.append(rig_pad.grow(10.0))
-    return {"seed": 53, "grass": Color(BIOMES[0]["ground"]), "grass_zones": zones, "flowers": [], "rural": true,
+    return {"seed": 53, "grass": Color(BIOMES[0]["ground"]), "grass_zones": zones, "flowers": [Color("f2f0e6"), Color("e8c34f"), Color("8f9bdc")], "rural": true,
         "roads": [{"rect": Rect2(0.0, road_y - 32.0, FRONTIER_SIZE.x, Scenery.ROAD_W), "dir": "h"},
             {"rect": Rect2(FRONTIER_SPLIT.x - 32.0, -200.0, Scenery.ROAD_W, FRONTIER_SIZE.y + 200.0), "dir": "v"}],
         "water": river, "water_deep": river_deep, "water_avoid": [Rect2(0.0, 0.0, FRONTIER_SIZE.x, 150.0)],

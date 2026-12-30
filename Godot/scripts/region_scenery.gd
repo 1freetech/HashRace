@@ -14,6 +14,7 @@ const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
 const Scenery = preload("res://scripts/campus_scenery.gd")
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
+const Ground = preload("res://scripts/region_ground.gd")
 const FACILITY_TEX: Texture2D = preload("res://art/buildings/facility_buildings_sheet.svg")
 
 const BAKE_SCALE := 2.0
@@ -183,47 +184,18 @@ static func _hash(x: int, y: int, salt: int = 0) -> int:
 	h = (h ^ (h >> 13)) * 1274126177
 	return absi(h ^ (h >> 16))
 
-## Grass colour at a world point: a zone list (rects with their own grass) on
-## top of the region's base grass.
-static func grass_at(layout: Dictionary, p: Vector2) -> Color:
-	for z in layout.get("grass_zones", []):
-		if (z["rect"] as Rect2).has_point(p):
-			return z["color"]
-	return layout.get("grass", Color("5a9a46"))
-
+## Open land in its own flat colour, marked with its kind so region_ground.gd
+## can grow it: the region's base grass, then its zones (the first zone listed
+## wins, so they are laid down last to first). A zone or layout can name its
+## "kind"; otherwise its colour decides.
 static func _bake_grass(ctx: Dictionary, layout: Dictionary, world_rect: Rect2) -> void:
-	# HQ City's grass: a continuous field with fine 2 px specks and a few
-	# flowers, plus a very slow light/dark drift so large lawns do not read
-	# as one flat colour.
-	var noise := FastNoiseLite.new()
-	noise.seed = int(layout.get("seed", 7))
-	noise.frequency = 0.0016
-	var flowers: Array = layout.get("flowers", [Color("f2f0e6"), Color("f4d35e"), Color("e58fb4")])
-	var x := world_rect.position.x
-	while x < world_rect.end.x:
-		var y := world_rect.position.y
-		while y < world_rect.end.y:
-			var cell := Vector2i(int(floorf(x / TILE)), int(floorf(y / TILE)))
-			var center := Vector2(x + TILE * 0.5, y + TILE * 0.5)
-			var base := grass_at(layout, center)
-			var drift := noise.get_noise_2d(center.x, center.y)
-			var tile_base := base.lightened(drift * 0.06) if drift > 0.0 else base.darkened(-drift * 0.07)
-			_fill(ctx, Rect2(Vector2(x, y), Vector2(TILE, TILE)), tile_base)
-			var sd := _hash(cell.x, cell.y, 17)
-			var dark := tile_base.darkened(0.12)
-			var light := tile_base.lightened(0.10)
-			for i in range(9):
-				var sx := float((sd + i * 17) % 22) * 2.0 + 2.0
-				var sy := float((sd / 7 + i * 23) % 22) * 2.0 + 2.0
-				_fill(ctx, Rect2(Vector2(x + sx, y + sy), Vector2(2.0, 2.0)), light if i % 3 == 0 else dark)
-			if not flowers.is_empty() and sd % 13 == 0:
-				var fc: Color = flowers[sd % flowers.size()]
-				for k in range(3):
-					var fx := float((sd / 11 + k * 13) % 20) * 2.0 + 4.0
-					var fy := float((sd / 17 + k * 7) % 20) * 2.0 + 4.0
-					_fill(ctx, Rect2(Vector2(x + fx, y + fy), Vector2(2.0, 2.0)), fc)
-			y += TILE
-		x += TILE
+	var grass: Color = layout.get("grass", Color("5a9a46"))
+	_fill(ctx, world_rect, Ground.marked(grass, int(layout.get("kind", Ground.kind_for(grass)))))
+	var zones: Array = layout.get("grass_zones", [])
+	for i in range(zones.size() - 1, -1, -1):
+		var zone: Dictionary = zones[i]
+		var color: Color = zone["color"]
+		_fill(ctx, zone["rect"], Ground.marked(color, int(zone.get("kind", Ground.kind_for(color)))))
 
 ## Water rects baked layer by layer (bank, wet edge, water, deep), so
 ## touching or overlapping rects make one lake with no seams inside it.
@@ -235,7 +207,7 @@ static func _bake_water(ctx: Dictionary, rects: Array, deep: Variant = null) -> 
 			var rect: Rect2 = raw
 			match layer:
 				0:
-					_fill(ctx, rect.grow(6.0), WATER_EDGE)
+					_fill(ctx, rect.grow(6.0), Ground.marked(WATER_EDGE, Ground.SOFT))
 				1:
 					_fill(ctx, rect.grow(2.0), WATER_EDGE.darkened(0.25))
 				2:
@@ -262,7 +234,7 @@ static func _bake_field(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 			base = Color("9aae5e")
 			row = Color("86994e")
 			hi = Color("b0c272")
-	_fill(ctx, rect.grow(6.0), base.darkened(0.22).lerp(Color("7d6e45"), 0.4))
+	_fill(ctx, rect.grow(6.0), Ground.marked(base.darkened(0.22).lerp(Color("7d6e45"), 0.4), Ground.SOFT))
 	_fill(ctx, rect, base)
 	if kind == "mown":
 		var x := rect.position.x
@@ -297,7 +269,7 @@ static func _bake_ice(ctx: Dictionary, rects: Array) -> void:
 			var rect: Rect2 = raw
 			match layer:
 				0:
-					_fill(ctx, rect.grow(8.0), Color("f4f8fa"))
+					_fill(ctx, rect.grow(8.0), Ground.marked(Color("f4f8fa"), Ground.SOFT))
 				1:
 					_fill(ctx, rect.grow(2.0), Color("9fbccb"))
 				2:
@@ -345,7 +317,7 @@ static func _bake_trail(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 	var base := Color("8c7352") if kind == "dirt" else Color("dde6eb")
 	var edge := base.darkened(0.14) if kind == "dirt" else Color("f6fafb")
 	var rut := base.darkened(0.2) if kind == "dirt" else Color("b9c8d0")
-	_fill(ctx, rect.grow(4.0), edge)
+	_fill(ctx, rect.grow(4.0), Ground.marked(edge, Ground.SOFT))
 	_fill(ctx, rect, base)
 	var count := int(rect.size.x * rect.size.y / 90.0)
 	for k in range(count):

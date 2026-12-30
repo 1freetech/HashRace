@@ -227,7 +227,63 @@ func _check_lots(world: Node) -> bool:
     world.call("rgn_sell_lot", "E2")
     return true
 
+## The open land under every map (region_ground.gd): the drawn pieces fit their
+## cells, and the baked ground marks each kind of land and nothing it should not.
+func _check_ground() -> bool:
+    var ground = load("res://scripts/region_ground.gd")
+    var scenery = load("res://scripts/region_scenery.gd")
+    var catalog = load("res://scripts/region_catalog.gd")
+    if ground.MOTIFS.size() != ground.LAWN - ground.SAND + 1:
+        _fail("ground motifs must cover every kind of land")
+        return false
+    for kind in ground.MOTIFS:
+        if kind.size() != 6:
+            _fail("each kind of land needs six motifs")
+            return false
+        for motif in kind:
+            for line in motif:
+                if motif.size() > ground.MOTIF_SIZE.y or String(line).length() > ground.MOTIF_SIZE.x:
+                    _fail("a ground motif is too big for its cell: %s" % str(motif))
+                    return false
+                for glyph in String(line):
+                    if not String(ground.TONES).contains(glyph):
+                        _fail("a ground motif uses an unknown tone: %s" % glyph)
+                        return false
+    for rid in catalog.REGIONS.keys():
+        if String(rid) == catalog.CENTER:
+            continue
+        var layout: Dictionary = catalog.layout(String(rid))
+        var baked: Dictionary = scenery.bake_ground(layout, catalog.map_size(String(rid)), 112.0)
+        var image: Image = (baked["texture"] as Texture2D).get_image()
+        var origin: Vector2 = (baked["rect"] as Rect2).position
+        var open_land := 0
+        for y in range(0, image.get_height(), 16):
+            for x in range(0, image.get_width(), 16):
+                var mark := image.get_pixel(x, y).a8
+                if mark < ground.SOFT:
+                    _fail("%s has see-through ground at texel %d, %d" % [String(rid), x, y])
+                    return false
+                if mark < 255:
+                    open_land += 1
+        if open_land == 0:
+            _fail("%s has no open land" % String(rid))
+            return false
+        for road in layout.get("roads", []):
+            var at: Vector2 = (((road["rect"] as Rect2).intersection(baked["rect"]).get_center() - origin) / scenery.BAKE_SCALE).floor()
+            if image.get_pixelv(Vector2i(at)).a8 != 255:
+                _fail("%s grows grass on a road" % String(rid))
+                return false
+    var biomes: Array = []
+    for biome in catalog.BIOMES:
+        biomes.append(ground.kind_for(biome["ground"]))
+    if biomes != [ground.PRAIRIE, ground.MEADOW, ground.SOIL, ground.SNOW]:
+        _fail("the Frontier's four biomes must keep their own ground, got %s" % str(biomes))
+        return false
+    return true
+
 func _run() -> void:
+    if not _check_ground():
+        return
     set_meta("hashrace_campaign_years", 114)
     var packed := load("res://scenes/world.tscn") as PackedScene
     if packed == null:
