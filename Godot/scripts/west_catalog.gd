@@ -5,8 +5,8 @@ const Scenery = preload("res://scripts/region_scenery.gd")
 const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
 const Corner = preload("res://scripts/corner_catalog.gd")
 
-# The Westlands: nine regions west of the old 3 x 3 map, so the board
-# is now 6 x 3. Every place is here for a reason a real miner would know, or
+# The Westlands: nine regions west of Neon Bay and the old 3 x 3 map
+# (the board is 7 x 3). Every place is here for a reason a real miner would know, or
 # because the game already had the system but nowhere on the map to walk to:
 #
 #   OLD STATION     a retired coal plant: its 500 MW grid connection is still
@@ -39,14 +39,14 @@ const IRONWORKS := "ironworks"
 
 const IDS: Array = [OLDSTATION, CALDERA, CASCADE, SUNBASIN, POLYTECH, WESTGATE, GASHUB, LANDFILL, IRONWORKS]
 
-## Board cell of each Westlands region (columns 0-2 of the 6 x 3 board).
+## Board cell of each Westlands region (columns 0-2 of the 7 x 3 board).
 const CELLS := {
     "oldstation": Vector2i(0, 0), "caldera": Vector2i(1, 0), "cascade": Vector2i(2, 0),
     "sunbasin": Vector2i(0, 1), "polytech": Vector2i(1, 1), "westgate": Vector2i(2, 1),
     "gashub": Vector2i(0, 2), "landfill": Vector2i(1, 2), "ironworks": Vector2i(2, 2),
 }
-## The old map's west column, east of column 2, row by row.
-const EAST_OF: Array = ["northwest", "west", "southwest"]
+## Neon Bay's districts, east of column 2, row by row.
+const EAST_OF: Array = ["neonheights", "neoncore", "neonfoundry"]
 
 ## Names, colours and blurbs are in region_catalog.gd REGIONS.
 
@@ -66,7 +66,7 @@ static func at_cell(c: Vector2i) -> String:
             return id
     return ""
 
-## Roads between neighbouring Westlands regions, and to the old west column.
+## Roads between neighbouring Westlands regions, and on into Neon Bay.
 static func links() -> Array:
     var out: Array = []
     for id: String in IDS:
@@ -82,7 +82,7 @@ static func _lane_up(region_id: String) -> bool:
 static func _lane_down(region_id: String) -> bool:
     return (CELLS[region_id] as Vector2i).y < 2
 
-## Main street east (toward HQ City) first, then west, then the lane.
+## Main street east (toward Neon Bay and HQ City) first, then west, then the lane.
 static func gates(region_id: String) -> Array:
     if not has(region_id):
         return []

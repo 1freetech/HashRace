@@ -12,6 +12,7 @@ const Scenery = preload("res://scripts/region_scenery.gd")
 const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
 const Corner = preload("res://scripts/corner_catalog.gd")
 const West = preload("res://scripts/west_catalog.gd")
+const Metro = preload("res://scripts/metro_catalog.gd")
 
 const CENTER := "center"
 const NORTH := "north"
@@ -23,16 +24,20 @@ const NORTHEAST := "northeast"
 const SOUTHWEST := "southwest"
 const SOUTHEAST := "southeast"
 
-const ORDER: Array = ["oldstation", "caldera", "cascade", NORTHWEST, NORTH, NORTHEAST,
-    "sunbasin", "polytech", "westgate", WEST, CENTER, EAST,
-    "gashub", "landfill", "ironworks", SOUTHWEST, SOUTH, SOUTHEAST]
+const ORDER: Array = ["oldstation", "caldera", "cascade", "neonheights", NORTHWEST, NORTH, NORTHEAST,
+    "sunbasin", "polytech", "westgate", "neoncore", WEST, CENTER, EAST,
+    "gashub", "landfill", "ironworks", "neonfoundry", SOUTHWEST, SOUTH, SOUTHEAST]
 const CORNERS: Array = [NORTHWEST, NORTHEAST, SOUTHWEST, SOUTHEAST]
 ## The Westlands (west_catalog.gd): nine more regions west of the old
 ## map. They share the corner hubs' plumbing (parcels, facilities, partners).
 const WESTLANDS: Array = ["oldstation", "caldera", "cascade", "sunbasin", "polytech", "westgate", "gashub", "landfill", "ironworks"]
+## Neon Bay (metro_catalog.gd): the tech megalopolis, three districts in
+## the middle column between the Westlands and the old map.
+const METRO: Array = ["neonheights", "neoncore", "neonfoundry"]
 
-## The board is 6 columns x 3 rows: the Westlands, then the old 3 x 3 map.
-const GRID_COLS := 6
+## The board is 7 columns x 3 rows: the Westlands, Neon Bay in the middle,
+## then the old 3 x 3 map.
+const GRID_COLS := 7
 const GRID_ROWS := 3
 
 ## Map-screen cell of each region.
@@ -40,21 +45,24 @@ const GRID_CELL := {
     "oldstation": Vector2i(0, 0),
     "caldera": Vector2i(1, 0),
     "cascade": Vector2i(2, 0),
-    "northwest": Vector2i(3, 0),
-    "north": Vector2i(4, 0),
-    "northeast": Vector2i(5, 0),
+    "neonheights": Vector2i(3, 0),
+    "northwest": Vector2i(4, 0),
+    "north": Vector2i(5, 0),
+    "northeast": Vector2i(6, 0),
     "sunbasin": Vector2i(0, 1),
     "polytech": Vector2i(1, 1),
     "westgate": Vector2i(2, 1),
-    "west": Vector2i(3, 1),
-    "center": Vector2i(4, 1),
-    "east": Vector2i(5, 1),
+    "neoncore": Vector2i(3, 1),
+    "west": Vector2i(4, 1),
+    "center": Vector2i(5, 1),
+    "east": Vector2i(6, 1),
     "gashub": Vector2i(0, 2),
     "landfill": Vector2i(1, 2),
     "ironworks": Vector2i(2, 2),
-    "southwest": Vector2i(3, 2),
-    "south": Vector2i(4, 2),
-    "southeast": Vector2i(5, 2),
+    "neonfoundry": Vector2i(3, 2),
+    "southwest": Vector2i(4, 2),
+    "south": Vector2i(5, 2),
+    "southeast": Vector2i(6, 2),
 }
 
 ## Roads between neighbouring regions (drawn on the world map).
@@ -62,14 +70,15 @@ const LINKS: Array = [["center", "north"], ["center", "south"], ["center", "east
     ["northwest", "north"], ["northwest", "west"], ["northeast", "north"], ["northeast", "east"],
     ["southwest", "west"], ["southwest", "south"], ["southeast", "south"], ["southeast", "east"],
     ["oldstation", "caldera"], ["oldstation", "sunbasin"], ["caldera", "cascade"], ["caldera", "polytech"],
-    ["cascade", "northwest"], ["cascade", "westgate"], ["sunbasin", "polytech"], ["sunbasin", "gashub"],
-    ["polytech", "westgate"], ["polytech", "landfill"], ["westgate", "west"], ["westgate", "ironworks"],
-    ["gashub", "landfill"], ["landfill", "ironworks"], ["ironworks", "southwest"]]
+    ["cascade", "neonheights"], ["cascade", "westgate"], ["sunbasin", "polytech"], ["sunbasin", "gashub"],
+    ["polytech", "westgate"], ["polytech", "landfill"], ["westgate", "neoncore"], ["westgate", "ironworks"],
+    ["gashub", "landfill"], ["landfill", "ironworks"], ["ironworks", "neonfoundry"],
+    ["neonheights", "northwest"], ["neonheights", "neoncore"], ["neoncore", "west"], ["neoncore", "neonfoundry"], ["neonfoundry", "southwest"]]
 
 ## Corner hubs and Westlands maps: built from parcels, facilities and
 ## partners rather than a hand-made region of their own.
 static func is_hub(region_id: String) -> bool:
-    return CORNERS.has(region_id) or WESTLANDS.has(region_id)
+    return CORNERS.has(region_id) or WESTLANDS.has(region_id) or METRO.has(region_id)
 
 const REGIONS := {
     "center": {
@@ -158,6 +167,21 @@ const REGIONS := {
         "blurb": "Methane from the landfill runs gensets instead of leaking. The recycler next door buys your old miners.",
         "ground": Color("4f5a3a"), "ground_alt": Color("455032"), "accent": Color("b8d86a"), "road": Color("3a3a30"),
     },
+    "neonheights": {
+        "name": "NEON HEIGHTS", "subtitle": "AI, cloud and chip design  •  10 partners", "tag": "NH",
+        "blurb": "Neon Bay's tech district: ten AI, cloud and chip companies to partner with, and a talent center for semiconductor, network and security engineers.",
+        "ground": Color("2a3a4a"), "ground_alt": Color("243344"), "accent": Color("b48cff"), "road": Color("262c33"),
+    },
+    "neoncore": {
+        "name": "NEON BAY CORE", "subtitle": "Power trading, finance, heat  •  10 partners", "tag": "NC",
+        "blurb": "Neon Bay's financial district: ten power-trading, pool-software, heat and security companies, and a talent center for finance people, leaders and electrical engineers.",
+        "ground": Color("27384a"), "ground_alt": Color("213042"), "accent": Color("64ff8c"), "road": Color("262c33"),
+    },
+    "neonfoundry": {
+        "name": "NEON FOUNDRY", "subtitle": "Cooling, power and refurbishing  •  10 partners", "tag": "NF",
+        "blurb": "Neon Bay's hardware district: ten cooling, power-supply, transformer and refurbishing companies, and a talent center for mechanical and construction engineers and mining operators.",
+        "ground": Color("3a3a40"), "ground_alt": Color("323238"), "accent": Color("ffb347"), "road": Color("2a2c30"),
+    },
     "ironworks": {
         "name": "IRONWORKS JUNCTION", "subtitle": "Rail freight, vehicles, parts and service", "tag": "IW",
         "blurb": "The rail freight yard and motor row: buy trucks and cars, stock parts and send service crews out to your sites.",
@@ -219,11 +243,11 @@ static func sites_in(region_id: String) -> Array:
 static func side_gates(region_id: String) -> Array:
     match region_id:
         WEST:
-            # The highway also runs on west to Westgate; its sign stands
+            # The highway also runs on west into Neon Bay; its sign stands
             # on the north verge in front of the wind claim.
             return [{"pos": Vector2(FRONTIER_SPLIT.x, 64.0), "to": NORTHWEST, "dir": Vector2.UP, "style": "gantry", "at": 214.0},
                 {"pos": Vector2(FRONTIER_SPLIT.x, FRONTIER_SIZE.y - 60.0), "to": SOUTHWEST, "dir": Vector2.DOWN, "style": "gantry", "at": FRONTIER_SIZE.y - 150.0},
-                {"pos": Vector2(60.0, FRONTIER_SPLIT.y), "to": "westgate", "dir": Vector2.LEFT, "sign": Vector2(240.0, FRONTIER_SPLIT.y - 40.0)}]
+                {"pos": Vector2(60.0, FRONTIER_SPLIT.y), "to": "neoncore", "dir": Vector2.LEFT, "sign": Vector2(240.0, FRONTIER_SPLIT.y - 40.0)}]
         NORTH:
             return [{"pos": Vector2(60.0, RIDGE_WAY_Y + 32.0), "to": NORTHWEST, "dir": Vector2.LEFT},
                 {"pos": Vector2(RIDGE_SIZE.x - 60.0, RIDGE_WAY_Y + 32.0), "to": NORTHEAST, "dir": Vector2.RIGHT}]
@@ -238,14 +262,16 @@ static func side_gates(region_id: String) -> Array:
                 {"pos": Vector2(PORT_SIZE.x - 60.0, QUAY_ROAD_Y + 32.0), "to": SOUTHEAST, "dir": Vector2.RIGHT, "sign": Vector2(2830.0, 1140.0)}]
     if WESTLANDS.has(region_id):
         return West.gates(region_id)
+    if METRO.has(region_id):
+        return Metro.gates(region_id)
     var out: Array = Corner.gates(region_id)
     # The main street of Compute Park and Exchange Road in Sage Flats
-    # run on west into the Westlands.
+    # run on west into Neon Bay.
     match region_id:
         NORTHWEST:
-            out.append({"pos": Vector2(60.0, Corner.HUB_ROAD_Y + 32.0), "to": "cascade", "dir": Vector2.LEFT})
+            out.append({"pos": Vector2(60.0, Corner.HUB_ROAD_Y + 32.0), "to": "neonheights", "dir": Vector2.LEFT})
         SOUTHWEST:
-            out.append({"pos": Vector2(60.0, Corner.SAGE_ROAD_Y + 32.0), "to": "ironworks", "dir": Vector2.LEFT, "sign": Vector2(240.0, Corner.SAGE_ROAD_Y - 20.0)})
+            out.append({"pos": Vector2(60.0, Corner.SAGE_ROAD_Y + 32.0), "to": "neonfoundry", "dir": Vector2.LEFT, "sign": Vector2(240.0, Corner.SAGE_ROAD_Y - 20.0)})
     return out
 
 const MAP_SIZE := Vector2(2400.0, 1500.0)
@@ -298,6 +324,8 @@ static func map_size(region_id: String) -> Vector2:
         return Corner.HUB_SIZE
     if WESTLANDS.has(region_id):
         return West.SIZE
+    if METRO.has(region_id):
+        return Metro.SIZE
     return MAP_SIZE
 
 ## Land claim i (0 NW wind, 1 NE valley, 2 SW oil, 3 SE snow).
@@ -429,6 +457,8 @@ static func buildings(region_id: String) -> Array:
         return site_buildings(region_id) + Corner.buildings(region_id)
     if WESTLANDS.has(region_id):
         return site_buildings(region_id) + West.buildings(region_id)
+    if METRO.has(region_id):
+        return site_buildings(region_id) + Metro.buildings(region_id)
     return []
 
 ## Claims and parcels on a map, then the third-party facilities there.
@@ -460,7 +490,7 @@ static func layout(region_id: String) -> Dictionary:
         # Scenery on a parcel or facility plot clears as its compound grows:
         # plot_sites maps each plot to its site_plans index (facilities follow
         # the sites).
-        var lay: Dictionary = Corner.layout(region_id) if CORNERS.has(region_id) else West.layout(region_id)
+        var lay: Dictionary = Corner.layout(region_id) if CORNERS.has(region_id) else (Metro.layout(region_id) if METRO.has(region_id) else West.layout(region_id))
         var plots: Array = []
         var ids: Array = []
         for i in sites_in(region_id):

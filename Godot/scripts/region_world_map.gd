@@ -2,7 +2,7 @@ extends Control
 
 # v0.193 world map, drawn like a classic handheld town map: nine regions on
 # a 3 x 3 grid (v0.195 filled the corners; the Westlands added nine
-# more regions, so the grid is 6 x 3). compact = the always-on corner
+# more regions, so the grid is 7 x 3). compact = the always-on corner
 # minimap; otherwise the full G-key map screen with region status, alerts,
 # news and click-to-travel.
 

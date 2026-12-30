@@ -1,11 +1,13 @@
 extends SceneTree
 
-# Westlands proof: the board is 6 x 3 with every cell filled; every
+# Westlands and Neon Bay proof: the board is 7 x 3 with every cell filled; every
 # road between neighbours has a gate at both ends; on every region map the
 # player can walk from where they arrive to every gate and every building;
 # every building's panel opens with something to do, the new desks open over
 # the map, the new parcels can be bought and built on, and the new partners'
-# perks reach the power price.
+# perks reach the power price. Neon Bay's three districts each hold ten
+# partners and a talent center whose job fairs and yearly classes bring
+# local graduates in the district's fields into free agency.
 # Run: godot --headless --path Godot --script res://scripts/validate_westlands.gd
 
 const STEP := 24.0
@@ -58,9 +60,12 @@ func _run() -> void:
     var catalog = load("res://scripts/region_catalog.gd")
     var corner = load("res://scripts/corner_catalog.gd")
 
-    # The board: 6 x 3, every cell one region, twice the old nine.
+    # The board: 7 x 3, every cell one region.
     var cells: Dictionary = catalog.GRID_CELL
-    _check(cells.size() == 18, "the board should hold 18 regions, has %d" % cells.size())
+    _check(cells.size() == 21, "the board should hold 21 regions, has %d" % cells.size())
+    _check(catalog.GRID_COLS * catalog.GRID_ROWS == 21, "the board is not 7 x 3")
+    for id in ["neonheights", "neoncore", "neonfoundry"]:
+        _check((cells.get(id, Vector2i(-1, -1)) as Vector2i).x == 3, "%s is not in the middle column" % id)
     var taken := {}
     for id: String in cells:
         var c: Vector2i = cells[id]
@@ -161,6 +166,51 @@ func _run() -> void:
     city.queue_free()
     await process_frame
 
+    # Neon Bay: ten partners and a talent center in every district.
+    var metro = load("res://scripts/metro_catalog.gd")
+    for id: String in metro.IDS:
+        var techs := 0
+        var centers := 0
+        for b in catalog.buildings(id):
+            if String(b["kind"]) == "tech":
+                techs += 1
+            elif String(b["kind"]) == "talent_center":
+                centers += 1
+        _check(techs == 10, "%s has %d tech partners, not 10" % [id, techs])
+        _check(centers == 1, "%s has no talent center" % id)
+    world.call("franchise_ensure")
+    var fr: Dictionary = world.get("franchise")
+    (world.get("player") as Dictionary)["cash"] = 1.0e10
+    var pool_before := (fr["prospects"] as Array).size()
+    var fair := String(world.call("metro_job_fair", "neonheights"))
+    _check(fair.begins_with("JOB FAIR"), "the Neon Heights job fair did not run: %s" % fair)
+    var locals := 0
+    for emp in fr["prospects"]:
+        if String((emp as Dictionary).get("metro", "")) == "neonheights":
+            locals += 1
+            _check(String(emp["specialty"]) in ["semiconductor", "network", "cybersecurity"], "a Neon Heights graduate studied %s" % String(emp["specialty"]))
+    _check(locals >= 4 and (fr["prospects"] as Array).size() >= pool_before + 4, "the job fair brought %d local free agents" % locals)
+    _check(not String(world.call("metro_job_fair", "neonheights")).begins_with("JOB FAIR"), "a second job fair ran the same month")
+    fr["metro_year"] = 0
+    var before_class := (fr["prospects"] as Array).size()
+    world.call("_metro_new_class")
+    _check((fr["prospects"] as Array).size() == before_class + 3, "the yearly class should bring one graduate per district")
+    world.get_tree().set_meta("hashrace_region_id", "neoncore")
+    world.get_tree().set_meta("hashrace_region_world", world)
+    var core := (load("res://scenes/region.tscn") as PackedScene).instantiate()
+    root.add_child(core)
+    await process_frame
+    core.call("open_franchise_desk", "free_agency")
+    await process_frame
+    var fa_up := false
+    for child in core.get_children():
+        if child is CanvasLayer and (child as CanvasLayer).visible and child.has_method("close"):
+            fa_up = true
+            child.call("close")
+    _check(fa_up, "free agency does not open over Neon Bay")
+    core.queue_free()
+    await process_frame
+
     # A new parcel can be bought and built on; a partner's perk reaches it.
     var steam := -1
     for i in range(catalog.site_count()):
@@ -188,7 +238,7 @@ func _run() -> void:
     _check(built.begins_with("BUILD STARTED") or float(world.call("rgn_site_mw", steam, true)) > 0.0, "no module started on Steam Field: %s (%s)" % [built, str(q)])
 
     if failures.is_empty():
-        print("WESTLANDS PASS: 6 x 3 board, 18 regions, every road gated both ways, every gate and building reachable on foot, %d building panels, new desks, parcels and partner perks." % opened)
+        print("WESTLANDS PASS: 7 x 3 board, 21 regions, Neon Bay talent and partners, every road gated both ways, every gate and building reachable on foot, %d building panels, new desks, parcels and partner perks." % opened)
         quit(0)
     else:
         print("WESTLANDS FAIL: %d problems" % failures.size())

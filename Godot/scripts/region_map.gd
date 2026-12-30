@@ -1287,6 +1287,17 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "YOUR MANAGER", "call": _desk(open_om_desk, ["manager"])})
             actions.append({"label": "MANAGER RULES", "call": _desk(open_om_desk, ["rules"])})
             actions.append({"label": "MILESTONES", "call": _desk(open_career_desk, ["milestones"])})
+        "talent_center":
+            var region_id := String(b.get("metro", ""))
+            var t: Dictionary = _w("metro_talent_info", [region_id]) if world.has_method("metro_talent_info") else {}
+            if not t.is_empty():
+                var fair := "ready now" if float(t["wait_days"]) <= 0.0 else "next in %d days" % int(ceil(float(t["wait_days"])))
+                panel_body.text = "%s: %s\nLocal fields: %s. Every new year the class graduates into free agency; each partner you sign here trains them better (%d/%d signed).\nJob fair: %d graduates join the market for %s (%s). %d local free agents now." % [
+                    String(t["school"]), String(t["pitch"]), ", ".join(t["specialty_names"]), int(t["signed"]), int(t["partners"]),
+                    int(t["size"]), money.call(float(t["cost"])), fair, int(t["local"])]
+                actions.append({"label": "HOLD A JOB FAIR", "call": _wa("metro_job_fair", [region_id])})
+            actions.append({"label": "FREE AGENTS", "call": _desk(open_franchise_desk, ["free_agency"])})
+            actions.append({"label": "YOUR ROSTER", "call": _desk(open_franchise_desk, ["roster"])})
         "chip_lab":
             panel_body.text = "Polytech Chip Lab: design your own mining ASIC, build machines around it and sell them. Also F9 at HQ City."
             actions.append({"label": "DESIGN A CHIP", "call": _desk(open_chip_lab, ["design"])})
@@ -2784,6 +2795,7 @@ const PoolDesk = preload("res://scripts/pool_desk.gd")
 const OmDesk = preload("res://scripts/om_desk.gd")
 const ChipLab = preload("res://scripts/chip_lab.gd")
 const CareerDesk = preload("res://scripts/career_desk.gd")
+const FranchisePanel = preload("res://scripts/franchise_panel.gd")
 var world_desks: Dictionary = {}
 
 func _world_desk(key: String, script: GDScript, tab: String) -> void:
@@ -2805,6 +2817,11 @@ func open_om_desk(tab: String = "") -> void:
 
 func open_chip_lab(tab: String = "") -> void:
     _world_desk("chip", ChipLab, tab)
+
+func open_franchise_desk(tab: String = "") -> void:
+    if world != null and world.has_method("franchise_ensure"):
+        world.call("franchise_ensure")
+    _world_desk("franchise", FranchisePanel, tab)
 
 func open_career_desk(tab: String = "") -> void:
     _world_desk("career", CareerDesk, tab)

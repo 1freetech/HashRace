@@ -494,7 +494,7 @@ func rgn_order_grid(i: int) -> String:
             var order: Dictionary = o
             if String(order.get("kind", "")) == "grid" and int(order.get("site_idx", -1)) == i:
                 order["days_left"] = float(order["days_left"]) * lead
-                msg += " Rapid Interconnect cuts the wait to %d days." % int(ceil(float(order["days_left"])))
+                msg += " Your grid partners cut the wait to %d days." % int(ceil(float(order["days_left"])))
     return msg
 
 # ---------------------------------------------------------------------------
@@ -635,6 +635,9 @@ func rgn_region_status(region_id: String) -> String:
                         signed += 1
             var text := "%d/%d sites yours • %s live" % [mine, ids2.size(), RGN_SITES.format_mw(live)]
             return text + (" • partner %s" % ("signed" if signed >= parts else "open") if parts > 0 else "")
+        "neonheights", "neoncore", "neonfoundry":
+            var info: Dictionary = call("metro_talent_info", region_id)
+            return "%d/%d tech partners • %d local free agents" % [int(info["signed"]), int(info["partners"]), int(info["local"])]
         "westgate":
             return "Stock %s • %d in the league" % ["listed" if bool((player.get("stock", {}) as Dictionary).get("public", false)) else "private", rivals.size() + 1]
         "southeast":

@@ -1,7 +1,7 @@
 extends CanvasLayer
 
-# The all-maps view: every region on one 6 x 3 board (the Westlands are the
-# three columns west of the old 3 x 3 map), from real pictures of
+# The all-maps view: every region on one 7 x 3 board (the Westlands are the
+# three columns west, Neon Bay the middle column, then the old 3 x 3 map), from real pictures of
 # the maps. It opens when the camera steps back past its widest view, or from
 # ALL under the minimap. Zoom between one region, a 2 x 2 block and the whole
 # game map; drag or WASD to pan; click a region to travel there.
@@ -16,8 +16,8 @@ const CELL := Vector2(1600.0, 1000.0)
 const GAP := 40.0
 const PICTURE_WIDTH := 1920.0
 ## How many regions fit across the view at each step: one, a 2 x 2 block,
-## the whole 6 x 3 board.
-const SPANS: Array[float] = [1.1, 2.06, 6.2]
+## the whole 7 x 3 board.
+const SPANS: Array[float] = [1.1, 2.06, 7.2]
 ## The title strip; the maps are centred in the space under it.
 const HEADER := 62.0
 const REFRESH_MS := 120000

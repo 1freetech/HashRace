@@ -37,3 +37,34 @@ Each new place is there for one of two reasons. Either real Bitcoin miners go to
 - `scripts/region_map.gd`: panels for the new building kinds (`stock_exchange`, `newsroom`, `pool_hq`, `league`, `dealer`, `parts`, `service_depot`, `research`, `talent`, `chip_lab`), the `btc` board, and the pool, operations, chip lab and career desks over a region map.
 - `scripts/validate_westlands.gd`: the headless check (in `smoke-test.yml`). It covers the board, gates at both ends of every road, walking from each arrival point to every gate and building on all 17 maps, every panel, the desks, buying and building on a new parcel, and the perks.
 - `scripts/capture_westlands.gd`: a dev tool that takes pictures of the all-maps view and the world map.
+
+## Neon Bay, the tech megalopolis (middle column)
+
+The board is now 7 x 3. Neon Bay is column 3, between the Westlands and the
+old map, so every road between the two halves runs through it: Cascade Dam,
+Westgate and Ironworks lead east into it, and it leads on to Compute Park,
+the Frontier and Sage Flats. It grew where power from the west meets the
+miners and money of the east.
+
+| District | Field | Talent center trains | Partners |
+| --- | --- | --- | --- |
+| Neon Heights | AI, cloud and chip design | semiconductor, network, cybersecurity | 10 (cheaper, leaner, better-connected machines) |
+| Neon Bay Core | power trading, finance, heat networks | finance, leadership, electrical | 10 (cheaper power, demand response, heat sales, hash) |
+| Neon Foundry | cooling, power supplies, transformers, refurbishing | mechanical, construction, mining operations | 10 (uptime, efficiency, discounts, faster substations) |
+
+Each district signs ten tech partners, twice a tech park's five. Perks stack
+with every other partner's.
+
+Talent: every district's talent center holds a job fair once a month (four
+local graduates in the district's fields join free agency, for 50k times one
+plus the training facility level). Every new year each district's class
+graduates too: one free agent per district, plus one for every five partners
+signed there. Signed partners also raise the graduates' quality. Graduates
+show "<District> graduate" or "<District> job fair" as their origin under
+FREE AGENTS, which the talent center opens over the map.
+
+Code: `scripts/metro_catalog.gd` (cells, gates, buildings, layouts, talent),
+`metro_*` in `scripts/world_v165.gd` (job fair, yearly class), the
+`talent_center` panel and `open_franchise_desk` in `scripts/region_map.gd`.
+Two streets per map (Main Street and Neon Avenue), buildings on the north
+side of both.
