@@ -34,7 +34,7 @@ func _run() -> void:
     atlas.call("set_step", 2)
     # Pictures of every map are drawn one by one; give them time.
     var until := Time.get_ticks_msec() + 90000
-    while bool(atlas.get("filling")) and Time.get_ticks_msec() < until:
+    while (atlas.get("pictures") as Dictionary).size() < 18 and Time.get_ticks_msec() < until:
         await process_frame
     await _settle(30)
     var shots: Array = [await _shot("westlands-atlas.png")]
