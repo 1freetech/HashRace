@@ -1,6 +1,7 @@
 extends CanvasLayer
 
-# The all-maps view: every region on one 3 x 3 board, from real pictures of
+# The all-maps view: every region on one 6 x 3 board (the Westlands are the
+# three columns west of the old 3 x 3 map), from real pictures of
 # the maps. It opens when the camera steps back past its widest view, or from
 # ALL under the minimap. Zoom between one region, a 2 x 2 block and the whole
 # game map; drag or WASD to pan; click a region to travel there.
@@ -14,8 +15,9 @@ const HQ_SIZE := Vector2(3300.0, 2000.0)
 const CELL := Vector2(1600.0, 1000.0)
 const GAP := 40.0
 const PICTURE_WIDTH := 1920.0
-## How many regions fit across the view at each step.
-const SPANS: Array[float] = [1.1, 2.06, 3.34]
+## How many regions fit across the view at each step: one, a 2 x 2 block,
+## the whole 6 x 3 board.
+const SPANS: Array[float] = [1.1, 2.06, 6.2]
 ## The title strip; the maps are centred in the space under it.
 const HEADER := 62.0
 const REFRESH_MS := 120000
@@ -72,7 +74,7 @@ func _cell_center(id: String) -> Vector2:
     return (Vector2(Catalog.GRID_CELL[id]) + Vector2(0.5, 0.5)) * (CELL + Vector2.ONE * GAP)
 
 func _board_size() -> Vector2:
-    return (CELL + Vector2.ONE * GAP) * 3.0
+    return (CELL + Vector2.ONE * GAP) * Vector2(float(Catalog.GRID_COLS), float(Catalog.GRID_ROWS))
 
 func _company() -> Node:
     if not is_instance_valid(scene):

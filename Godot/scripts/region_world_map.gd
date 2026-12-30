@@ -1,7 +1,8 @@
 extends Control
 
 # v0.193 world map, drawn like a classic handheld town map: nine regions on
-# a 3 x 3 grid (v0.195 filled the corners). compact = the always-on corner
+# a 3 x 3 grid (v0.195 filled the corners; the Westlands added nine
+# more regions, so the grid is 6 x 3). compact = the always-on corner
 # minimap; otherwise the full G-key map screen with region status, alerts,
 # news and click-to-travel.
 
@@ -31,16 +32,18 @@ func _world_call(method: String, args: Array = [], fallback: Variant = null) -> 
 func _layout() -> void:
     _cell_rects.clear()
     if compact:
-        var cell := size / 3.0
+        var cell := size / Vector2(float(Catalog.GRID_COLS), float(Catalog.GRID_ROWS))
         for id in Catalog.GRID_CELL:
             var g: Vector2i = Catalog.GRID_CELL[id]
             _cell_rects[id] = Rect2(Vector2(g) * cell + Vector2(2.0, 2.0), cell - Vector2(4.0, 4.0))
     else:
         # 3 rows x 140 + 2 gaps x 14 = 448 px, ending at y 506: clear of the
         # news box, which starts 170 px above the bottom (y 530 at 700 tall).
-        var cell_size := Vector2(290.0, 140.0)
-        var gap := Vector2(16.0, 14.0)
-        var origin := Vector2((size.x - (cell_size.x * 3.0 + gap.x * 2.0)) * 0.5, 58.0)
+        # Six columns share the width.
+        var cols := float(Catalog.GRID_COLS)
+        var gap := Vector2(10.0, 14.0)
+        var cell_size := Vector2(minf(290.0, floorf((size.x - 48.0 - gap.x * (cols - 1.0)) / cols)), 140.0)
+        var origin := Vector2((size.x - (cell_size.x * cols + gap.x * (cols - 1.0))) * 0.5, 58.0)
         for id in Catalog.GRID_CELL:
             var g2: Vector2i = Catalog.GRID_CELL[id]
             _cell_rects[id] = Rect2(origin + Vector2(g2) * (cell_size + gap), cell_size)
@@ -93,7 +96,11 @@ func _draw() -> void:
                 draw_circle(rect.position + Vector2(rect.size.x - 6.0, 6.0), 5.0, Color("ffcf72"))
         else:
             draw_rect(Rect2(rect.position, Vector2(rect.size.x, 30.0)), Color(0.0, 0.0, 0.0, 0.45), true)
-            draw_string(font, rect.position + Vector2(10.0, 21.0), String(region["name"]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 20.0, 16, accent)
+            # Six columns are narrow: long names step down a size or two.
+            var name_size := 16
+            while name_size > 11 and font.get_string_size(String(region["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x > rect.size.x - 20.0:
+                name_size -= 1
+            draw_string(font, rect.position + Vector2(10.0, 21.0), String(region["name"]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 20.0, name_size, accent)
             draw_string(font, rect.position + Vector2(10.0, 50.0), String(region["subtitle"]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 20.0, 13, Color.WHITE)
             var status := String(_world_call("rgn_region_status", [String(id)], ""))
             draw_rect(Rect2(rect.position + Vector2(6.0, rect.size.y - 40.0), Vector2(rect.size.x - 12.0, 32.0)), Color(0.0, 0.0, 0.0, 0.55), true)

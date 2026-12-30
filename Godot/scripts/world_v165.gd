@@ -3522,6 +3522,10 @@ func _run_setup() -> void:
         for key in RUN_FIELDS:
             if saved.has(key):
                 set(key, saved[key])
+        # A save from before the Westlands has fewer sites: the new
+        # parcels start unclaimed.
+        while rgn_sites.size() < RGN_REGIONS.site_count():
+            rgn_sites.append(_rgn_blank_site(rgn_sites.size()))
         run_goal = String(saved.get("run_goal", "survive"))
         run_market = String(saved.get("run_market", "bull"))
         run_region = String(saved.get("run_region", "center"))

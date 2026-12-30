@@ -925,8 +925,8 @@ func _build_ui() -> void:
     minimap.set("compact", true)
     minimap.set("world", world)
     minimap.set("current_region", region_id)
-    minimap.position = Vector2(1308.0, 84.0)
-    minimap.size = Vector2(120.0, 120.0)
+    minimap.position = Vector2(1260.0, 84.0)
+    minimap.size = Vector2(168.0, 84.0)
     minimap.tooltip_text = "G: world map"
     minimap.connect("open_requested", _toggle_world_map)
     ui.add_child(minimap)
@@ -946,8 +946,8 @@ func _build_ui() -> void:
     world_map.set("compact", false)
     world_map.set("world", world)
     world_map.set("current_region", region_id)
-    world_map.position = Vector2(220.0, 90.0)
-    world_map.size = Vector2(1000.0, 700.0)
+    world_map.position = Vector2(120.0, 90.0)
+    world_map.size = Vector2(1200.0, 700.0)
     world_map.visible = false
     world_map.connect("travel_requested", travel_to)
     ui.add_child(world_map)
@@ -1247,6 +1247,50 @@ func _open(b: Dictionary) -> void:
             actions.append({"label": "LEASE TO FILL ROOM", "call": _wa("rgn_lease_miners", [int(_w("rgn_miner_room"))])})
             for n2 in [1000, 1000000000]:
                 actions.append({"label": "RETURN %s" % ("ALL" if n2 > 100000 else _group(n2)), "call": _wa("rgn_return_leased", [n2]), "disabled": leased <= 0})
+        # Westlands buildings: the places the game's desks live.
+        "stock_exchange":
+            panel_body.text = "Westgate Stock Exchange: take your company public, buy and sell shares in rivals, and spin off subsidiaries. Also O anywhere."
+            actions.append({"label": "YOUR STOCK", "call": _desk(open_stock_desk, ["stock"])})
+            actions.append({"label": "THE MARKET", "call": _desk(open_stock_desk, ["market"])})
+            actions.append({"label": "SUBSIDIARIES", "call": _desk(open_stock_desk, ["subs"])})
+        "newsroom":
+            panel_body.text = "HASHWIRE: the mining news network. Read the headlines, change your brand and logo, or rename the company. Also I anywhere."
+            actions.append({"label": "HEADLINES", "call": _desk(open_news_desk, ["news"])})
+            actions.append({"label": "BRAND & LOGO", "call": _desk(open_news_desk, ["brand"])})
+            actions.append({"label": "COMPANY NAME", "call": _desk(open_news_desk, ["name"])})
+        "pool_hq":
+            panel_body.text = "Mining Pool HQ: choose the pool your hashrate mines with, or found your own pool and run it. Also F8 at HQ City."
+            actions.append({"label": "CHOOSE A POOL", "call": _desk(open_pool_desk, ["market"])})
+            actions.append({"label": "YOUR OWN POOL", "call": _desk(open_pool_desk, ["pool"])})
+            actions.append({"label": "HOW POOLS WORK", "call": _desk(open_pool_desk, ["how"])})
+        "league":
+            panel_body.text = "League Tower: every mining company ranked on hashrate, cash, value and debt. Also L anywhere."
+            actions.append({"label": "LEAGUE TABLE", "call": _desk(open_leaderboard, [])})
+            actions.append({"label": "YOUR CAREER", "call": _desk(open_career_desk, ["score"])})
+        "dealer":
+            panel_body.text = "Motor Row: cars and bikes to get around faster, and work trucks and vans for service runs. Also V anywhere."
+            actions.append({"label": "SHOWROOM", "call": _desk(open_vehicle_shop, [])})
+        "parts":
+            panel_body.text = "Parts Depot: every part, rack, cooler and spare in the catalog, delivered or loaded for a run. Also B anywhere."
+            actions.append({"label": "PARTS CATALOG", "call": _desk(open_shop_catalog, [])})
+        "service_depot":
+            panel_body.text = "Field Service Depot: send crews and trucks out to fix and refit your sites. Also J anywhere."
+            actions.append({"label": "SERVICE RUNS", "call": _desk(open_ops_desk, ["service"])})
+            actions.append({"label": "HASHPRICE MARKET", "call": _desk(open_ops_desk, ["market"])})
+        "research":
+            panel_body.text = "Research Institute: your company's ratings, the research program and the scouting book on rival founders. Also C anywhere."
+            actions.append({"label": "RESEARCH PROGRAM", "call": _desk(open_impact_desk, ["research"])})
+            actions.append({"label": "COMPANY RATINGS", "call": _desk(open_impact_desk, ["ratings"])})
+            actions.append({"label": "SCOUTING REPORTS", "call": _desk(open_impact_desk, ["people"])})
+        "talent":
+            panel_body.text = "Staff & Careers: hire an operations manager, set the rules they follow and read their reports. Also F10 at HQ City."
+            actions.append({"label": "YOUR MANAGER", "call": _desk(open_om_desk, ["manager"])})
+            actions.append({"label": "MANAGER RULES", "call": _desk(open_om_desk, ["rules"])})
+            actions.append({"label": "MILESTONES", "call": _desk(open_career_desk, ["milestones"])})
+        "chip_lab":
+            panel_body.text = "Polytech Chip Lab: design your own mining ASIC, build machines around it and sell them. Also F9 at HQ City."
+            actions.append({"label": "DESIGN A CHIP", "call": _desk(open_chip_lab, ["design"])})
+            actions.append({"label": "PRODUCTION", "call": _desk(open_chip_lab, ["production"])})
     # v0.217 Service runs: load parts or miners at a store, unload at a site.
     if world.has_method("runs_actions"):
         var run_kind := String(b["kind"])
@@ -1265,6 +1309,13 @@ func _open(b: Dictionary) -> void:
         panel_grid.position.y = 166.0
     else:
         panel_grid.position.y = 132.0
+
+## A panel button that opens one of the game's desks over the map.
+func _desk(opener: Callable, args: Array) -> Callable:
+    return func() -> String:
+        _close_panel()
+        opener.callv(args)
+        return ""
 
 ## A button to take open pod j at facility fi.
 func _pod_action(fi: int, j: int, pod: Dictionary, money: Callable) -> Dictionary:
@@ -2360,8 +2411,10 @@ func _board_lines(feed: String) -> Array:
     var dim := Color("9fb3b8")
     if feed in ["rates", "chips", "cooling", "partners"]:
         return _ridge_board_lines(feed)
-    if feed in ["land", "hosting", "tech_nw", "tech_ne"]:
+    if feed in ["land", "hosting"] or feed.begins_with("tech_"):
         return _hub_board_lines(feed)
+    if feed == "btc":
+        return _btc_board_lines()
     if world == null or not world.has_method("rgn_power_board"):
         return [{"text": "NO SIGNAL", "color": dim, "size": 15}]
     var board: Dictionary = world.call("rgn_power_board")
@@ -2493,8 +2546,8 @@ func _hub_board_lines(feed: String) -> Array:
                 {"text": line2, "color": blue, "size": 12},
                 {"text": "Your deals: %d  •  hosted and rented pods" % deals.size(), "color": green if not deals.is_empty() else dim, "size": 12},
             ]
-        "tech_nw", "tech_ne":
-            var hub := Catalog.NORTHWEST if feed == "tech_nw" else Catalog.NORTHEAST
+        _ when feed.begins_with("tech_"):
+            var hub := Catalog.NORTHWEST if feed == "tech_nw" else (Catalog.NORTHEAST if feed == "tech_ne" else feed.substr(5))
             var idx: Array = []
             var signed := 0
             for ti in range(Corner.TECH_PARTNERS.size()):
@@ -2511,6 +2564,20 @@ func _hub_board_lines(feed: String) -> Array:
                 {"text": String(info.get("boost", "")), "color": dim, "size": 12},
             ]
     return []
+
+## Westgate's market board: the BTC price, the network and the
+## next halving.
+func _btc_board_lines() -> Array:
+    if world == null:
+        return [{"text": "NO SIGNAL", "color": Color("9fb3b8"), "size": 15}]
+    var price := float(world.get("btc_price"))
+    var eh := float(world.get("network_hashrate_th")) / 1000000.0
+    var reward := float(world.get("block_subsidy_btc"))
+    return [
+        {"text": "BTC  $%s" % _group(int(round(price))), "color": Color("ffb347"), "size": 15},
+        {"text": "NETWORK %.0f EH/s  •  SUBSIDY %.4f BTC" % [eh, reward], "color": Color("8fd3ff"), "size": 12},
+        {"text": String(_w("rgn_next_event_label")) if world.has_method("rgn_next_event_label") else "", "color": Color("9fb3b8"), "size": 12},
+    ]
 
 func _draw_cast(person: int, cast_facing: String, pose: int, foot_pos: Vector2) -> void:
     if cast_texture == null:
@@ -2707,6 +2774,37 @@ func open_impact_desk(tab: String = "", person: String = "") -> void:
         add_child(impact_desk)
         impact_desk.call("setup", world)
     impact_desk.call("open", tab, person)
+
+## Desks that live on HQ City, opened over a region map from the
+## Westlands buildings. Each is built once against the live company.
+const PoolDesk = preload("res://scripts/pool_desk.gd")
+const OmDesk = preload("res://scripts/om_desk.gd")
+const ChipLab = preload("res://scripts/chip_lab.gd")
+const CareerDesk = preload("res://scripts/career_desk.gd")
+var world_desks: Dictionary = {}
+
+func _world_desk(key: String, script: GDScript, tab: String) -> void:
+    if world == null:
+        return
+    var desk: CanvasLayer = world_desks.get(key)
+    if not is_instance_valid(desk):
+        desk = script.new()
+        add_child(desk)
+        desk.call("setup", world)
+        world_desks[key] = desk
+    desk.call("open", tab)
+
+func open_pool_desk(tab: String = "") -> void:
+    _world_desk("pool", PoolDesk, tab)
+
+func open_om_desk(tab: String = "") -> void:
+    _world_desk("om", OmDesk, tab)
+
+func open_chip_lab(tab: String = "") -> void:
+    _world_desk("chip", ChipLab, tab)
+
+func open_career_desk(tab: String = "") -> void:
+    _world_desk("career", CareerDesk, tab)
 
 func open_news_desk(tab: String = "", cat: String = "") -> void:
     if world == null:

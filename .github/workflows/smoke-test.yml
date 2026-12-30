@@ -212,6 +212,13 @@ jobs:
           timeout 300s godot --headless --path Godot --script res://scripts/validate_v193_regions.gd 2>&1 | tee /tmp/hashrace-regions.log
           if grep -E "SCRIPT ERROR|Parse Error" /tmp/hashrace-regions.log; then exit 1; fi
           grep -q "HASH RACE V193 REGIONS PASS" /tmp/hashrace-regions.log
+      - name: Validate the Westlands (6 x 3 board, gates, walkable maps, new places)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 600s godot --headless --path Godot --script res://scripts/validate_westlands.gd 2>&1 | tee /tmp/hashrace-westlands.log
+          if grep -E "SCRIPT ERROR|Parse Error|WESTLANDS FAIL" /tmp/hashrace-westlands.log; then exit 1; fi
+          grep -q "WESTLANDS PASS" /tmp/hashrace-westlands.log
       - name: Validate personal vehicles and the shared vehicle scale
         shell: bash
         run: |
