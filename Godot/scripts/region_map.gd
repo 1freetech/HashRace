@@ -1537,7 +1537,7 @@ func _step_walk(raw: Vector2, delta: float) -> void:
 
 ## The sheet column drawn this frame.
 func current_pose() -> int:
-    return Variants.walk_pose(facing, PlayerSheet.walk_frame(moving, step_phase))
+    return Variants.walk_pose(facing, Variants.walk_frame(moving, step_phase))
 
 ## Validator hook: walk for some frames and list the poses drawn.
 func debug_walk(raw: Vector2, frames: int, delta: float = 1.0 / 60.0) -> Array:
@@ -2063,7 +2063,7 @@ func _draw() -> void:
                 _draw_prop(props[int(it[2])])
             2:
                 var w: Dictionary = walkers[int(it[2])]
-                _draw_cast(int(w["person"]), String(w["facing"]), Variants.walk_pose(String(w["facing"]), PlayerSheet.walk_frame(bool(w["moving"]), float(w["phase"]))), w["pos"])
+                _draw_cast(int(w["person"]), String(w["facing"]), Variants.walk_pose(String(w["facing"]), Variants.walk_frame(bool(w["moving"]), float(w["phase"]))), w["pos"])
             3:
                 var person: Dictionary = people[int(it[2])]
                 _draw_cast(int(person["person"]), String(person["facing"]), 0, person["pos"])
@@ -2654,7 +2654,7 @@ func _draw_player() -> void:
         VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving, player_texture, world.call("vehicle_driver_look"))
         return
     # Identical to HQ City's _draw_player_figure: distance-synced walk frame,
-    # step/stand/step/stand order, on-screen-size atlas, pixel-snapped feet.
+    # eight-pose cycle with the passing bob, on-screen-size atlas, pixel-snapped feet.
     var pose := current_pose()
     var foot := rep_pos.round()
     var shadow := PackedVector2Array()
@@ -2663,7 +2663,10 @@ func _draw_player() -> void:
         shadow.append(foot + Vector2(1.0, -2.0) + Vector2(cos(a) * 21.0, sin(a) * 6.0))
     draw_colored_polygon(shadow, Color(0.02, 0.03, 0.035, 0.28))
     if player_texture != null:
-        draw_texture_rect_region(player_texture, Variants.world_rect(foot), Variants.display_region(facing, pose))
+        var rect := Variants.world_rect(foot)
+        if Variants.is_lifted_pose(pose):
+            rect.position.y -= 1.0  # passing and up poses: the walk bob
+        draw_texture_rect_region(player_texture, rect, Variants.display_region(facing, pose))
     else:
         draw_rect(Rect2(rep_pos - Vector2(12.0, 60.0), Vector2(24.0, 40.0)), Color("101923"), true)
         draw_rect(Rect2(rep_pos - Vector2(10.0, 80.0), Vector2(20.0, 20.0)), Color("c47b4c"), true)

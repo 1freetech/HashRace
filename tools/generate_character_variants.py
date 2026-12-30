@@ -63,7 +63,14 @@ WALK_ORDER = {
     "right": [5, 2, 6, 4],
     "up": [1, 4, 3, 5],
 }
-POSES = 1 + len(WALK_ORDER["down"]) + 1  # idle, four walk poses, the ride pose
+# v0.234 Front and back walk on the same eight-pose timing as the rigged side
+# views: each authored stride is followed by a "down" copy with the body sunk
+# onto the legs (dipped()), and each passing pose is held for the passing and
+# up beats (the runtime lifts those one screen pixel). (authored index, dip)
+END_WALK_CYCLE = [(0, False), (0, True), (1, False), (1, False),
+                  (2, False), (2, True), (3, False), (3, False)]
+WALK_POSE_COUNT = len(END_WALK_CYCLE)
+POSES = 1 + WALK_POSE_COUNT + 1  # idle, eight walk poses, the ride pose
 RIDE_POSE = POSES - 1
 HEAD_FRACTION = 0.40  # top of the figure taken from the idle pose
 COMPACT_W, COMPACT_H = FRAME_W * POSES, FRAME_H * len(FACINGS)
@@ -263,6 +270,21 @@ def steady_head(walk: np.ndarray, idle: np.ndarray) -> np.ndarray:
     return out
 
 
+END_HIP_ROW = 165  # front/back: legs start under this row (compact px)
+END_LEG_COLS = (48, 113)  # front/back: the legs' columns, between the hands
+END_DIP = 3  # compact px the body sinks at a down pose (about one screen px)
+
+
+def dipped(cell: np.ndarray) -> np.ndarray:
+    """A front/back pose with everything but the legs sunk END_DIP px, drawn
+    over the legs: the knees take the weight after a heel strike."""
+    yy, xx = np.mgrid[0:FRAME_H, 0:FRAME_W]
+    legs = (yy >= END_HIP_ROW) & (xx >= END_LEG_COLS[0]) & (xx < END_LEG_COLS[1])
+    lower = np.where(legs[..., None], cell, 0).astype(np.uint8)
+    upper = np.where(legs[..., None], 0, cell).astype(np.uint8)
+    return over(lower, shifted(upper, 0, END_DIP))
+
+
 def compact_frames(sheet: np.ndarray):
     """Yield (facing, pose, cell RGBA 240x160) with feet at FOOT."""
     for facing in FACINGS:
@@ -276,8 +298,10 @@ def compact_frames(sheet: np.ndarray):
                 yield facing, pose, cell
             yield facing, RIDE_POSE, side_ride_frame(sheet, facing)[0]
             continue
-        for pose, idx in enumerate(WALK_ORDER[facing], start=1):
-            yield facing, pose, steady_head(place_crop(crop(idx)), idle)
+        authored = [steady_head(place_crop(crop(idx)), idle) for idx in WALK_ORDER[facing]]
+        for pose, (src, dip) in enumerate(END_WALK_CYCLE, start=1):
+            cell = authored[src]
+            yield facing, pose, (dipped(cell) if dip else cell)
         RIDE_POINTS[facing] = dict(hip=to_display((FOOT[0], RIDE_END_HIP - 6)))
         yield facing, RIDE_POSE, end_ride_frame(idle)
 
@@ -366,13 +390,15 @@ def end_ride_frame(idle: np.ndarray) -> np.ndarray:
 #     the knee pad and boot move with the knee as one piece, so a leg always
 #     stays whole from hip to toe;
 #   * the arm below the shoulder pad swings from the shoulder, against the legs.
-# The poses follow the classic cycle (contact, passing, contact, passing):
+# The poses follow the classic eight-pose cycle (v0.234; contact, down,
+# passing, up for each leg: WALK_LEG_PATH):
 #   pose 1  contact: near leg forward, far leg back, near arm back
-#   pose 2  passing: near foot planted, far foot lifted behind, toe down
-#           (the runtime lifts every passing pose one screen pixel:
-#           world_v165.gd _walker_rect, so WALK_BOB stays 0 here)
-#   pose 3  contact: far leg forward, near leg back, near arm forward
-#   pose 4  passing: far foot planted, near foot lifted behind
+#   pose 2  down: near knee takes the weight, far toe peels off, body dips
+#   pose 3  passing: near leg straight, far foot lifted under the hip
+#           (the runtime lifts passing and up poses one screen pixel:
+#           world_v165.gd _walker_rect)
+#   pose 4  up: near leg pushes off behind, far leg reaches forward
+#   poses 5-8  the same with the legs swapped
 # The left facing keeps its own head, body and arm and walks on the same legs
 # mirrored, because its standing pose hides most of the far boot.
 SIDE_RIG = {
@@ -385,9 +411,26 @@ SIDE_RIG = {
 }
 LEG_SEAM = (80, 98)  # columns the seam between the right-facing legs may use
 LEFT_LEG_SHIFT = 3  # mirrored legs sit this much right under the left body
-WALK_STRIDE = 26  # knee distance from the centre at contact (compact px)
-WALK_PLANT, WALK_TRAIL = 4, 22  # passing: planted knee ahead of, lifted knee behind the centre
-WALK_LIFT, WALK_TOE, WALK_BOB = 10, 20, 0  # lifted foot rise, its toe-down turn (deg), body rise
+WALK_STRIDE = 30  # knee distance from the centre at contact (compact px)
+WALK_STEPS = 8  # poses in one full cycle (two steps)
+# Per pose, the near leg's (knee x from the centre, foot lift, toe-down
+# degrees); the far leg runs the same path half a cycle later. While a foot is
+# planted (poses 1-5) it moves back at an even rate, so it stays put on the
+# ground at the runtime's stride length (PlayerWalker.STRIDE_DISTANCE); then
+# it peels up, swings through under the hip and reaches forward again.
+WALK_LEG_PATH = [
+    (WALK_STRIDE, 0, 0),             # contact: heel strikes ahead
+    (WALK_STRIDE * 0.5, 0, 0),       # down: weight taken
+    (0, 0, 0),                       # passing: straight under the hip
+    (-WALK_STRIDE * 0.5, 0, 0),      # up: pushing the body forward
+    (-WALK_STRIDE, 0, 0),            # other foot's contact: toe still down behind
+    (-WALK_STRIDE * 0.55, 7, 26),    # toe-off: the foot peels up behind
+    (0, 11, 12),                     # swing: lifted foot passes under the hip
+    (WALK_STRIDE * 0.65, 5, -6),     # reach: leg forward, toe up for the heel
+]
+# Body (head, torso, arms) rise per pose in compact px: it sinks about one
+# screen pixel at the down poses, so the knees read as taking the weight.
+WALK_BODY_DIP = [0, -3, 0, 0, 0, -3, 0, 0]
 ARM_SWING = 14  # degrees either way at contact
 HIP_FOLLOW = 0.35  # how far a hip follows its knee forward or back
 FAR_SHADE = 0.88  # the far leg a little darker, so crossing legs read apart
@@ -604,18 +647,17 @@ def seal(cell: np.ndarray) -> np.ndarray:
 
 
 def side_walk_frames(sheet: np.ndarray, facing: str) -> list:
-    """The four walk poses for a side facing (see SIDE_RIG)."""
+    """The eight walk poses for a side facing (see SIDE_RIG and WALK_LEG_PATH)."""
     legs = side_legs(sheet)
     near, far = legs["near"], legs["far"]
     mid = (near["knee"][0] + far["knee"][0]) / 2
-    s, p, t = WALK_STRIDE, WALK_PLANT, WALK_TRAIL
-    poses = [
-        # (near knee x, lift, toe), (far ...), body rise, arm swing (+ = fist forward)
-        ((mid + s, 0, 0), (mid - s, 0, 0), 0, -ARM_SWING),
-        ((mid + p, 0, 0), (mid - t, WALK_LIFT, WALK_TOE), WALK_BOB, 0),
-        ((mid - s, 0, 0), (mid + s, 0, 0), 0, ARM_SWING),
-        ((mid - t, WALK_LIFT, WALK_TOE), (mid + p, 0, 0), WALK_BOB, 0),
-    ]
+    poses = []
+    for k in range(WALK_STEPS):
+        nx, nl, nt = WALK_LEG_PATH[k]
+        fx, fl, ft = WALK_LEG_PATH[(k + WALK_STEPS // 2) % WALK_STEPS]
+        # The arms swing against the legs: near leg forward, near arm back.
+        swing = -ARM_SWING * float(np.cos(2 * np.pi * k / WALK_STEPS))
+        poses.append(((mid + nx, nl, nt), (mid + fx, fl, ft), WALK_BODY_DIP[k], swing))
     idle, dx = rig_idle(sheet, facing)
     body, arm, pad, pivot = side_upper(idle, SIDE_RIG[facing])
     d = 1 if facing == "right" else -1

@@ -1658,10 +1658,14 @@ func _draw_player_figure(pos: Vector2) -> void:
 func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
     _refresh_v144_player_texture()
     var moving := not rep_animation_state.ends_with("_idle") and not seated
-    var step := DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase)
-    # Sheet column for this walk phase (see CharacterVariants.WALK_POSES).
-    var frame := CharacterVariants.walk_pose(rep_facing, step)
+    # v0.234 eight-pose walk (CharacterVariants.WALK_POSES): sheet column for
+    # this walk phase, from the walker's distance-synced phase.
+    var walk_frame := CharacterVariants.walk_frame(moving, rep_step_phase)
+    var frame := CharacterVariants.walk_pose(rep_facing, walk_frame)
     var foot := _screen_grid(pos + Vector2(0.0, 43.0))
+    if not seated:
+        _v234_footfall(foot, walk_frame)
+        _v234_draw_dust()
     # draw_ellipse_shadow() adds the campus sun offset meant for buildings;
     # a standing figure's shadow belongs under its feet.
     if not seated:
@@ -1675,11 +1679,53 @@ func _draw_player_body(pos: Vector2, seated: bool = false) -> void:
         return
     if v144_player_texture == null:
         return
-    var region := DefaultPlayerSheetV144.frame_region(rep_facing, step)
+    var region := DefaultPlayerSheetV144.frame_region(rep_facing, DefaultPlayerSheetV144.walk_frame(moving, rep_step_phase))
     var anchor := Vector2(DefaultPlayerSheetV144.body_anchor_x(region), float(region.size.y))
     var dest := Rect2(VisualStack.snap_to_pixel(foot - anchor * PLAYER_DRAW_SCALE), Vector2(region.size) * PLAYER_DRAW_SCALE)
     draw_texture_rect_region(v144_player_texture, dest, Rect2(region))
     set_meta("hashrace_player_torso_anchored", true)
+
+# v0.234 Footstep dust: each heel strike (contact poses 1 and 5) kicks up a
+# small puff of dust at the landing foot that spreads, rises and fades in
+# DUST_SECONDS. It is drawn under the figure and never blocks anything.
+const DUST_SECONDS := 0.38
+const DUST_MAX := 6
+var v234_dust: Array = []
+var v234_last_walk_frame := 0
+## Game time for the dust (follows the frame clock, so puffs age with play).
+var v234_clock := 0.0
+
+func _v234_footfall(foot: Vector2, walk_frame: int) -> void:
+    var landed := walk_frame != v234_last_walk_frame and walk_frame in CharacterVariants.WALK_CONTACT_FRAMES
+    v234_last_walk_frame = walk_frame
+    if not landed:
+        return
+    var ahead: Vector2 = PlayerWalker.FACINGS.get(rep_facing, Vector2.DOWN)
+    # Side on, the heel lands ahead of the body; front and back, under the
+    # left or right leg (frame 1 and 5 lead with different feet).
+    var side := -1.0 if walk_frame == 1 else 1.0
+    var at := foot + (Vector2(ahead.x * 9.0, -1.0) if absf(ahead.x) > 0.5 else Vector2(side * 7.0, ahead.y * 2.0 - 1.0))
+    v234_dust.append({"pos": at, "born": v234_clock, "drift": -ahead.x * 6.0 if absf(ahead.x) > 0.5 else side * 4.0})
+    while v234_dust.size() > DUST_MAX:
+        v234_dust.pop_front()
+
+func _v234_draw_dust() -> void:
+    var alive: Array = []
+    for raw in v234_dust:
+        var puff: Dictionary = raw
+        var t := (v234_clock - float(puff["born"])) / DUST_SECONDS
+        if t >= 1.0 or t < 0.0:
+            continue
+        alive.append(puff)
+        var ease := 1.0 - pow(1.0 - t, 2.0)
+        var base: Vector2 = puff["pos"]
+        var drift := float(puff["drift"])
+        var alpha := 0.42 * (1.0 - t)
+        for k in range(3):
+            var spread := (float(k) - 1.0) * (3.0 + 5.0 * ease)
+            var c := _screen_grid(base + Vector2(spread + drift * ease, -2.0 - (5.0 - absf(float(k) - 1.0) * 1.5) * ease))
+            draw_circle(c, 1.6 + 2.6 * ease - absf(float(k) - 1.0) * 0.6, Color(0.86, 0.80, 0.68, alpha))
+    v234_dust = alive
 
 # The RPG layer's debug facing arrow (a green line and dot) was still drawn
 # through the player's face, chest or hair. The sprite already shows facing.
@@ -1791,8 +1837,9 @@ func _draw_cast_frame(person: int, foot: Vector2, facing: String, pose: int) -> 
 # (WORLD_SCALE x camera zoom = 1), but figures were rounded to whole *world*
 # pixels while the camera followed the unrounded position, so a walking figure
 # shimmered +/-1 screen pixel against the ground. Camera and walkers now share
-# one screen-pixel grid, and the passing poses (2 and 4 of stride, pass,
-# stride, pass) lift the figure one screen pixel: the usual sprite walk bob.
+# one screen-pixel grid, and the passing and up poses (3, 4, 7 and 8 of the
+# v0.234 eight-pose cycle) lift the figure one screen pixel; with the body dip
+# baked into the down poses the walk bobs low-mid-high like a real gait.
 const WALK_BOB_SCREEN_PX := 1.0
 
 func _screen_zoom() -> Vector2:
@@ -1805,12 +1852,12 @@ func _screen_grid(world_pos: Vector2) -> Vector2:
 func _walker_rect(foot: Vector2, pose: int) -> Rect2:
     var s := CharacterVariants.WORLD_SCALE
     var top_left := _screen_grid(foot - Vector2(Palettes.CAST_FOOT) * s)
-    if pose == 2 or pose == 4:
+    if CharacterVariants.is_lifted_pose(pose):
         top_left.y -= WALK_BOB_SCREEN_PX / _screen_zoom().y
     return Rect2(top_left, Vector2(Palettes.CAST_CELL) * s)
 
 func _cast_pose(motion: CampusNpcMotion) -> int:
-    return CharacterVariants.walk_pose(motion.draw_facing, 1 + motion.walk_pose()) if motion.walking else 0
+    return CharacterVariants.walk_pose(motion.draw_facing, motion.cast_walk_frame()) if motion.walking else 0
 
 func _draw_npc_cast_member(pos: Vector2, entity: Dictionary) -> void:
     var foot := VisualStack.snap_to_pixel(pos + Vector2(0.0, 43.0))
@@ -2312,6 +2359,7 @@ func debug_v165_diesel_ready() -> bool:
 # see. The old cull was sized from screen pixels alone, so the map proof was a
 # small local patch surrounded by default canvas gray.
 func _process(delta: float) -> void:
+    v234_clock += delta
     super._process(delta)
     if run_ready and tutorial_bot == null:
         _tutorial_setup()

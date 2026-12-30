@@ -40,7 +40,9 @@ def source_contract() -> None:
     generator = (ROOT / "tools/generate_character_variants.py").read_text()
     for token in ["SIDE_RIG = {", "def side_walk_frames(", "def posed_leg(", "def rig_idle(",
                   "frames.append(shifted(seal(cell), dx, 0))",
-                  "yield facing, pose, steady_head(place_crop(crop(idx)), idle)"]:
+                  "authored = [steady_head(place_crop(crop(idx)), idle) for idx in WALK_ORDER[facing]]",
+                  # v0.234 eight-pose cycle: contact, down, passing, up per leg.
+                  "WALK_LEG_PATH = [", "WALK_STEPS = 8", "def dipped(", "END_WALK_CYCLE = ["]:
         assert token in generator, token
     assert "def swap_legs(" not in generator, "pasted/shaded side legs are retired"
 
