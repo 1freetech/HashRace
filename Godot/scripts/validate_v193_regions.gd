@@ -319,14 +319,15 @@ func _run() -> void:
         _fail("region scene did not build")
         return
 
-    # Walk: the HQ City walker (player_walker.gd), stride/pass/stride/pass in
+    # Walk: the HQ City walker (player_walker.gd), the eight-pose cycle in
     # every facing (the side ones rigged), synced to distance, and no treadmill
     # when blocked.
     var variants = load("res://scripts/character_variants.gd")
-    var expected := {"down": [1, 2, 3, 4], "up": [1, 2, 3, 4], "left": [1, 2, 3, 4], "right": [1, 2, 3, 4]}
+    var cycle := [1, 2, 3, 4, 5, 6, 7, 8]
+    var expected := {"down": cycle, "up": cycle, "left": cycle, "right": cycle}
     for facing in expected:
         var got: Array = []
-        for f in range(1, 5):
+        for f in range(1, 9):
             got.append(variants.walk_pose(facing, f))
         if got != expected[facing] or variants.walk_pose(facing, 0) != 0:
             _fail("%s walk order drifted: %s" % [facing, str(got)])
@@ -339,7 +340,8 @@ func _run() -> void:
     region_scene.set("rep_pos", Vector2(2400.0, road_y))
     var start: Vector2 = region_scene.get("rep_pos")
     # 31 frames at 60 FPS: 3 frames speeding up (3.7 px), then 28 at 144 px/s
-    # (2.4 px each) = 70.9 px, just short of one 72 px cycle.
+    # (2.4 px each) = 70.9 px: one 60 px cycle and a bit, starting on the
+    # passing pose 3.
     var poses: Array = region_scene.call("debug_walk", Vector2(-1.0, 0.0), 31)
     var travelled := start.x - float((region_scene.get("rep_pos") as Vector2).x)
     if absf(travelled - 70.9) > 0.5:
@@ -349,11 +351,11 @@ func _run() -> void:
     for p in poses:
         if order.is_empty() or int(order[-1]) != int(p):
             order.append(int(p))
-    if order != [1, 2, 3, 4]:
-        _fail("one 72 px stride cycle should draw 1, 2, 3, 4, drew %s" % str(order))
+    if order != [3, 4, 5, 6, 7, 8, 1, 2, 3, 4]:
+        _fail("70.9 px of walking should draw 3..8, 1..4, drew %s" % str(order))
         return
-    # The walker brakes in a few frames, then stands in the idle pose.
-    region_scene.call("debug_walk", Vector2.ZERO, 6)
+    # The walker brakes in a few frames, settles the step, then stands.
+    region_scene.call("debug_walk", Vector2.ZERO, 14)
     if int(region_scene.call("current_pose")) != 0 or float(region_scene.get("step_phase")) != 0.0:
         _fail("stopping must return to the standing pose")
         return

@@ -1,9 +1,10 @@
 extends SceneTree
 
 # Test the LIVE walking settings, not a separately tuned animation preview.
-# At 144 px/s a four-pose walk at 8 FPS advances 18 actual pixels per
-# displayed pose; one full walk cycle therefore spans exactly 72 pixels.
+# v0.234: an eight-pose cycle (contact, down, passing, up per leg) spanning
+# 60 walked pixels, 7.5 px per displayed pose (19.2 poses a second at 144 px/s).
 const Sheet = preload("res://scripts/default_player_sprite_sheet.gd")
+const Variants = preload("res://scripts/character_variants.gd")
 const Walker = preload("res://scripts/player_walker.gd")
 const Grid = preload("res://scripts/grid_navigation.gd")
 const World = preload("res://scripts/world_overworld.gd")
@@ -20,44 +21,40 @@ func _initialize() -> void:
 
 func _validate() -> void:
     _require(is_equal_approx(World.WALK_SPEED, 144.0), "live overworld must walk at 144 px/s")
-    _require(Sheet.WALK_FRAME_COUNT == 4 and is_equal_approx(Sheet.WALK_FPS, 8.0), "four walk frames at 8 FPS")
-    _require(Sheet.EFFECTIVE_FRAME_COUNT == 20 and Sheet.WALK_SOURCE_ORDER == {"down": [1, 3, 2, 4], "left": [2, 3, 5, 4], "right": [5, 2, 6, 4], "up": [1, 4, 3, 5]}, "approved source must supply a stride-pass-stride-pass cycle plus idle per facing")
-    _require(is_equal_approx(Walker.STRIDE_DISTANCE, 72.0), "walking cycle must span 72 traveled pixels")
-
-    var frames: SpriteFrames = Sheet.build_frames()
-    _require(frames != null, "approved transparent PNG must build live SpriteFrames")
-    if frames == null:
-        quit(1)
-        return
-    var travel_per_pose: float = World.WALK_SPEED / Sheet.WALK_FPS
-    _require(is_equal_approx(travel_per_pose, Walker.STRIDE_DISTANCE / float(Sheet.WALK_FRAME_COUNT)), "travel per pose must match distance-based runtime walk phases")
+    _require(Variants.WALK_FRAME_COUNT == 8 and Walker.WALK_FRAMES == 8, "eight walk poses per direction")
+    _require(is_equal_approx(Walker.STRIDE_DISTANCE, 60.0), "walking cycle must span 60 traveled pixels")
+    var palettes = load("res://scripts/character_palettes.gd")
+    _require(int(palettes.POSES) == 10 and int(palettes.RIDE_POSE) == 9, "sheet holds idle, eight walk poses and the ride pose")
+    var travel_per_pose: float = Walker.STRIDE_DISTANCE / float(Variants.WALK_FRAME_COUNT)
 
     for facing in ["down", "left", "right", "up"]:
-        var animation := StringName("walk_" + facing)
-        _require(frames.get_frame_count(animation) == 4, facing + " must have four walking poses")
-        _require(is_equal_approx(frames.get_animation_speed(animation), Sheet.WALK_FPS), facing + " animation must play at 8 FPS")
         # Drive the real walker in a straight line and sample the pose at the
-        # middle of each 18 px stretch: the pose must follow distance walked.
+        # middle of each 7.5 px stretch: the pose must follow distance walked,
+        # starting on a passing pose and visiting all eight.
         var walker = Walker.new()
         var pos := Vector2.ZERO
         walker.velocity = Vector2(Walker.SPEED, 0.0)
+        pos = walker.tick(1.0 / 240.0, pos, Vector2.RIGHT, null)
+        var first: int = Variants.walk_frame(true, walker.phase)
+        _require(first == 3, facing + ": a walk starts on the passing pose (got %d)" % first)
         var visited: Dictionary = {}
-        var walked := 0.0
-        for step in range(4):
-            var goal := travel_per_pose * (step + 0.5)
+        var walked := pos.length()
+        for step in range(8):
+            var goal := travel_per_pose * (step + 0.5) + 0.0001
             while walked < goal - 0.0001:
                 var dt := minf(1.0 / 240.0, (goal - walked) / Walker.SPEED)
                 var next: Vector2 = walker.tick(dt, pos, Vector2.RIGHT, null)
                 walked += next.distance_to(pos)
                 pos = next
-            var selected: int = Sheet.walk_frame(true, walker.phase)
-            _require(selected == step + 1, facing + ": walk image must follow actual displacement")
-            _require(Sheet.frame_region(facing, selected) == Sheet.FRAME_REGIONS[facing][int(Sheet.WALK_SOURCE_ORDER[facing][step])], facing + ": wrong approved source crop")
+            var selected: int = Variants.walk_frame(true, walker.phase)
+            _require(selected == ((first - 1 + step) % 8) + 1, facing + ": walk image must follow actual displacement (step %d got %d)" % [step, selected])
+            _require(Variants.walk_pose(facing, selected) == selected, facing + ": sheet column order")
             visited[selected] = true
-        _require(visited.size() == 4, facing + ": every walk pose must be reached")
+        _require(visited.size() == 8, facing + ": every walk pose must be reached")
         for _i in range(30):
             pos = walker.tick(1.0 / 60.0, pos, Vector2.ZERO, null)
-        _require(is_zero_approx(walker.phase) and not walker.moving and Sheet.walk_frame(false, walker.phase) == 0, facing + ": stopping must hold idle, never slide")
+        _require(is_zero_approx(walker.phase) and not walker.moving and Variants.walk_frame(false, walker.phase) == 0, facing + ": stopping must settle to idle, never slide")
+    _require(Walker.debug_settle_and_start(), "stops mid-stride settle on a passing pose; starts alternate feet")
     _require(Walker.debug_stride_follows_distance(), "stride phase follows distance walked")
     _require(Walker.debug_idle_reset(), "idle phase must reset")
     _require(Walker.debug_equal_speed(), "diagonal movement must remain normalized")
@@ -66,7 +63,7 @@ func _validate() -> void:
     if not failures.is_empty():
         quit(1)
         return
-    print("HASH RACE WALK MOTION PASS: live 144 px/s; 4 walk frames per direction; 8 FPS; 72 px cycle; real-distance phases; 4-direction idle reset; walls slide; corners slip; never stuck in blocked ground; routes finish or give up")
+    print("HASH RACE WALK MOTION PASS: live 144 px/s; 8 walk poses per direction; 60 px cycle; passing-pose starts and settling stops; real-distance phases; 4-direction idle reset; walls slide; corners slip; never stuck in blocked ground; routes finish or give up")
     quit(0)
 
 func _run(walker, nav, pos: Vector2, input: Vector2, seconds: float) -> Vector2:

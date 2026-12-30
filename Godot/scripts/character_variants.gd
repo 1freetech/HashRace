@@ -82,29 +82,49 @@ static func display_region(facing: String, pose: int, block_origin: Vector2 = Ve
 	var cell := Vector2(Palettes.CAST_CELL)
 	return Rect2(block_origin + Vector2(float(clampi(pose, 0, Palettes.POSES - 1)) * cell.x, float(_facing_row(facing)) * cell.y), cell)
 
-## Walk cycle as sheet columns. The generator bakes stride, pass, stride, pass
-## into columns 1-4 for every facing (down/up from the authored poses with the
-## idle head, DefaultPlayerSheet.WALK_SOURCE_ORDER), so the runtime plays them
-## in order. The side views are a rigged cycle (tools/generate_character_variants.py,
-## SIDE_RIG): 1 contact, near leg forward, arm back; 2 passing, far foot lifted
-## behind; 3 contact, far leg forward, arm forward; 4 passing, near foot lifted
-## behind. Each leg stays whole from hip to boot (the old side poses all led with
-## the same leg: a limp). Passing columns 2 and 4 are lifted one screen pixel when
-## drawn (world_v165.gd _walker_rect).
+## Walk cycle as sheet columns (v0.234: eight poses, contact, down, passing,
+## up for each leg; tools/generate_character_variants.py). The side views are a
+## rigged cycle (SIDE_RIG, WALK_LEG_PATH): every leg stays whole from hip to
+## boot, a planted foot moves back at an even rate (so at
+## PlayerWalker.STRIDE_DISTANCE it stays put on the ground), and the lifted
+## foot peels up behind, swings under the hip and reaches forward. Front and
+## back follow the same timing: each authored stride, a "down" copy with the
+## body sunk onto the knees, then the passing pose held for passing and up.
+## Passing and up columns are lifted one screen pixel when drawn
+## (world_v165.gd _walker_rect), so with the dip the body bobs over three
+## levels: low after each heel strike, high as the legs pass.
+const WALK_FRAME_COUNT := 8
 const WALK_POSES := {
-	"down": [1, 2, 3, 4],
-	"up": [1, 2, 3, 4],
-	"left": [1, 2, 3, 4],
-	"right": [1, 2, 3, 4],
+	"down": [1, 2, 3, 4, 5, 6, 7, 8],
+	"up": [1, 2, 3, 4, 5, 6, 7, 8],
+	"left": [1, 2, 3, 4, 5, 6, 7, 8],
+	"right": [1, 2, 3, 4, 5, 6, 7, 8],
 }
+## Walk frames whose column is drawn one screen pixel higher (passing, up).
+const WALK_LIFTED_FRAMES := [3, 4, 7, 8]
+## Walk frames where a heel strikes the ground (footstep dust).
+const WALK_CONTACT_FRAMES := [1, 5]
 
-## Sheet column for a walk frame (0 = idle, 1..4 = walk phase from
-## DefaultPlayerSheet.walk_frame or CampusNpcMotion.walk_pose() + 1).
+## Walk frame for a walk phase (0 = standing, 1..WALK_FRAME_COUNT walking).
+static func walk_frame(moving: bool, step_phase: float) -> int:
+	if not moving:
+		return 0
+	return 1 + mini(int(floor(fposmod(step_phase, TAU) / TAU * WALK_FRAME_COUNT)), WALK_FRAME_COUNT - 1)
+
+## Walk phase at the start of a walk frame (1..WALK_FRAME_COUNT).
+static func phase_of_frame(walk_frame: int) -> float:
+	return float(clampi(walk_frame, 1, WALK_FRAME_COUNT) - 1) / float(WALK_FRAME_COUNT) * TAU
+
+## Sheet column for a walk frame (0 = idle, 1..8 = walk phase from walk_frame()
+## or CampusNpcMotion.cast_walk_frame()).
 static func walk_pose(facing: String, walk_frame: int) -> int:
 	if walk_frame <= 0:
 		return 0
 	var order: Array = WALK_POSES.get(facing, WALK_POSES["down"])
 	return int(order[(walk_frame - 1) % order.size()])
+
+static func is_lifted_pose(pose: int) -> bool:
+	return pose in WALK_LIFTED_FRAMES
 
 ## Destination rect in world space for a display frame standing at foot.
 static func world_rect(foot: Vector2, scale: float = 1.0) -> Rect2:

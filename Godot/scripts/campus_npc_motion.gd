@@ -51,3 +51,8 @@ func step(delta: float, toward_player: Vector2, fallback: String, allow_approach
 
 func walk_pose() -> int:
     return int(floor(distance_walked / 2.0)) % 4
+
+## Walk frame (1..8) for the eight-pose cast sheet (CharacterVariants), at the
+## same cycle length as walk_pose(): one full cycle per 8 px walked.
+func cast_walk_frame() -> int:
+    return 1 + int(floor(distance_walked)) % 8
