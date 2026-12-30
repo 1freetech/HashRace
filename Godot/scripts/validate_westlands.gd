@@ -189,6 +189,7 @@ func _run() -> void:
         if String((emp as Dictionary).get("metro", "")) == "neonheights":
             locals += 1
             _check(String(emp["specialty"]) in ["semiconductor", "network", "cybersecurity"], "a Neon Heights graduate studied %s" % String(emp["specialty"]))
+            _check(String(emp.get("degree", "")) != "", "a Neon Heights graduate has no degree for the scouting report")
     _check(locals >= 4 and (fr["prospects"] as Array).size() >= pool_before + 4, "the job fair brought %d local free agents" % locals)
     _check(not String(world.call("metro_job_fair", "neonheights")).begins_with("JOB FAIR"), "a second job fair ran the same month")
     fr["metro_year"] = 0

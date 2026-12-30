@@ -6307,6 +6307,7 @@ func _metro_graduate(region_id: String, origin: String, quality: float) -> Dicti
     var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), spec, franchise_rng.randi_range(22, 30), quality)
     emp["metro"] = region_id
     emp["school"] = String(t["school"])
+    emp["degree"] = String(FContracts.DEGREES.get(spec, "B.S."))
     _fr_to_market(emp, origin, "", "", 20.0, 60.0)
     return emp
 
