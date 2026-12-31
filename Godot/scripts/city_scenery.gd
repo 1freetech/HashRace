@@ -16,10 +16,14 @@ extends RefCounted
 #   traffic_light  signals on the corners of every crossing, cycling.
 #   hydrant, kiosk small street furniture.
 #   metro          a subway entrance: the megalopolis has a metro.
+#   cafe_tables    tables and parasols outside the cafes and delis.
+#   street_sign    the green name blades on the corners.
+# Mid-rises can also carry a glowing neon blade sign on their corner (it
+# is Neon Bay), a lit billboard on the roof, and balconies on flats.
 
 const BuildingParts = preload("res://scripts/building_parts.gd")
 
-const KINDS: Array = ["midrise", "street_tree", "bus_stop", "traffic_light", "hydrant", "kiosk", "metro"]
+const KINDS: Array = ["midrise", "street_tree", "bus_stop", "traffic_light", "hydrant", "kiosk", "metro", "cafe_tables", "street_sign"]
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
 
 const GROUND_H := 46.0
@@ -74,7 +78,7 @@ static func footprint(d: Dictionary) -> Dictionary:
 			var w := float(d.get("w", 160.0))
 			var h := midrise_height(int(d.get("floors", 3)))
 			var x0 := roundf(p.x - w * 0.5)
-			vis = Rect2(Vector2(x0 - 24.0, p.y - h - 40.0), Vector2(w + 48.0, h + 48.0))
+			vis = Rect2(Vector2(x0 - 24.0, p.y - h - (110.0 if String(d.get("roof_sign", "")) != "" else 40.0)), Vector2(w + 48.0, h + 118.0))
 			solids.append(Rect2(Vector2(x0, p.y - 34.0), Vector2(w, 32.0)))
 			shadow = Rect2(Vector2(x0, p.y - h), Vector2(w, h))
 			avoid = Rect2(Vector2(x0 - 16.0, p.y - h), Vector2(w + 32.0, h + 18.0))
@@ -99,6 +103,14 @@ static func footprint(d: Dictionary) -> Dictionary:
 			solids.append(Rect2(p + Vector2(-36.0, -24.0), Vector2(72.0, 22.0)))
 			shadow = Rect2(p + Vector2(-36.0, -70.0), Vector2(72.0, 70.0))
 			avoid = vis.grow(10.0)
+		"cafe_tables":
+			var n := int(d.get("n", 2))
+			vis = Rect2(p + Vector2(-30.0, -60.0), Vector2(float(n) * 52.0 + 20.0, 64.0))
+			for k in range(n):
+				solids.append(Rect2(p + Vector2(float(k) * 52.0 - 14.0, -8.0), Vector2(28.0, 8.0)))
+		"street_sign":
+			vis = Rect2(p + Vector2(-60.0, -100.0), Vector2(120.0, 104.0))
+			solids.append(Rect2(p + Vector2(-3.0, -4.0), Vector2(6.0, 4.0)))
 		"metro":
 			vis = Rect2(p + Vector2(-80.0, -120.0), Vector2(160.0, 128.0))
 			# The stairwell and its railings; the sign post stands on the left.
@@ -117,6 +129,15 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 		"midrise":
 			draw_midrise(canvas, p, float(d.get("w", 160.0)), int(d.get("floors", 3)), String(d.get("style", "brick")),
 				String(d.get("shop", "")), Color(d.get("accent", Color("4fb3d9"))), bool(d.get("awning", true)), sd, t, font)
+			var top := p.y - midrise_height(int(d.get("floors", 3))) + ROOF_D
+			if String(d.get("roof_sign", "")) != "":
+				draw_roof_sign(canvas, Vector2(p.x, top - ROOF_D + 4.0), minf(float(d.get("w", 160.0)) - 16.0, 150.0), String(d["roof_sign"]), Color(d.get("accent", Color("4fb3d9"))), t, font)
+			if String(d.get("neon", "")) != "":
+				draw_neon_blade(canvas, Vector2(p.x + float(d.get("w", 160.0)) * 0.5 - 4.0, top + 8.0), minf(p.y - GROUND_H - top - 12.0, 120.0), String(d["neon"]), Color(d.get("neon_color", Color("ff4fd8"))), sd, t, font)
+		"cafe_tables":
+			draw_cafe_tables(canvas, p, int(d.get("n", 2)), Color(d.get("accent", Color("e8563a"))), sd)
+		"street_sign":
+			draw_street_sign(canvas, p, String(d.get("a", "")), String(d.get("b", "")), font)
 		"street_tree":
 			draw_street_tree(canvas, p, sd, t)
 		"bus_stop":
@@ -216,6 +237,14 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 					# Blinds half down.
 					canvas.draw_rect(Rect2(win.position, Vector2(win.size.x, 7.0)), Color("d9d4c4"), true)
 			canvas.draw_rect(Rect2(Vector2(win.position.x - 2.0, win.end.y + 1.0), Vector2(win.size.x + 4.0, 2.0)), trim, true)
+			# Flats (stucco, concrete): a balcony rail under some windows.
+			if (style == "stucco" or style == "concrete") and f > 0 and hb % 4 == 2:
+				canvas.draw_rect(Rect2(Vector2(win.position.x - 4.0, win.end.y + 3.0), Vector2(win.size.x + 8.0, 3.0)), trim.darkened(0.3), true)
+				for bx in range(4):
+					canvas.draw_rect(Rect2(Vector2(win.position.x - 3.0 + float(bx) * (win.size.x + 6.0) / 3.0, win.end.y - 4.0), Vector2(1.0, 7.0)), IRON, true)
+				canvas.draw_rect(Rect2(Vector2(win.position.x - 4.0, win.end.y - 5.0), Vector2(win.size.x + 8.0, 1.0)), IRON, true)
+				if hb % 3 == 0:
+					_ellipse(canvas, Vector2(win.position.x + 2.0, win.end.y - 3.0), 4.0, 3.0, Color("4f8a45"), 8)
 			# A window air conditioner here and there.
 			if hb % 11 == 3:
 				canvas.draw_rect(Rect2(Vector2(win.position.x + 1.0, win.end.y - 6.0), Vector2(win.size.x - 2.0, 6.0)), Color("c9ccc8"), true)
@@ -416,3 +445,78 @@ static func draw_metro(canvas: CanvasItem, p: Vector2, title: String, accent: Co
 	canvas.draw_rect(Rect2(Vector2(tx - 14.0, p.y - 120.0), Vector2(28.0, 28.0)), accent.lightened(0.1 * glow), true)
 	canvas.draw_rect(Rect2(Vector2(tx - 14.0, p.y - 120.0), Vector2(28.0, 3.0)), accent.lightened(0.45), true)
 	canvas.draw_string(font, Vector2(tx - 14.0, p.y - 99.0), "M", HORIZONTAL_ALIGNMENT_CENTER, 28.0, 20, Color.WHITE)
+
+## A lit billboard on a steel frame, standing on the roof.
+static func draw_roof_sign(canvas: CanvasItem, roof: Vector2, w: float, text: String, accent: Color, t: float, font: Font) -> void:
+	var x0 := roundf(roof.x - w * 0.5)
+	var board := Rect2(Vector2(x0, roof.y - 58.0), Vector2(roundf(w), 36.0))
+	for k in range(3):
+		var lx := x0 + 8.0 + float(k) * (w - 16.0) * 0.5
+		canvas.draw_rect(Rect2(Vector2(lx, board.end.y), Vector2(2.0, 22.0)), IRON, true)
+	canvas.draw_line(Vector2(x0 + 8.0, board.end.y + 2.0), Vector2(x0 + w * 0.5, roof.y), IRON, 1.0)
+	canvas.draw_line(Vector2(x0 + w - 8.0, board.end.y + 2.0), Vector2(x0 + w * 0.5, roof.y), IRON, 1.0)
+	canvas.draw_rect(board.grow(2.0), Color("1c2126"), true)
+	var glow := BuildingParts.lamp_glow(t, roof.x)
+	canvas.draw_rect(board, accent.darkened(0.55), true)
+	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 3.0)), accent.lightened(0.2 * glow), true)
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 24.0), text, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 14, accent.lightened(0.35 + 0.15 * glow))
+	# The lamps on the catwalk shining up.
+	for k in range(3):
+		var lx := board.position.x + 10.0 + float(k) * (board.size.x - 20.0) * 0.5
+		canvas.draw_rect(Rect2(Vector2(lx - 3.0, board.end.y + 2.0), Vector2(6.0, 3.0)), Color("d8dcda"), true)
+
+## A neon blade sign hung off the corner of a building: letters stacked
+## top to bottom in a glowing tube frame. It buzzes now and then.
+static func draw_neon_blade(canvas: CanvasItem, top: Vector2, h: float, text: String, col: Color, sd: int, t: float, font: Font) -> void:
+	var n := text.length()
+	var hh := minf(h, 18.0 * float(n) + 12.0)
+	var r := Rect2(Vector2(top.x - 2.0, top.y), Vector2(22.0, roundf(hh)))
+	canvas.draw_rect(Rect2(Vector2(top.x - 6.0, top.y + 6.0), Vector2(6.0, 2.0)), IRON, true)
+	canvas.draw_rect(Rect2(Vector2(top.x - 6.0, r.end.y - 8.0), Vector2(6.0, 2.0)), IRON, true)
+	canvas.draw_rect(r, Color("161a1f"), true)
+	# Flicker: mostly on, a short stutter every few seconds.
+	var ph := fmod(t * 1.7 + float(sd % 13), 9.0)
+	var on := not (ph > 8.2 and fmod(t * 20.0, 2.0) < 1.0)
+	var c := col if on else col.darkened(0.6)
+	canvas.draw_rect(r.grow(3.0), Color(c.r, c.g, c.b, 0.16 if on else 0.04), true)
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), c, true)
+	canvas.draw_rect(Rect2(Vector2(r.position.x, r.end.y - 2.0), Vector2(r.size.x, 2.0)), c, true)
+	canvas.draw_rect(Rect2(r.position, Vector2(2.0, r.size.y)), c, true)
+	canvas.draw_rect(Rect2(Vector2(r.end.x - 2.0, r.position.y), Vector2(2.0, r.size.y)), c, true)
+	var step := (r.size.y - 8.0) / float(maxi(1, n))
+	for i in range(n):
+		canvas.draw_string(font, Vector2(r.position.x, r.position.y + 4.0 + step * (float(i) + 0.8)), text.substr(i, 1), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, c.lightened(0.45) if on else c)
+
+## Tables and parasols outside a cafe, a chair either side of each.
+static func draw_cafe_tables(canvas: CanvasItem, p: Vector2, n: int, accent: Color, sd: int) -> void:
+	for k in range(n):
+		var c := p + Vector2(float(k) * 52.0, 0.0)
+		_ellipse(canvas, c + Vector2(6.0, 0.0), 22.0, 5.0, Color(0.04, 0.07, 0.08, 0.2))
+		for side: float in [-1.0, 1.0]:
+			canvas.draw_rect(Rect2(c + Vector2(side * 14.0 - 4.0, -14.0), Vector2(8.0, 3.0)), Color("6b4b33"), true)
+			canvas.draw_rect(Rect2(c + Vector2(side * 14.0 - 4.0, -11.0), Vector2(2.0, 10.0)), IRON, true)
+			canvas.draw_rect(Rect2(c + Vector2(side * 14.0 + 2.0, -11.0), Vector2(2.0, 10.0)), IRON, true)
+			canvas.draw_rect(Rect2(c + Vector2(side * 14.0 + (2.0 if side > 0 else -4.0), -24.0), Vector2(2.0, 12.0)), Color("6b4b33"), true)
+		canvas.draw_rect(Rect2(c + Vector2(-1.0, -50.0), Vector2(2.0, 48.0)), Color("d8dcda"), true)
+		canvas.draw_rect(Rect2(c + Vector2(-10.0, -20.0), Vector2(20.0, 3.0)), Color("e9e3d0"), true)
+		canvas.draw_rect(Rect2(c + Vector2(-2.0, -17.0), Vector2(4.0, 15.0)), IRON, true)
+		var cup := [Color("f2b84b"), Color("ffffff"), Color("e56b6b")][(sd + k) % 3] as Color
+		canvas.draw_rect(Rect2(c + Vector2(-6.0, -24.0), Vector2(4.0, 4.0)), cup, true)
+		var col := accent if (sd + k) % 2 == 0 else Color("f1ece1")
+		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-26.0, -46.0), c + Vector2(0.0, -60.0), c + Vector2(26.0, -46.0)]), col)
+		canvas.draw_rect(Rect2(c + Vector2(-26.0, -46.0), Vector2(52.0, 3.0)), col.darkened(0.3), true)
+
+## Green street-name blades crossed on a pole.
+static func draw_street_sign(canvas: CanvasItem, p: Vector2, a: String, b: String, font: Font) -> void:
+	canvas.draw_rect(Rect2(p + Vector2(-2.0, -86.0), Vector2(4.0, 86.0)), Color("4f575d"), true)
+	canvas.draw_rect(Rect2(p + Vector2(-2.0, -86.0), Vector2(1.0, 86.0)), Color("7a838a"), true)
+	var green := Color("1f6b3e")
+	var ra := Rect2(p + Vector2(-52.0, -96.0), Vector2(104.0, 14.0))
+	canvas.draw_rect(ra.grow(1.0), Color("e9ecef"), true)
+	canvas.draw_rect(ra, green, true)
+	canvas.draw_string(font, Vector2(ra.position.x, ra.position.y + 11.0), a, HORIZONTAL_ALIGNMENT_CENTER, ra.size.x, 10, Color.WHITE)
+	if b != "":
+		var rb := Rect2(p + Vector2(-26.0, -80.0), Vector2(52.0, 12.0))
+		canvas.draw_rect(rb.grow(1.0), Color("e9ecef"), true)
+		canvas.draw_rect(rb, green.darkened(0.15), true)
+		canvas.draw_string(font, Vector2(rb.position.x, rb.position.y + 10.0), b, HORIZONTAL_ALIGNMENT_CENTER, rb.size.x, 8, Color.WHITE)

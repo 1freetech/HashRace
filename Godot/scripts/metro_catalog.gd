@@ -181,16 +181,33 @@ const LOOK := {
     "neonheights": {"styles": ["glass", "stucco", "concrete", "glass", "stucco", "concrete"],
         "shops": ["NEURAL BREW", "GPU OUTLET", "BYTE BAGELS", "CLOUD 9 CAFE", "CHIPSET SUPPLY", "QUANTUM YOGA", "SILICON SUSHI",
             "PIXEL PRINTS", "STACK BOOKS", "VR ARCADE", "MESH BAR", "LATTICE DELI", "CO-WORK 42", "LENS & LIGHT"],
-        "accents": [Color("b48cff"), Color("52e7ff"), Color("ff7ab8"), Color("c6f26b"), Color("ffb347")], "floors": [3, 6]},
+        "accents": [Color("b48cff"), Color("52e7ff"), Color("ff7ab8"), Color("c6f26b"), Color("ffb347")], "floors": [3, 6],
+        "neon_every": 3, "ads": ["CLOUD 9", "GPU NOW", "THINK FAST", "NEON HEIGHTS"]},
     "neoncore": {"styles": ["stone", "glass", "stone", "brick", "stone", "stucco"],
         "shops": ["BAY SAVINGS", "LEDGER LUNCH", "COLD WALLET COFFEE", "HALVING HOUSE", "BLOCK & BARREL", "SATS DELI", "MERIDIAN LAW",
             "TICKER NEWS", "VOLT TRADERS", "ESPRESSO MARGIN", "BAYSIDE TAILOR", "NODE PHARMACY", "GOLDLEAF BISTRO", "CUSTODY TRUST"],
-        "accents": [Color("64ff8c"), Color("ffd84d"), Color("52e7ff"), Color("e8563a"), Color("8fb8ff")], "floors": [4, 7]},
+        "accents": [Color("64ff8c"), Color("ffd84d"), Color("52e7ff"), Color("e8563a"), Color("8fb8ff")], "floors": [4, 7],
+        "neon_every": 3, "ads": ["HODL", "BAY BANK", "VOLTMARKET", "STACK SATS"]},
     "neonfoundry": {"styles": ["brick", "brick", "concrete", "brick", "stucco"],
         "shops": ["COPPER TOOLS", "HEX BOLT SUPPLY", "LUNCH PAIL DINER", "FAN & FIN", "WELDERS HALL", "RACK PARTS", "THE RIVET",
             "CABLE CO.", "PALLET HOUSE", "FOUNDRY GYM", "SPARK PLUG BAR", "COOLANT DEPOT", "SOLDER & SONS", "WORKWEAR"],
-        "accents": [Color("ffb347"), Color("ff9f6b"), Color("52e7ff"), Color("e8563a"), Color("c6f26b")], "floors": [2, 5]},
+        "accents": [Color("ffb347"), Color("ff9f6b"), Color("52e7ff"), Color("e8563a"), Color("c6f26b")], "floors": [2, 5],
+        "neon_every": 5, "ads": ["COPPERLINE", "BUILT HERE", "HIRING"]},
 }
+## Words on the neon blade signs, and their tube colours.
+const NEON_WORDS: Array = ["BAR", "OPEN", "24H", "SUSHI", "HOTEL", "LIVE", "CAFE", "RAMEN", "PIZZA", "CLUB", "NOODLE", "JAZZ"]
+const NEON_COLORS: Array = [Color("ff4fd8"), Color("52e7ff"), Color("ffd84d"), Color("64ff8c"), Color("ff6b4f"), Color("b48cff")]
+const FOOD_WORDS: Array = ["CAFE", "COFFEE", "BREW", "DELI", "BISTRO", "LUNCH", "DINER", "SUSHI", "BAGELS", "BAR", "ESPRESSO"]
+## Street names on the corner blades: cross streets by x, streets by y.
+const STREET_X := {740: "HARBOR ST", 1020: "LEDGER ST", 1800: "NEON LN", 2500: "BAY ST", 3410: "RELAY ST"}
+const STREET_Y := {800: "TOWER ROW", 1100: "MAIN ST", 1800: "NEON AVE"}
+
+static func _serves_food(shop: String) -> bool:
+    for wd: String in FOOD_WORDS:
+        if shop.contains(wd):
+            return true
+    return false
+
 ## Mid-rise widths, used in turn so a street wall never repeats exactly.
 const WIDTHS: Array = [132.0, 156.0, 112.0, 176.0, 144.0, 120.0, 164.0, 104.0]
 
@@ -220,8 +237,8 @@ static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionar
         decor.append({"kind": "tech_sign", "pos": Vector2(x - 82.0, street - 16.0), "tech_idx": Corner.tech_index(String(ids[k]))})
     decor.append({"kind": "board", "pos": Vector2(1980.0, 1000.0), "w": 280.0, "h": 72.0, "feed": "tech_%s" % region_id,
         "name": "%s  •  PARTNERS" % String(NAME[region_id]), "accent": ACCENT[region_id]})
-    var traffic: Array = Corner._traffic(ROAD_Y, ["car", "bus", "van", "car", "car"], ["car", "car", "bus", "van"], 9)
-    traffic += Corner._traffic(AVE_Y, ["car", "van", "car", "truck"], ["bus", "car", "car", "van"], 8)
+    var traffic: Array = Corner._traffic(ROAD_Y, ["car", "bus", "van", "car", "car"], ["car", "car", "bus", "van"], 4)
+    traffic += Corner._traffic(AVE_Y, ["car", "van", "car", "truck"], ["bus", "car", "car", "van"], 3)
     return {
         "seed": seed_value,
         "grass": grass,
@@ -238,7 +255,7 @@ static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionar
         "scatter_zones": [],
         "keep_clear": [],
         "lamps": true,
-        "walkers": 40,
+        "walkers": 54,
         "fences": [],
         "decor": decor,
         "people": [],
@@ -305,9 +322,24 @@ static func _wall(decor: Array, region_id: String, line: float, x0: float, x1: f
             var shops: Array = look["shops"]
             var accents: Array = look["accents"]
             var h := (sd * 2654435761) & 0x7fffffff
-            decor.append({"kind": "midrise", "pos": Vector2(roundf(x + w * 0.5), line), "w": roundf(w),
-                "floors": f0 + h % (f1 - f0 + 1), "style": String(styles[sd % styles.size()]), "shop": String(shops[sd % shops.size()]),
-                "accent": accents[(sd / 2) % accents.size()], "awning": h % 3 != 0, "sd": sd * 17 + 3})
+            var floors_n := f0 + h % (f1 - f0 + 1)
+            var shop := String(shops[sd % shops.size()])
+            var accent: Color = accents[(sd / 2) % accents.size()]
+            var m := {"kind": "midrise", "pos": Vector2(roundf(x + w * 0.5), line), "w": roundf(w),
+                "floors": floors_n, "style": String(styles[sd % styles.size()]), "shop": shop,
+                "accent": accent, "awning": h % 3 != 0, "sd": sd * 17 + 3}
+            # Neon Bay at night: blade signs on some corners, billboards on
+            # some roofs (fewer in the Foundry).
+            if floors_n >= 3 and (h / 7) % int(look["neon_every"]) == 0:
+                m["neon"] = String(NEON_WORDS[(h / 13) % NEON_WORDS.size()])
+                m["neon_color"] = NEON_COLORS[(h / 17) % NEON_COLORS.size()]
+            elif floors_n >= 3 and w >= 120.0 and (h / 11) % 6 == 0:
+                var ads: Array = look["ads"]
+                m["roof_sign"] = String(ads[(h / 19) % ads.size()])
+            decor.append(m)
+            # Tables out front of the cafes and delis.
+            if w >= 128.0 and _serves_food(shop):
+                decor.append({"kind": "cafe_tables", "pos": Vector2(roundf(x + 34.0), line + 30.0), "n": 2 if w < 160.0 else 3, "accent": accent, "sd": sd})
             x += w + (0.0 if h % 4 else 6.0)
             sd += 1
     return sd
@@ -337,7 +369,50 @@ static func _signals(decor: Array, roads: Array) -> void:
             continue
         decor.append({"kind": "traffic_light", "pos": Vector2(r.position.x - 20.0, r.end.y + 26.0), "flip": false, "cross": false})
         decor.append({"kind": "traffic_light", "pos": Vector2(r.end.x + 20.0, r.position.y - 4.0), "flip": true, "cross": true})
-        decor.append({"kind": "hydrant", "pos": Vector2(r.end.x + 30.0, r.end.y + 28.0)})
+        decor.append({"kind": "hydrant", "pos": Vector2(r.end.x + 62.0, r.end.y + 26.0)})
+
+## Corner name blades on every crossing, and the road markings the city
+## paints: stop lines before the signals, manhole covers, curb drains.
+static func _street_furniture(lay: Dictionary) -> void:
+    var decor: Array = lay["decor"]
+    var paint: Array = lay.get("paint", [])
+    var roads: Array = lay["roads"]
+    for c in Scenery.intersections(roads):
+        var r: Rect2 = c
+        var cx := int(roundf(r.get_center().x))
+        var cy := int(roundf(r.position.y))
+        var nx := ""
+        for k in STREET_X.keys():
+            if absi(int(k) - cx) < 40:
+                nx = String(STREET_X[k])
+        decor.append({"kind": "street_sign", "pos": Vector2(r.end.x + 24.0, r.end.y + 30.0), "a": String(STREET_Y.get(cy, "")), "b": nx})
+        if cy == int(ROAD_Y) or cy == int(AVE_Y):
+            paint.append({"rect": Rect2(r.position.x - 36.0, r.position.y + 34.0, 4.0, 28.0), "color": Color("e4e7e2")})
+            paint.append({"rect": Rect2(r.end.x + 32.0, r.position.y + 2.0, 4.0, 28.0), "color": Color("e4e7e2")})
+    for rd in roads:
+        var rr: Rect2 = rd["rect"]
+        var horizontal := String(rd["dir"]) == "h"
+        var length := rr.size.x if horizontal else rr.size.y
+        var along := 210.0
+        var k := 0
+        while along < length - 60.0:
+            var at := rr.position + (Vector2(along, 14.0 if k % 2 == 0 else 42.0) if horizontal else Vector2(14.0 if k % 2 == 0 else 42.0, along))
+            var near := false
+            for c in Scenery.intersections(roads):
+                if (c as Rect2).grow(70.0).has_point(at):
+                    near = true
+            if not near:
+                if k % 3 == 0:
+                    # A manhole cover: dark iron with a lighter rim.
+                    paint.append({"rect": Rect2(at - Vector2(7.0, 5.0), Vector2(14.0, 10.0)), "color": Color("5d6265")})
+                    paint.append({"rect": Rect2(at - Vector2(5.0, 3.0), Vector2(10.0, 6.0)), "color": Color("33373a")})
+                else:
+                    # A drain in the gutter.
+                    var g := (Rect2(Vector2(at.x - 8.0, rr.end.y - 6.0), Vector2(16.0, 4.0)) if horizontal else Rect2(Vector2(rr.end.x - 6.0, at.y - 8.0), Vector2(4.0, 16.0)))
+                    paint.append({"rect": g, "color": Color("26292b")})
+            along += 280.0
+            k += 1
+    lay["paint"] = paint
 
 static func layout(region_id: String) -> Dictionary:
     match region_id:
@@ -383,6 +458,7 @@ static func _fabric(lay: Dictionary, region_id: String, mid_blocks: Array, south
     decor.append({"kind": "bus_stop", "pos": Vector2(1130.0, AVE_Y + 64.0 + Scenery.WALK_W + 22.0), "name": "NEON AVE", "accent": ACCENT[region_id]})
     decor.append({"kind": "bus_stop", "pos": Vector2(3030.0, AVE_Y + 64.0 + Scenery.WALK_W + 22.0), "name": "NEON AVE", "accent": ACCENT[region_id]})
     _signals(decor, lay["roads"])
+    _street_furniture(lay)
     # The metro: an entrance on the corner of the lane and Main Street, so
     # the district's stop is where its streets meet.
     decor.append({"kind": "metro", "pos": Vector2(1960.0, ROAD_Y + 64.0 + Scenery.WALK_W + 96.0), "name": "%s STN" % String(NAME[region_id]), "accent": Color("2f8fd8")})
@@ -515,8 +591,8 @@ static func _foundry() -> Dictionary:
     lay["gravel"] = [yard]
     lay["pavement"] = [{"rect": Rect2(2560.0, 1980.0, 800.0, 360.0), "kind": "concrete"}]
     keep.append_array([square.grow(20.0), yard.grow(20.0)])
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "car", "van", "bus", "car"], ["van", "truck", "car", "car"], 9) \
-        + Corner._traffic(AVE_Y, ["truck", "van", "truck", "car"], ["car", "truck", "van"], 8)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "car", "van", "bus", "car"], ["van", "truck", "car", "car"], 4) \
+        + Corner._traffic(AVE_Y, ["truck", "van", "truck", "car"], ["car", "truck", "van"], 3)
     lay["props"] = [
         {"kind": "monument", "pos": Vector2(2900.0, 1310.0), "text": "NEON FOUNDRY", "color": Color("ffb347")},
         {"kind": "bench", "pos": Vector2(2760.0, 1440.0)}, {"kind": "bench", "pos": Vector2(3040.0, 1440.0)},

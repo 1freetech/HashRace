@@ -91,6 +91,16 @@ town RPGs and city games build a downtown:
 - **Street furniture.** Trees in grates along the south side of both
   streets, bus stops where the buses run, a metro entrance at the lane and
   Main Street, a news kiosk, hydrants, lamps on every street.
+- **Night-city detail.** Some mid-rises carry a glowing neon blade sign
+  on their corner (it flickers now and then) or a lit billboard on the
+  roof. Flats get balconies with plants, and cafes and delis put tables
+  and parasols out front. Every crossing has green street-name blades
+  (Main St, Neon Ave, Tower Row, Harbor St, Ledger St, Neon Ln, Bay St and
+  Relay St), and stop lines are painted before the signals. Manhole
+  covers and curb drains are painted on the roads.
+- **Calmer traffic.** Four vehicles per lane on Main Street and three on
+  Neon Avenue (there were nine and eight), about 60% fewer. There are more
+  people on the sidewalks (54 walkers).
 - The walls leave gaps for every cross street, the lane, the gate signs and
   the partners board. `metro_catalog.gd` `_fabric()` and `_wall()` place
   them. `scripts/capture_neon_streets.gd` takes street-level pictures.
