@@ -78,7 +78,9 @@ const RIVAL_VARIANT_SPAN := [
     Vector2(10.0, 144.0),
 ]
 const RIVAL_VARIANT_DOOR_X := [80.0, 86.0]
-# Frame-space rects repainted with the rival's company colour.
+# Frame-space rects repainted with the rival's company colour: the warehouse
+# frame first, then the two variants.
+const RIVAL_ACCENT := [Rect2(17.0, 76.0, 126.0, 3.0), Rect2(25.0, 14.0, 6.0, 3.0), Rect2(129.0, 14.0, 6.0, 3.0)]
 const RIVAL_VARIANT_ACCENT := [
     [Rect2(11.0, 76.0, 138.0, 3.0)],
     [Rect2(31.0, 76.0, 110.0, 3.0), Rect2(11.0, 66.0, 8.0, 2.0), Rect2(22.0, 66.0, 8.0, 2.0)],

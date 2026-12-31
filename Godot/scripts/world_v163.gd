@@ -61,6 +61,7 @@ func _draw_power_building(entity: Dictionary, idx: int) -> void:
     v163_solar_late = x_overlap and player_feet.y >= dest.position.y and player_feet.y < V161Solar.sort_y(dest)
     if not v163_solar_late:
         draw_texture_rect(v163_solar_texture, dest, false)
+        _draw_campus_night("solar", dest, Rect2(), Color.WHITE)
 
     # v0.160 already limits permanent world labels to target plus nearest.
     _draw_building_name(entity, idx, Color("ffd36e"), world_size.y * 0.43 + 32.0, world_size.x + 28.0)
@@ -69,6 +70,7 @@ func _draw_rep() -> void:
     super._draw_rep()
     if v163_solar_late and V161Solar.valid_texture(v163_solar_texture):
         draw_texture_rect(v163_solar_texture, v163_solar_rect, false)
+        _draw_campus_night("solar", v163_solar_rect, Rect2(), Color.WHITE)
 
 func _v163_register_power_infrastructure_footprint() -> void:
     if not V161Solar.valid_texture(v163_solar_texture) or grid_nav == null:

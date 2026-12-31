@@ -14,6 +14,49 @@ func _fail(message: String) -> void:
     push_error("LIVE CLOCK FAIL: " + message)
     quit(1)
 
+## Lit rooms at 23:00: a night picture on every building with power, none on a
+## rival that was taken over, and HQ racks that go dark with the fleet.
+func _night_buildings_problem(world: Node, lit: Array) -> String:
+    var night: RefCounted = world.get("facility_night")
+    var kinds := {}
+    for l in lit:
+        kinds[String((l as Dictionary)["kind"])] = true
+    for kind in ["window", "neon", "door", "door_pool", "mast", "rack"]:
+        if not kinds.has(kind):
+            return "no %s light at night" % kind
+    var entities: Array = world.get("entities")
+    var hq := -1
+    var rival := -1
+    for i in range(entities.size()):
+        var kind := String((entities[i] as Dictionary).get("kind", ""))
+        if kind == "hq":
+            hq = i
+        elif kind == "rival" and rival < 0:
+            rival = i
+        if kind in ["hq", "rival", "partner", "machines", "bank", "land"] and not bool(night.call("has", i)):
+            return "%s has no lit windows" % String((entities[i] as Dictionary).get("name", kind))
+    var tint: Color = (world.get("clock_modulate") as CanvasModulate).color
+    var bright: Color = world.call("night_bright", Color(0.8, 0.5, 0.2, 0.7))
+    if not (bright * tint).is_equal_approx(Color(0.8, 0.5, 0.2, 0.7 * tint.a)):
+        return "neon should keep its colour at night (%s)" % str(bright * tint)
+    var rooms := int(night.call("lit_panes", hq))
+    world.set("night_racks_on", false)
+    world.call("_night_light_rooms", 23)
+    var rooms_off := int(night.call("lit_panes", hq))
+    world.set("night_racks_on", true)
+    var data: Dictionary = (world.get("rivals") as Array)[int((entities[rival] as Dictionary)["rival_idx"])]
+    var was = data.get("merged", false)
+    data["merged"] = true
+    world.call("_night_light_rooms", 23)
+    var dark := not bool(night.call("has", rival))
+    data["merged"] = was
+    world.call("_night_light_rooms", 23)
+    if rooms_off >= rooms or rooms_off == 0:
+        return "only the HQ's racks should go dark with the fleet (%d rooms, %d without)" % [rooms, rooms_off]
+    if not dark:
+        return "a rival that was taken over should be dark"
+    return ""
+
 func _run() -> void:
     set_meta("hashrace_campaign_years", 12)
     set_meta("hashrace_company_idx", 0)
@@ -47,6 +90,10 @@ func _run() -> void:
             lamps += 1
     if lamps != int(world.get_meta("hashrace_campus_street_lights", -1)) or lamps == 0:
         _fail("every street light should glow at night (%d lit)" % lamps)
+        return
+    var night_problem := _night_buildings_problem(world, lit)
+    if night_problem != "":
+        _fail(night_problem)
         return
     world.call("clock_cycle_policy")
     while String(world.call("clock_policy")) != "skip_peak":

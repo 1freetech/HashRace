@@ -130,6 +130,7 @@ const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
 const NightLights = preload("res://scripts/night_lights.gd")
+const FacilityNight = preload("res://scripts/facility_night.gd")
 const TutorialBot = preload("res://scripts/tutorial_bot.gd")
 const NeonStyle = preload("res://autoloads/neon_ui.gd")
 const CampusScenery = preload("res://scripts/campus_scenery.gd")
@@ -518,6 +519,7 @@ func _draw_campus_battery_storage(pos: Vector2, capacity_mw: float) -> void:
     var dest := Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, ground - size_value.y)), size_value)
     draw_ellipse_shadow(Vector2(pos.x + 8.0, ground - 4.0), size_value.x * 0.50, 9.0)
     draw_texture_rect(tex, dest, false)
+    _draw_campus_night("battery", dest, Rect2(), Color.WHITE)
     set_meta("hashrace_campus_battery_sprite", true)
 
 # The v0.157 campus anchor drew a short orphan road strip that led nowhere.
@@ -525,18 +527,24 @@ func _draw_campus_battery_storage(pos: Vector2, capacity_mw: float) -> void:
 func _v157_draw_campus_ground(_origin: Vector2) -> void:
     pass
 
+func _command_hut_dest(pos: Vector2) -> Rect2:
+    var size_value := Vector2(130.0, 104.0)
+    return Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, pos.y + 34.0 - size_value.y)), size_value)
+
 # Command Center: the authored ops-center frame at kiosk scale instead of a
 # dark rectangle with a text label.
 func _v128_draw_command_hut(pos: Vector2, accent: Color) -> void:
     var source := FacilityBuildingSheet.frame_rect(FacilityBuildingSheet.FRAME_COMMAND_CENTER)
-    var size_value := Vector2(130.0, 104.0)
+    var dest := _command_hut_dest(pos)
+    var size_value := dest.size
     var ground := pos.y + 34.0
-    var dest := Rect2(VisualStack.snap_to_pixel(Vector2(pos.x - size_value.x * 0.5, ground - size_value.y)), size_value)
     draw_ellipse_shadow(Vector2(pos.x + 6.0, ground), 54.0, 7.0)
     draw_rect(Rect2(Vector2(dest.position.x + 8.0, ground - 6.0), Vector2(size_value.x - 16.0, 9.0)), Color("8d918a"), true)
     draw_rect(Rect2(Vector2(dest.position.x + 8.0, ground - 6.0), Vector2(size_value.x - 16.0, 2.0)), Color("b4b8ae"), true)
     draw_texture_rect_region(V166_FACILITY_SHEET, dest, source)
-    draw_rect(Rect2(Vector2(dest.position.x + 20.0, ground + 3.0), Vector2(size_value.x - 40.0, 3.0)), accent, true)
+    if night_level > 0.0:
+        facility_night.draw(self, NIGHT_HUT, dest, night_bright(Color(1.0, 1.0, 1.0, night_level)))
+    draw_rect(Rect2(Vector2(dest.position.x + 20.0, ground + 3.0), Vector2(size_value.x - 40.0, 3.0)), night_bright(accent), true)
 
 func _campus_terrain_live() -> bool:
     return campus_terrain_layer != null and is_instance_valid(campus_terrain_layer) \
@@ -5351,16 +5359,28 @@ func _rgn_advance(days: float) -> Array:
     return notes
 
 # -- electric light after dark -------------------------------------------------
-# Street lamps, lit windows, equipment status lights and the mining racks glow
-# at night. Glows are additive and unshaded (scripts/night_lights.gd), so they
-# stay bright while the CanvasModulate darkens everything else. Only things
-# with power light up: a rival in receivership or taken over goes dark, and
-# the HQ racks switch off when the run policy or a grid call stops the fleet.
+# Street lamps, lit windows, signs, neon, equipment status lights and the
+# mining racks shine at night. The lit rooms and signs are painted pictures
+# laid over each building (scripts/facility_night.gd), with the night tint
+# undone; the haze around them is additive and unshaded
+# (scripts/night_lights.gd), so it stays bright while the CanvasModulate
+# darkens everything else. Only things with power light up: a rival in
+# receivership or taken over goes dark, and the racks behind the HQ's ground
+# floor windows switch off when the run policy or a grid call stops the fleet.
 
 const NIGHT_LAMP_HEAD := Vector2(7.0, -55.0)
-const NIGHT_WARM := Color(1.0, 0.80, 0.46, 0.95)
 const NIGHT_LAMP := Color(1.0, 0.86, 0.55, 1.0)
 const NIGHT_RACK := Color(0.30, 1.0, 0.55, 0.85)
+const NIGHT_BUILDINGS := ["hq", "rival", "partner", "machines", "power", "bank", "land"]
+## The command hut on the player's campus is not an entity; it is lit under
+## this number.
+const NIGHT_HUT := -2
+const NIGHT_CAMPUS := {
+    "container": preload("res://art/buildings/c01_mining_container_night.png"),
+    "hall": preload("res://art/buildings/modular_mining_hall_night.png"),
+    "battery": preload("res://art/energy/battery_storage_night.png"),
+    "solar": preload("res://art/energy/solar_array_overview_night.png"),
+}
 const NIGHT_POWERED_PROPS := {
     "ats": Color(0.35, 1.0, 0.5), "cooling_unit": Color(0.4, 0.85, 1.0), "electrical_unit": Color(1.0, 0.75, 0.3),
     "energy_unit": Color(0.35, 1.0, 0.5), "harmonic_filter": Color(0.4, 0.85, 1.0), "load_bank": Color(1.0, 0.45, 0.3),
@@ -5376,6 +5396,9 @@ var night_breakeven := 99.0
 var night_level := -1.0
 var night_hour := -1
 var night_racks_on := true
+var night_campus_at := Vector2.ZERO
+var night_tint := Color.WHITE
+var facility_night := FacilityNight.new()
 
 func _night_level(t: float) -> float:
     return GameClock.night(t, clock_speed if clock_speed != GameClock.PAUSE else clock_resume_speed)
@@ -5394,11 +5417,25 @@ func _night_refresh(t: float) -> void:
     var level := _night_level(t)
     var hour := int(GameClock.hour_of(t))
     var racks := night_fleet_running(t)
-    if absf(level - night_level) < 0.01 and hour == night_hour and racks == night_racks_on:
+    # Dusk goes on after the lights are up. What is drawn with the tint undone
+    # has to follow it.
+    var tint := clock_modulate.color
+    if absf(tint.r - night_tint.r) + absf(tint.g - night_tint.g) + absf(tint.b - night_tint.b) > 0.01:
+        night_tint = tint
+        queue_redraw()
+        if is_instance_valid(franchise_hq):
+            franchise_hq.queue_redraw()
+    # A mining hall stands in a different place than the container it replaces.
+    var campus: Vector2 = get_meta("hashrace_v157_container_pos", Vector2.ZERO)
+    if absf(level - night_level) < 0.01 and hour == night_hour and racks == night_racks_on and campus == night_campus_at:
         return
+    night_campus_at = campus
     night_level = level
     night_hour = hour
     night_racks_on = racks
+    if is_instance_valid(franchise_hq):
+        franchise_hq.queue_redraw()
+    queue_redraw()
     night_lights.call("set_lights", night_light_points(t) if level > 0.0 else [], level)
     set_meta("hashrace_night_level", level)
     set_meta("hashrace_night_light_count", (night_lights.get("lights") as Array).size())
@@ -5411,11 +5448,13 @@ func night_light_points(t: float) -> Array:
         if int(tree["kind"]) != CampusScenery.KIND_LAMP:
             continue
         var base: Vector2 = tree["base"]
-        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 30.0, "color": NIGHT_LAMP, "kind": "lamp"})
-        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 7.0, "color": Color(1.0, 0.97, 0.85, 1.0), "kind": "lamp_core"})
-        out.append({"shape": "pool", "pos": base + Vector2(6.0, 4.0), "size": Vector2(120.0, 52.0), "color": Color(1.0, 0.80, 0.48, 0.95), "kind": "lamp_pool"})
-    for e in entities:
-        _night_building(e as Dictionary, hour, t, out)
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 46.0, "color": NIGHT_LAMP, "kind": "lamp"})
+        out.append({"shape": "glow", "pos": base + NIGHT_LAMP_HEAD, "radius": 10.0, "color": Color(1.0, 0.97, 0.85, 1.0), "kind": "lamp_core"})
+        out.append({"shape": "pool", "pos": base + Vector2(6.0, 4.0), "size": Vector2(230.0, 112.0), "color": Color(1.0, 0.80, 0.48, 0.92), "kind": "lamp_pool"})
+    _night_light_rooms(hour)
+    for i in range(entities.size()):
+        _night_building(i, out)
+    _night_campus(out)
     _night_equipment(out)
     _night_props(out)
     return out
@@ -5426,50 +5465,119 @@ func _night_building_dark(e: Dictionary) -> bool:
     var r: Dictionary = rivals[int(e.get("rival_idx", 0))]
     return bool(r.get("merged", false)) or int(r.get("acquired_by", -1)) >= 0
 
-func _night_building(e: Dictionary, hour: int, t: float, out: Array) -> void:
+## The power company is drawn as a solar tracker (world_v163.gd), not a house.
+func _night_is_solar(kind: String) -> bool:
+    return kind == "power" and V161Solar.valid_texture(v163_solar_texture)
+
+## The lamp on a solar tracker's mast and its light on the ground.
+func _night_solar(dest: Rect2, out: Array) -> void:
+    out.append({"shape": "glow", "pos": dest.position + dest.size * Vector2(0.465, 0.27), "radius": 26.0, "color": Color(1.0, 0.62, 0.22, 0.85), "kind": "mast"})
+    out.append({"shape": "pool", "pos": dest.position + dest.size * Vector2(0.48, 0.86), "size": Vector2(dest.size.x * 1.5, 80.0), "color": Color(1.0, 0.72, 0.38, 0.50), "kind": "campus_pool"})
+
+## Which rooms are lit in every building at this hour.
+func _night_light_rooms(hour: int) -> void:
+    var buildings: Array = []
+    for i in range(entities.size()):
+        var e: Dictionary = entities[i]
+        var kind := String(e.get("kind", ""))
+        if not kind in NIGHT_BUILDINGS or _night_building_dark(e) or _night_is_solar(kind):
+            continue
+        # Mining companies run all night; shops and offices thin out after 22:00.
+        var share := 0.85
+        if not kind in ["hq", "rival"]:
+            share = 0.7 if hour >= 18 and hour < 22 else 0.25
+        var pos := Vector2(e.get("pos", Vector2.ZERO))
+        buildings.append({"idx": i, "frame": FacilityNight.frame_of(e), "share": share, "seed": int(pos.x * 7.0 + pos.y * 13.0),
+            "racks": kind != "hq" or night_racks_on})
+    buildings.append({"idx": NIGHT_HUT, "frame": FacilityBuildingSheet.FRAME_COMMAND_CENTER, "share": 0.85, "seed": 77, "racks": night_racks_on})
+    @warning_ignore("integer_division")
+    facility_night.rebuild(buildings, hour / 3)
+
+## The night tint, undone: a colour drawn into the world that keeps its full
+## strength after dark.
+func night_bright(color: Color) -> Color:
+    if night_level <= 0.0 or not is_instance_valid(clock_modulate):
+        return color
+    var tint := clock_modulate.color
+    return Color(color.r / tint.r, color.g / tint.g, color.b / tint.b, color.a)
+
+func _draw_facility_night(entity: Dictionary, idx: int, dest: Rect2, accent: Color) -> void:
+    if night_level <= 0.0 or not facility_night.has(idx) or _night_building_dark(entity):
+        return
+    facility_night.draw(self, idx, dest, night_bright(Color(1.0, 1.0, 1.0, night_level)))
+    if String(entity.get("kind", "")) != "rival":
+        return
+    # The rival's band is a neon tube in its own colour: a pale core, and
+    # light on the wall above and below.
+    var unit := dest.size / Vector2(FacilityBuildingSheet.FRAME_SIZE)
+    var tube := night_bright(accent)
+    for raw in FacilityNight.rival_bands(FacilityNight.frame_of(entity)):
+        var r: Rect2 = raw
+        for spread in [2.0, 1.0]:
+            _v159_paint_frame_rect(dest, unit, r.grow_individual(0.0, spread, 0.0, spread), Color(tube.r, tube.g, tube.b, 0.22 * night_level))
+        _v159_paint_frame_rect(dest, unit, r, Color(tube.r, tube.g, tube.b, night_level))
+        var core := night_bright(accent.lerp(Color.WHITE, 0.55))
+        _v159_paint_frame_rect(dest, unit, Rect2(r.position, Vector2(r.size.x, 1.0)), Color(core.r, core.g, core.b, night_level))
+
+## The player's machines: lit while the fleet hashes, dark while it stands
+## still. Power equipment keeps its lamps on either way.
+func _draw_campus_night(id: String, dest: Rect2, source: Rect2, accent: Color) -> void:
+    if night_level <= 0.0:
+        return
+    var full := night_bright(Color(1.0, 1.0, 1.0, night_level))
+    if id == "container":
+        var strip := night_bright(accent)
+        draw_rect(Rect2(Vector2(dest.position.x + 8.0, dest.end.y - 8.0), Vector2(maxf(12.0, dest.size.x - 16.0), 5.0)), Color(strip.r, strip.g, strip.b, night_level), true)
+    if id in ["container", "hall"] and not night_racks_on:
+        return
+    var tex: Texture2D = NIGHT_CAMPUS[id]
+    if source.has_area():
+        draw_texture_rect_region(tex, dest, source, full)
+    else:
+        draw_texture_rect(tex, dest, false, full)
+
+## Haze and spill for the player's campus: container or hall, and command hut.
+func _night_campus(out: Array) -> void:
+    if v161_solar_drawn:
+        _night_solar(v161_solar_rect, out)
+    if has_meta("hashrace_v157_container_pos"):
+        var at: Vector2 = get_meta("hashrace_v157_container_pos")
+        var size_value := _v128_container_size(_v114_capacity_mw_for_site(_player_hq_center()))
+        var hall := infrastructure_inventory.deployed_quantity(ModularMiningHall.ITEM_ID) > 0 and ModularMiningHall.atlas() != null
+        var accent: Color = Color("ff8a2c") if hall else COMPANY_ACCENTS[company_idx]
+        out.append({"shape": "pool", "pos": at + Vector2(0.0, size_value.y * 0.45), "size": Vector2(size_value.x * 1.5, 84.0), "color": Color(accent.r, accent.g, accent.b, 0.6), "kind": "campus_pool"})
+        if night_racks_on and not hall:
+            var dest := Rect2(at - size_value * Vector2(0.5, 0.55), size_value)
+            out.append({"shape": "halo", "pos": dest.position + dest.size * Vector2(0.18, 0.51), "size": dest.size * Vector2(0.62, 1.05), "color": Color(0.25, 0.85, 1.0, 0.34), "kind": "rack"})
+    if has_meta("hashrace_v157_command_pos"):
+        var dest := _command_hut_dest(get_meta("hashrace_v157_command_pos"))
+        out.append_array(facility_night.glows(NIGHT_HUT, dest, Color.WHITE))
+        out.append({"shape": "pool", "pos": Vector2(dest.get_center().x, dest.end.y + 6.0), "size": Vector2(110.0, 40.0), "color": Color(1.0, 0.82, 0.55, 0.6), "kind": "door_pool"})
+
+func _night_building(idx: int, out: Array) -> void:
+    var e: Dictionary = entities[idx]
     var kind := String(e.get("kind", ""))
-    if not kind in ["hq", "rival", "partner", "machines", "power", "bank"]:
+    if not kind in NIGHT_BUILDINGS or _night_building_dark(e):
         return
-    if _night_building_dark(e):
+    if _night_is_solar(kind):
+        _night_solar(v163_solar_rect, out)
         return
-    var pos := Vector2(e.get("pos", Vector2.ZERO))
-    var footprint: Vector2 = WorldScale.size_for_kind(kind)
-    var width := footprint.x * 0.92
-    var aspect := float(FacilityBuildingSheet.FRAME_SIZE.y) / float(FacilityBuildingSheet.FRAME_SIZE.x)
-    var height := width * aspect
-    if height > footprint.y * 1.08:
-        height = footprint.y * 1.08
-        width = height / aspect
-    var ground_y := pos.y + footprint.y * 0.38
-    var left := pos.x - width * 0.5
-    var unit := width / float(FacilityBuildingSheet.FRAME_SIZE.x)
-    var span := FacilityBuildingSheet.content_span(FacilityBuildingSheet.frame_for(e))
-    var x0 := left + span.x * unit + 10.0
-    var x1 := left + span.y * unit - 10.0
-    # Mining companies run all night; shops and offices thin out after 22:00.
-    var share := 0.85
-    if kind in ["partner", "machines", "bank", "power"]:
-        share = 0.7 if hour >= 18 and hour < 22 else 0.25
-    var seed := int(pos.x * 7.0 + pos.y * 13.0)
-    var cols := maxi(2, int((x1 - x0) / 26.0))
-    for row in range(2):
-        var y := ground_y - height * (0.30 + 0.20 * float(row))
-        for c in range(cols):
-            var h := absi(hash(Vector3i(seed, c * 3 + row, hour / 3))) % 100
-            if float(h) / 100.0 >= share:
-                continue
-            var x := x0 + (float(c) + 0.5) * (x1 - x0) / float(cols)
-            var warm := NIGHT_WARM if h % 5 != 0 else Color(0.7, 0.85, 1.0, 0.9)
-            out.append({"shape": "window", "pos": Vector2(x, y), "size": Vector2(7.0, 5.0), "color": warm, "kind": "window"})
-    # Entrance light over the door and on the walk.
-    out.append({"shape": "glow", "pos": Vector2(pos.x, ground_y - 14.0), "radius": 24.0, "color": NIGHT_WARM, "kind": "door"})
-    out.append({"shape": "pool", "pos": Vector2(pos.x, ground_y + 10.0), "size": Vector2(90.0, 34.0), "color": Color(1.0, 0.8, 0.5, 0.8), "kind": "door_pool"})
-    if kind == "hq" and night_racks_on:
-        # Rack lights along the HQ front while the fleet hashes.
-        var n := 9
-        for i in range(n):
-            var x := x0 + (float(i) + 0.5) * (x1 - x0) / float(n)
-            out.append({"shape": "glow", "pos": Vector2(x, ground_y - 6.0), "radius": 7.0, "color": NIGHT_RACK, "kind": "rack"})
+    var dest := facility_dest(e)
+    var unit := dest.size / Vector2(FacilityBuildingSheet.FRAME_SIZE)
+    var frame := FacilityNight.frame_of(e)
+    var ground_y := Vector2(e.get("pos", Vector2.ZERO)).y + WorldScale.size_for_kind(kind).y * 0.38
+    var accent: Color = COMPANY_ACCENTS[int(e.get("profile_idx", company_idx))] if kind == "rival" else Color.WHITE
+    out.append_array(facility_night.glows(idx, dest, accent))
+    # Light from the open entrance, on the doorstep and down the walk.
+    var door := dest.position.x + FacilityNight.door_x(frame) * unit.x
+    out.append({"shape": "glow", "pos": Vector2(door, ground_y - 14.0), "radius": 30.0, "color": Color(1.0, 0.80, 0.46, 0.30), "kind": "door"})
+    out.append({"shape": "pool", "pos": Vector2(door, ground_y + 12.0), "size": Vector2(130.0, 62.0), "color": Color(1.0, 0.8, 0.5, 0.80), "kind": "door_pool"})
+    # The whole lit front brightens the ground before it: green at the HQ
+    # while the fleet hashes.
+    var span := FacilityNight.span(frame) * unit.x
+    var racks := kind == "hq" and night_racks_on
+    out.append({"shape": "pool", "pos": Vector2(dest.position.x + (span.x + span.y) * 0.5, ground_y + 6.0), "size": Vector2((span.y - span.x) * 1.35, 88.0),
+        "color": Color(NIGHT_RACK.r, NIGHT_RACK.g, NIGHT_RACK.b, 0.55) if racks else Color(1.0, 0.82, 0.55, 0.42), "kind": "rack" if racks else "front_pool"})
 
 ## Deployed campus equipment: amber beacons on top, a status light in front.
 func _night_equipment(out: Array) -> void:
@@ -5563,6 +5671,7 @@ func _walk_input() -> Vector2:
 
 # World name plates (buildings, representatives) match the neon UI: black
 # pill, neon orange name, neon green rule. See autoloads/neon_ui.gd.
+# After dark they stay lit like the signs they are.
 func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_size: int = 12, max_width: float = 240.0) -> void:
     var font := ThemeDB.fallback_font
     var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
@@ -5573,9 +5682,9 @@ func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_si
     draw_rect(Rect2(plate.position + Vector2(1.0, 0.0), plate.size - Vector2(2.0, 0.0)), bg, true)
     draw_rect(Rect2(plate.position + Vector2(0.0, 1.0), plate.size - Vector2(0.0, 2.0)), bg, true)
     draw_rect(Rect2(plate.position + Vector2(2.0, plate.size.y + 1.0), Vector2(plate.size.x - 2.0, 2.0)), Color(0.0, 0.0, 0.0, 0.25), true)
-    draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), NeonStyle.GREEN, true)
+    draw_rect(Rect2(Vector2(plate.position.x + 3.0, plate.end.y - 3.0), Vector2(plate.size.x - 6.0, 2.0)), night_bright(NeonStyle.GREEN), true)
     var baseline := Vector2(plate.position.x, plate.position.y + float(font_size) + 1.0)
-    draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, NeonStyle.ORANGE)
+    draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, night_bright(NeonStyle.ORANGE))
     # v0.224 A company's logo hangs beside its name.
     var who := logo_owner(text)
     if who != -99:
@@ -5583,7 +5692,7 @@ func _draw_world_nameplate(anchor: Vector2, text: String, accent: Color, font_si
         var r := h * 0.95
         var lc := Vector2(plate.position.x - r - 4.0, plate.position.y + h * 0.5)
         draw_circle(lc, r + 2.0, Color(0.0, 0.0, 0.0, 0.92))
-        LOGO.draw(self, lc, r * 0.82, int(lg["id"]), lg["p"], lg["q"], text)
+        LOGO.draw(self, lc, r * 0.82, int(lg["id"]), night_bright(lg["p"]), night_bright(lg["q"]), text)
 
 # -- Franchise: league statistics, awards and staff development (v0.201) --------
 # One integrated loop: staff ratings drive company results, results drive the

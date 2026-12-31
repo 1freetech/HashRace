@@ -40,14 +40,10 @@ func _v159_draw_cable_tray(center: Vector2) -> void:
 # Entity positions, WorldScale collision sizes, selection radii, and interaction
 # anchors remain inherited, so this is a visual replacement rather than a new
 # placement system.
-func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
+# Where a building's 160x128 frame lands in the world.
+func facility_dest(entity: Dictionary) -> Rect2:
     var pos := Vector2(entity.get("pos", Vector2.ZERO))
-    var kind := String(entity.get("kind", "partner"))
-    var footprint := WorldScale.size_for_kind(kind)
-    _selection_ring(pos, idx, WorldScale.selection_radius(kind))
-
-    var frame := FacilityBuildingSheet.frame_for(entity)
-    var source := FacilityBuildingSheet.frame_rect(frame)
+    var footprint := WorldScale.size_for_kind(String(entity.get("kind", "partner")))
     var aspect := float(FacilityBuildingSheet.FRAME_SIZE.y) / float(FacilityBuildingSheet.FRAME_SIZE.x)
     var width := footprint.x * 0.92
     var height := width * aspect
@@ -59,10 +55,31 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
     # Preserve v0.158's established building ground line so sprites sit exactly
     # where collision, doors, NPC representatives, and roads already expect them.
     var ground_y := pos.y + footprint.y * 0.38
-    var dest := Rect2(
+    return Rect2(
         VisualStack.snap_to_pixel(Vector2(pos.x - width * 0.5, ground_y - height)),
         Vector2(round(width), round(height))
     )
+
+# Called when a building's daylight picture is down, before its name plate.
+# The live world lays the lit windows, signs and neon over it after dark.
+func _draw_facility_night(_entity: Dictionary, _idx: int, _dest: Rect2, _accent: Color) -> void:
+    pass
+
+# A colour that stays as bright at night as by day. The live world undoes its
+# night tint here, for neon signs and lit words.
+func night_bright(color: Color) -> Color:
+    return color
+
+func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
+    var pos := Vector2(entity.get("pos", Vector2.ZERO))
+    var kind := String(entity.get("kind", "partner"))
+    var footprint := WorldScale.size_for_kind(kind)
+    _selection_ring(pos, idx, WorldScale.selection_radius(kind))
+
+    var frame := FacilityBuildingSheet.frame_for(entity)
+    var source := FacilityBuildingSheet.frame_rect(frame)
+    var dest := facility_dest(entity)
+    var ground_y := pos.y + footprint.y * 0.38
 
     # Ground the authored sprite: a cast shadow to the lower right (light comes
     # from the upper left, matching the sheet), a concrete apron and a short
@@ -130,9 +147,8 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
             _v159_paint_frame_rect(dest, unit, accent_rect, accent.darkened(0.05))
     elif frame == FacilityBuildingSheet.FRAME_RIVAL_HQ:
         var band := accent.darkened(0.05)
-        _v159_paint_frame_rect(dest, unit, Rect2(17.0, 76.0, 126.0, 3.0), band)
-        _v159_paint_frame_rect(dest, unit, Rect2(25.0, 14.0, 6.0, 3.0), band)
-        _v159_paint_frame_rect(dest, unit, Rect2(129.0, 14.0, 6.0, 3.0), band)
+        for accent_rect in FacilityBuildingSheet.RIVAL_ACCENT:
+            _v159_paint_frame_rect(dest, unit, accent_rect, band)
         _v159_paint_frame_rect(dest, unit, Rect2(25.0, 22.0, 6.0, 2.0), band.darkened(0.3))
         _v159_paint_frame_rect(dest, unit, Rect2(129.0, 22.0, 6.0, 2.0), band.darkened(0.3))
     elif frame != FacilityBuildingSheet.FRAME_COMMAND_CENTER:
@@ -141,6 +157,8 @@ func _v158_draw_facility(entity: Dictionary, idx: int, accent: Color) -> void:
         draw_rect(Rect2(pole + Vector2(0.0, -26.0), Vector2(2.0, 26.0)), Color("2a3036"), true)
         draw_rect(Rect2(pole + Vector2(2.0, -26.0), Vector2(12.0, 8.0)), accent, true)
         draw_rect(Rect2(pole + Vector2(2.0, -26.0), Vector2(12.0, 2.0)), accent.lightened(0.3), true)
+
+    _draw_facility_night(entity, idx, dest, accent)
 
     # Name plates sit just above the roofline so the player and street
     # representatives never stand on top of them.

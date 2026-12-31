@@ -9,6 +9,11 @@ is drawn in a 3/4 top-down view with a readable roof plane and front facade.
 Frames: 0 command center, 1 rival mining HQ, 2 semiconductor fab, 3 AI lab,
 4 partner office, 5 ASIC machine market, 6 power utility, 7 bank, 8 land office.
 
+The drawing code also marks what gives light (window panes, glass doors, signs,
+neon bands, status lamps). Marks never change this art; they tell
+tools/generate_facility_night_sheet.py where to paint the same buildings after
+dark. Run that script too after editing a frame.
+
 Run: python3 tools/generate_facility_buildings_sheet.py [--png preview.png]
 """
 from __future__ import annotations
@@ -43,10 +48,29 @@ class Frame:
     def __init__(self, seed: int):
         self.px: list[list[str | None]] = [[None] * FW for _ in range(FH)]
         self.rng = random.Random(seed)
+        # What gives light after dark: panes are [kind, x, y, w, h, colour] and
+        # owner says which pane a pixel belongs to. Painting over a pixel
+        # takes it away from its pane, so a door in front of a window stays dark.
+        self.panes: list[list] = []
+        self.owner: list[list[int | None]] = [[None] * FW for _ in range(FH)]
+        self.beacons: list[tuple[int, int, str]] = []
+        self.room = "office"  # what is behind this building's windows
 
     def set(self, x: int, y: int, c: str) -> None:
         if 0 <= x < FW and 0 <= y < FH:
             self.px[y][x] = c
+            self.owner[y][x] = None
+
+    def light(self, kind: str, x: int, y: int, w: int, h: int, c: str = "") -> None:
+        """Mark a painted area as something that gives light after dark."""
+        self.panes.append([kind, x, y, w, h, c])
+        for yy in range(max(0, y), min(FH, y + h)):
+            for xx in range(max(0, x), min(FW, x + w)):
+                self.owner[yy][xx] = len(self.panes) - 1
+
+    def beacon(self, x: int, y: int, c: str = "#ff4a3d") -> None:
+        """A small warning or status lamp at this pixel."""
+        self.beacons.append((x, y, c))
 
     def get(self, x: int, y: int):
         if 0 <= x < FW and 0 <= y < FH:
@@ -107,8 +131,9 @@ class Frame:
             self.set(x + 2, y + 1, shade(glass, 1.45))
             self.set(x + 1, y + 2, shade(glass, 1.45))
         self.hline(x + 1, y + h - 2, w - 2, shade(glass, 0.75))
+        self.light(self.room, x + 1, y + 1, w - 2, h - 2)
 
-    def glass_band(self, x: int, y: int, w: int, h: int, glass: str, mullion: int = 6) -> None:
+    def glass_band(self, x: int, y: int, w: int, h: int, glass: str, mullion: int = 6, room: str = "") -> None:
         self.box(x, y, w, h, glass)
         for xx in range(x + mullion, x + w - 1, mullion):
             self.vline(xx, y + 1, h - 2, shade(glass, 0.55))
@@ -118,6 +143,8 @@ class Frame:
                 if yy < y + h - 1:
                     self.set(x + 1 + i, yy, shade(glass, 1.6))
         self.hline(x + 1, y + h - 2, w - 2, shade(glass, 0.7))
+        for xx in range(x, x + w - 2, mullion):
+            self.light(room or self.room, xx + 1, y + 1, min(mullion - 1, x + w - 2 - xx), h - 2)
 
     def door(self, x: int, y: int, w: int, h: int, c: str, glass: bool = False) -> None:
         self.box(x, y, w, h, c)
@@ -125,6 +152,7 @@ class Frame:
             self.rect(x + 2, y + 2, w - 4, h - 3, shade(c, 1.4))
             self.vline(x + w // 2, y + 2, h - 3, shade(c, 0.6))
             self.set(x + 2, y + 2, shade(c, 1.9))
+            self.light("door", x + 2, y + 2, w - 4, h - 3)
         else:
             self.vline(x + w - 3, y + h // 2, 2, shade(c, 1.6))
 
@@ -132,6 +160,7 @@ class Frame:
         self.box(x, y, w, h, c)
         for yy in range(y + 2, y + h - 1, 2):
             self.hline(x + 1, yy, w - 2, shade(c, 0.78))
+        self.light("seam", x + 1, y + h - 2, w - 2, 1)
 
     def hvac(self, x: int, y: int, w: int = 12, h: int = 9) -> None:
         body = "#9aa3a8"
@@ -155,6 +184,7 @@ class Frame:
             self.hline(x - 1, yy, 4, "#5b656b")
         self.set(x, y_top - 1, light)
         self.set(x + 1, y_top - 1, shade(light, 1.4))
+        self.beacon(x, y_top - 1, light)
 
     def dish(self, x: int, y: int) -> None:
         self.rect(x + 1, y, 6, 1, OUTLINE)
@@ -170,6 +200,7 @@ class Frame:
         for xx in range(x + 3, x + w - 3):
             if (xx - x) % 4 != 0:
                 self.set(xx, y + h // 2, text_c)
+        self.light("sign", x + 1, y + 1, w - 2, h - 2, text_c)
 
     def steps(self, x: int, y: int, w: int) -> None:
         self.rect(x, y, w, 2, "#8f948f")
@@ -207,6 +238,7 @@ def command_center(f: Frame) -> None:
     f.wall(54, 37, 52, 14, "#aeb8bc")
     f.glass_band(57, 40, 46, 8, "#2b6f8f", 5)
     f.rect(54, 50, 52, 2, accent)
+    f.light("neon", 54, 50, 52, 2, accent)
     # rooftop kit
     f.hvac(24, 40)
     f.hvac(38, 40)
@@ -219,12 +251,14 @@ def command_center(f: Frame) -> None:
     # facade glass
     f.glass_band(24, 74, 50, 14, "#2f7da0", 6)
     f.glass_band(86, 74, 50, 14, "#2f7da0", 6)
-    f.glass_band(24, 92, 42, 14, "#2a6f8f", 6)
-    f.glass_band(94, 92, 42, 14, "#2a6f8f", 6)
+    f.glass_band(24, 92, 42, 14, "#2a6f8f", 6, "racks")
+    f.glass_band(94, 92, 42, 14, "#2a6f8f", 6, "racks")
     # accent band + entrance canopy
     f.rect(19, 70, 122, 2, accent)
+    f.light("neon", 19, 70, 122, 2, accent)
     f.box(64, 88, 32, 5, "#2d363c")
     f.hline(65, 89, 30, accent)
+    f.light("neon", 65, 89, 30, 1, accent)
     f.door(70, 96, 20, 23, "#2c5164", glass=True)
     f.steps(68, 117, 24)
     f.shrub(26, 112, 10)
@@ -242,6 +276,7 @@ def rival_hq(f: Frame) -> None:
     for x in (30, 58, 86, 114):
         f.box(x, 44, 14, 10, "#454e54")
         f.rect(x + 2, 46, 10, 6, "#2a3136")
+        f.light("vent", x + 2, 46, 10, 6)
         for dx in range(3, 12, 3):
             f.vline(x + dx, 46, 6, "#6b767c")
     f.hvac(30, 58, 12, 8)
@@ -252,10 +287,12 @@ def rival_hq(f: Frame) -> None:
         f.vline(x + 1, 13, 28, "#c2c9cc")
         f.rect(x + 1, 14, 6, 3, accent)
         f.rect(x + 1, 22, 6, 2, shade(accent, 0.7))
+        f.beacon(x + 3, 12)
     # facade: siding + high windows + loading doors
     for x in range(18, 142, 3):
         f.vline(x, 76, 40, "#535c62")
     f.rect(17, 76, 126, 3, accent)
+    f.room = "racks"
     for x in (22, 40, 104, 122):
         f.window(x, 82, 14, 7, "#3a6b80")
     f.rollup(24, 96, 24, 23, "#8d969b")
@@ -286,12 +323,14 @@ def semiconductor_fab(f: Frame) -> None:
         f.box(x, 24, 10, 22, "#c3cbcf")
         f.vline(x + 1, 25, 20, "#eef2f3")
         f.rect(x + 1, 26, 8, 2, accent)
+        f.beacon(x + 4, 24)
     f.hvac(132, 58, 14, 9)
     # facade: clean-room panel grid, a narrow blue window strip
     for x in range(9, 151, 12):
         f.vline(x, 76, 41, "#cfd5d8")
-    f.glass_band(14, 80, 132, 6, "#3a7fa6", 11)
+    f.glass_band(14, 80, 132, 6, "#3a7fa6", 11, "cleanroom")
     f.rect(9, 90, 142, 2, accent)
+    f.light("neon", 9, 90, 142, 2, accent)
     f.door(72, 96, 16, 23, "#5d6a72", glass=True)
     f.rollup(112, 98, 26, 21, "#a8b1b6")
     f.sign(18, 98, 34, 8, "#25303a", accent)
@@ -313,6 +352,11 @@ def ai_lab(f: Frame) -> None:
         f.set(x, 76, "#9fd2ff")
         f.set(x + 3, 92, "#b89cff")
         f.set(x + 5, 108, "#9fd2ff")
+    # one glass bay per rack aisle on each of the three floors
+    f.panes.clear()
+    for y, h in ((71, 13), (85, 15), (101, 14)):
+        for x in range(26, 133, 9):
+            f.light("servers", x + 1, y, min(8, 132 - x), h)
     # roof cooling towers
     for x in (30, 58, 86):
         f.box(x, 36, 22, 18, "#59626b")
@@ -323,9 +367,11 @@ def ai_lab(f: Frame) -> None:
     f.box(114, 36, 18, 18, "#515a62")
     f.dish(118, 40)
     f.rect(23, 66, 114, 2, accent)
+    f.light("neon", 23, 66, 114, 2, accent)
     f.box(66, 100, 28, 19, "#1d2430")
     f.door(70, 102, 20, 17, "#3c4f73", glass=True)
     f.rect(66, 100, 28, 2, accent)
+    f.light("neon", 66, 100, 28, 2, accent)
     f.steps(68, 117, 24)
     f.shrub(28, 112, 9)
     f.shrub(122, 112, 9)
@@ -377,13 +423,15 @@ def machine_market(f: Frame) -> None:
     for x in range(40, 120):
         if (x // 3) % 3 != 0:
             f.set(x, 77, "#2b2118")
+    f.light("lightbox", 12, 73, 136, 8, accent)
     # ASIC rack glimpses in show windows
     for x0 in (16, 110):
-        f.glass_band(x0, 86, 34, 22, "#3a6f86", 34)
+        f.glass_band(x0, 86, 34, 22, "#3a6f86", 34, "shop")
         for k in range(3):
             f.box(x0 + 3 + k * 10, 92, 8, 14, "#3a4248")
             for yy in range(94, 104, 3):
                 f.hline(x0 + 4 + k * 10, yy, 6, "#6ee39b")
+                f.light("leds", x0 + 4 + k * 10, yy, 6, 1, "#6ee39b")
     f.rollup(56, 88, 22, 31, "#9aa2a6")
     f.door(84, 94, 20, 25, "#3a4e5a", glass=True)
     f.steps(82, 117, 24)
@@ -404,6 +452,7 @@ def power_utility(f: Frame) -> None:
     for x in (20, 42, 64):
         f.window(x, 76, 16, 10, "#3f6f84")
     f.rect(13, 90, 82, 3, accent)
+    f.light("neon", 13, 91, 82, 1, accent)
     f.door(40, 98, 18, 21, "#3e4a50", glass=True)
     f.sign(64, 98, 26, 9, "#2a2f33", accent)
     # lightning glyph
@@ -428,6 +477,7 @@ def power_utility(f: Frame) -> None:
         for k in range(3):
             f.box(x + 4 + k * 5, 79, 3, 8, "#e6e0d2")
             f.set(x + 5 + k * 5, 79, "#8a5a3a")
+        f.beacon(x + 16, 88, "#5dff9b")
         f.rect(x + 1, 110, 19, 1, "#00000055")
     for x in range(99, 153, 6):
         f.vline(x, 111, 8, "#6d757a")
@@ -443,6 +493,7 @@ def bank(f: Frame) -> None:
     for i in range(14):
         f.hline(46 + i * 2, 50 - i, 68 - i * 4, OUTLINE)
         f.hline(47 + i * 2, 51 - i, 66 - i * 4, shade(stone, 1.05 if i < 12 else 1.0))
+        f.light("pediment", 47 + i * 2, 51 - i, 66 - i * 4, 1)
     f.rect(46, 51, 68, 2, OUTLINE)
     f.set(80, 41, accent)
     f.hline(79, 43, 3, accent)
@@ -458,6 +509,7 @@ def bank(f: Frame) -> None:
         f.rect(x + 1, 69, 5, 44, "#f1ebde")
         f.vline(x + 1, 69, 44, "#ffffff")
         f.vline(x + 5, 69, 44, shade(stone, 0.80))
+        f.light("uplight", x + 1, 69, 5, 44)
         f.rect(x - 1, 112, 9, 3, OUTLINE)
         f.rect(x, 113, 7, 1, "#cfc8b8")
     # shadowed portico windows behind columns
@@ -465,8 +517,10 @@ def bank(f: Frame) -> None:
         f.rect(x, 74, 7, 30, "#4d4a43")
         f.rect(x + 1, 76, 5, 12, "#3e5f70")
         f.set(x + 1, 76, "#9ed0e6")
+        f.light("bank", x + 1, 76, 5, 12)
     f.door(72, 92, 16, 21, "#5a3d22")
     f.hline(73, 92, 14, accent)
+    f.light("porch", 73, 93, 14, 19)
     f.steps(56, 115, 48)
     f.rect(52, 119, 56, 3, "#8d8a80")
 
@@ -492,6 +546,7 @@ def land_office(f: Frame) -> None:
     f.wall(26, 59, 108, 60, wood)
     for y in range(63, 116, 3):
         f.hline(27, y, 106, shade(wood, 0.80))
+    f.room = "home"
     f.window(36, 70, 16, 14, "#4a7a88")
     f.window(108, 70, 16, 14, "#4a7a88")
     f.window(36, 92, 16, 14, "#4a7a88")
@@ -505,6 +560,8 @@ def land_office(f: Frame) -> None:
         f.rect(x, 88, 2, 30, "#e8dcc4")
     f.door(72, 94, 16, 25, "#5d3f2a")
     f.set(85, 106, accent)
+    f.beacon(80, 89, "#ffdf9a")
+    f.light("porch", 73, 95, 14, 23)
     f.rect(60, 116, 40, 3, "#7a5a3c")
     f.hline(60, 116, 40, "#a07a52")
     f.sign(64, 74, 32, 8, "#2f4a2a", accent)
@@ -528,6 +585,7 @@ def rival_hash_farm(f: Frame) -> None:
         f.rect(x, 41, w, 6, "#3b6f8a")
         f.hline(x, 41, w, "#7fb3cc")
         f.vline(x + w - 1, 41, 32, OUTLINE)
+        f.light("skylight", x, 41, w - 1, 6)
     f.hline(11, 73, 138, OUTLINE)
     f.wall(10, 73, 140, 46, "#6a7378")
     f.foundation(8, 144)
@@ -535,6 +593,7 @@ def rival_hash_farm(f: Frame) -> None:
     for x in range(16, 140, 18):
         f.box(x, 80, 14, 14, "#3a4248")
         f.rect(x + 2, 82, 10, 10, "#20262a")
+        f.light("fan", x + 2, 82, 10, 10)
         for dx, dy in [(-3, 0), (3, 0), (0, -3), (0, 3), (-2, -2), (2, 2), (2, -2), (-2, 2), (0, 0)]:
             f.set(x + 7 + dx, 87 + dy, "#7d888e")
     f.rect(11, 76, 138, 3, accent)
@@ -574,7 +633,10 @@ def rival_immersion_hall(f: Frame) -> None:
         f.rect(x + 1, 66, 8, 2, accent)
         f.rect(x + 2, 55, 6, 3, OUTLINE)
     f.rect(20, 84, 10, 2, "#59636a")
+    f.beacon(14, 55)
+    f.beacon(25, 55)
     f.rect(31, 76, 110, 3, accent)
+    f.room = "tanks"
     for x in (38, 56, 104, 122):
         f.window(x, 84, 12, 8, "#3a6b80")
     f.door(74, 96, 24, 23, "#3f4a50", glass=True)

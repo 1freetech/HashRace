@@ -2,7 +2,7 @@ extends Node2D
 class_name HashRaceNightLights
 
 # Electric light after dark. The world hands this node a list of light points
-# (street lamp heads, lit windows, equipment status LEDs, rack lights) and a
+# (street lamp heads, the haze around lit windows and neon, status LEDs) and a
 # strength between 0 (day) and 1 (night). Each point is drawn as an additive,
 # unshaded glow: unshaded keeps it out of the day/night CanvasModulate, so a
 # lamp stays bright while the map around it darkens.
@@ -15,6 +15,8 @@ var _pool: Texture2D
 func _ready() -> void:
     name = "NightLights"
     z_index = 50
+    # Light is soft: the world's pixel filter would show as stripes in it.
+    texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
     var mat := CanvasItemMaterial.new()
     mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
     mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
@@ -27,7 +29,9 @@ static func _radial(center: Color, hold: float) -> Texture2D:
     g.set_color(0, center)
     g.set_offset(0, hold)
     g.set_color(1, Color(center.r, center.g, center.b, 0.0))
-    g.add_point(0.45, Color(center.r, center.g, center.b, center.a * 0.35))
+    # Fades like light does: fast at first, then so gently that no edge shows.
+    for stop in [[0.16, 0.66], [0.32, 0.38], [0.50, 0.18], [0.70, 0.06], [0.86, 0.015]]:
+        g.add_point(hold + (1.0 - hold) * float(stop[0]), Color(center.r, center.g, center.b, center.a * float(stop[1])))
     var tex := GradientTexture2D.new()
     tex.gradient = g
     tex.fill = GradientTexture2D.FILL_RADIAL
@@ -56,12 +60,11 @@ func _draw() -> void:
                 # Light thrown on the ground: a flattened ellipse.
                 var s: Vector2 = l["size"]
                 draw_texture_rect(_pool, Rect2(pos - s * 0.5, s), false, Color(c.r * a, c.g * a, c.b * a, 1.0))
-            "window":
-                # A lit pane: a hard bright core inside a soft halo.
+            "halo":
+                # Haze around lit glass or neon. The panes themselves are part
+                # of the building's picture (scripts/facility_night.gd).
                 var s: Vector2 = l["size"]
-                draw_rect(Rect2(pos - s * 0.5, s), Color(c.r * a, c.g * a, c.b * a, 1.0), true)
-                var halo := s * 3.0
-                draw_texture_rect(_glow, Rect2(pos - halo * 0.5, halo), false, Color(c.r * a * 0.35, c.g * a * 0.35, c.b * a * 0.35, 1.0))
+                draw_texture_rect(_glow, Rect2(pos - s * 0.5, s), false, Color(c.r * a, c.g * a, c.b * a, 1.0))
             _:
                 var r := float(l.get("radius", 24.0))
                 draw_texture_rect(_glow, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(c.r * a, c.g * a, c.b * a, 1.0))
