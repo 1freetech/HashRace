@@ -1516,6 +1516,7 @@ func _process(delta: float) -> void:
     _refresh_site_plans(true)
     _refresh_lots()
     _update_port()
+    motion = _fishing_process(motion, delta)
     _step_walk(motion, delta)
     _update_walkers(delta)
     _update_traffic(delta)
@@ -1525,6 +1526,8 @@ func _process(delta: float) -> void:
         prompt_label.text = "WASD / arrows to walk  •  E to use a building  •  V ride / get off (SHIFT+V dealer)  •  G world map  •  wheel or - / = zoom  •  green signs lead to other regions"
     else:
         prompt_label.text = "E  •  %s" % _building_name(near)
+    if is_instance_valid(fishing) and fishing.active():
+        prompt_label.text = "SPACE to cast, hook and reel  •  let go when it pulls  •  SHIFT+F tackle box  •  walk away or Esc to stop"
     if flash_time > 0.0:
         flash_time -= delta
         prompt_label.text = flash_text
@@ -1742,7 +1745,7 @@ func _update_hover(delta: float) -> void:
     var over_ui := get_viewport().gui_get_hovered_control() != null
     var mouse := get_viewport().get_mouse_position()
     var inside := get_viewport_rect().has_point(mouse)
-    if over_ui or not inside or world_map.visible:
+    if over_ui or not inside or world_map.visible or (is_instance_valid(fishing) and fishing.active()):
         hover_ref = {}
         codex.visible = false
         return
@@ -2651,6 +2654,9 @@ func _draw_building(b: Dictionary, font: Font, accent: Color) -> void:
 
 func _draw_player() -> void:
     draw_set_transform(Vector2.ZERO)
+    if is_instance_valid(fishing) and fishing.active():
+        fishing.draw_figure(self)
+        return
     var t := float(Time.get_ticks_msec()) / 1000.0
     var riding := String(world.call("vehicle_riding")) if world != null else ""
     if riding != "":
@@ -2826,3 +2832,115 @@ func open_news_desk(tab: String = "", cat: String = "") -> void:
         add_child(news_desk)
         news_desk.call("setup", world)
     news_desk.call("open", tab, cat)
+
+# ---------------------------------------------------------------------------
+# Fishing (systems/fishing.gd, scripts/fishing_spot.gd): this map is its host
+# ---------------------------------------------------------------------------
+
+const FishingSpot = preload("res://scripts/fishing_spot.gd")
+const FishingDesk = preload("res://scripts/fishing_desk.gd")
+var fishing: Node
+
+## Runs the fishing and returns the walk for this frame: none while seated.
+func _fishing_process(motion: Vector2, delta: float) -> Vector2:
+    if world == null or not world.has_method("fishing_state"):
+        return motion
+    if fishing == null:
+        fishing = FishingSpot.new()
+        add_child(fishing)
+        fishing.setup(self)
+    var desk: CanvasLayer = world_desks.get("fishing")
+    if is_instance_valid(desk) and desk.visible:
+        return Vector2.ZERO
+    var seated: bool = fishing.active()
+    fishing.advance(delta, motion != Vector2.ZERO)
+    return Vector2.ZERO if seated else motion
+
+func fishing_open_box(tab: String = "") -> void:
+    var fresh := not is_instance_valid(world_desks.get("fishing"))
+    _world_desk("fishing", FishingDesk, tab)
+    if fresh:
+        (world_desks["fishing"] as CanvasLayer).visibility_changed.connect(func() -> void:
+            if is_instance_valid(fishing):
+                fishing.retackle())
+
+func fishing_world() -> Node:
+    return world
+
+func fishing_foot() -> Vector2:
+    return rep_pos
+
+func fishing_facing() -> String:
+    return facing
+
+func fishing_place(foot: Vector2, way: String) -> void:
+    walker.halt()
+    rep_pos = foot
+    facing = way
+    walker.facing = way
+    moving = false
+
+## What there is to fish in at a point: open water that nothing is built over,
+## or the ice of a frozen lake.
+func fishing_water_at(point: Vector2) -> String:
+    if not Rect2(Vector2(0.0, -HUD_TOP_PAD), map_size + Vector2(0.0, HUD_TOP_PAD)).has_point(point):
+        return ""
+    var near: Dictionary = _fishing_rects(rep_pos if point.distance_to(rep_pos) < FISHING_NEAR else point)
+    for w in near["water"]:
+        if (w[0] as Rect2).has_point(point):
+            return "" if _in_any(point, near["built"]) else _fishing_kind(int(w[1]))
+    return "ice" if _in_any(point, near["ice"]) else ""
+
+const FISHING_NEAR := 300.0
+var fishing_built: Array = []
+var fishing_near := {}
+var fishing_near_at := Vector2.INF
+
+## The water, the ice and what is built within reach of a point. A river is a
+## hundred thin rectangles, so they are only sorted out once in a while.
+func _fishing_rects(at: Vector2) -> Dictionary:
+    if not fishing_near.is_empty() and at.distance_to(fishing_near_at) < 40.0:
+        return fishing_near
+    if fishing_built.is_empty():
+        fishing_built = RegionWater.built_rects(layout)
+    var reach := Rect2(at, Vector2.ZERO).grow(FISHING_NEAR + 60.0)
+    var here := func(r: Rect2) -> bool: return r.intersects(reach)
+    var water: Array = []
+    var all: Array = layout.get("water", [])
+    for i in range(all.size()):
+        if here.call(all[i]):
+            water.append([all[i], i])
+    fishing_near = {"water": water, "ice": (layout.get("ice", []) as Array).filter(here), "built": fishing_built.filter(here)}
+    fishing_near_at = at
+    return fishing_near
+
+## A layout may name its fish ("water_fish", one for each water rect);
+## otherwise the sea, a current or neither tells.
+func _fishing_kind(index: int) -> String:
+    var named: Array = layout.get("water_fish", [])
+    if index < named.size():
+        return String(named[index])
+    if float(layout.get("water_sea", 0.0)) > 0.3:
+        return "harbour"
+    var flow: Variant = layout.get("water_flow", Vector2.ZERO)
+    return "river" if ((flow as Array)[index] if flow is Array else flow) != Vector2.ZERO else "lake"
+
+func fishing_can_stand(foot: Vector2) -> bool:
+    return world_is_walkable(foot)
+
+func fishing_free() -> bool:
+    if panel.visible or world_map.visible or SceneManager.is_transitioning():
+        return false
+    for desk in [ops_desk, shop_catalog, leaderboard, stock_desk, news_desk, impact_desk]:
+        if is_instance_valid(desk) and desk.visible:
+            return false
+    for key in world_desks:
+        if is_instance_valid(world_desks[key]) and (world_desks[key] as CanvasLayer).visible and String(key) != "fishing":
+            return false
+    return true
+
+func fishing_atlas() -> Texture2D:
+    return player_texture
+
+func fishing_say(text: String) -> void:
+    _flash(text)

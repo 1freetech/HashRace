@@ -191,7 +191,7 @@ class Card extends Button:
             badge.text = "LOCKED"
             badge.add_theme_color_override("font_color", Color("ff8a80"))
         elif owned > 0:
-            badge.text = ("OWNED" if String(e["kind"]) == "vehicle" else "OWNED %d" % owned)
+            badge.text = ("OWNED" if String(e["kind"]) in ["vehicle", "rod"] else "OWNED %d" % owned)
             badge.add_theme_color_override("font_color", Color("64ff8c"))
         else:
             badge.text = ""
@@ -319,7 +319,7 @@ func _init(world_node: Node) -> void:
         b.toggle_mode = true
         b.set_meta("neon_skip", true)
         b.focus_mode = Control.FOCUS_NONE
-        b.custom_minimum_size = Vector2(176.0, 41.0)
+        b.custom_minimum_size = Vector2(176.0, 38.0)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         b.add_theme_font_size_override("font_size", 15 if String(row[1]).length() < 16 else 11)
         b.clip_text = true

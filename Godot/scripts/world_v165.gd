@@ -1654,6 +1654,10 @@ const PLAYER_DRAW_SCALE := 0.44
 
 ## v0.205 On a vehicle the figure rides it (or sits inside the car).
 func _draw_player_figure(pos: Vector2) -> void:
+    if is_instance_valid(fishing) and fishing.active():
+        _refresh_v144_player_texture()
+        fishing.draw_figure(self)
+        return
     var riding := vehicle_riding()
     if riding == "":
         _draw_player_body(pos)
@@ -2386,6 +2390,7 @@ func _process(delta: float) -> void:
     if run_ready:
         _runs_hud_process(delta)
     _build_process(delta)
+    _fishing_process(delta)
     if is_instance_valid(camera) and not bool(get_meta("hashrace_whole_map_capture_camera", false)) \
             and camera.position.distance_to(rep_pos) < 2.0:
         # Follow on the same screen-pixel grid the walkers are drawn on.
@@ -5669,9 +5674,15 @@ func tutorial_finished(pages_seen: int) -> void:
 func _walk_input() -> Vector2:
     if tutorial_talking() or franchise_open() or (is_instance_valid(shop_catalog) and shop_catalog.visible) or build_active \
             or (is_instance_valid(leaderboard) and leaderboard.visible) or (is_instance_valid(stock_desk) and stock_desk.visible) \
-            or (is_instance_valid(news_desk) and news_desk.visible) or (is_instance_valid(impact_desk) and impact_desk.visible) or (is_instance_valid(om_desk) and om_desk.visible):
+            or (is_instance_valid(news_desk) and news_desk.visible) or (is_instance_valid(impact_desk) and impact_desk.visible) or (is_instance_valid(om_desk) and om_desk.visible) \
+            or (is_instance_valid(fishing_desk) and fishing_desk.visible):
         return Vector2.ZERO
-    return super._walk_input()
+    var steer: Vector2 = super._walk_input()
+    if is_instance_valid(fishing) and fishing.active():
+        # Seated: the walk keys only get you up (_fishing_process).
+        fishing_steer = steer.length() > 0.2
+        return Vector2.ZERO
+    return steer
 
 # World name plates (buildings, representatives) match the neon UI: black
 # pill, neon orange name, neon green rule. See autoloads/neon_ui.gd.
@@ -8226,10 +8237,26 @@ func _try_install_wardrobe() -> void:
             (child as Button).size.x = 119.0
             (child as Button).add_theme_font_size_override("font_size", 11)
     var cp := _add_menu_button("RATINGS [C]", 362.0, Callable(self, "open_impact_desk").bind("", ""))
-    for b in [mp, cl, od, cp]:
+    # The tackle box and the fish log share the wardrobe's row.
+    var wardrobe_y := 450.0
+    for child in drawer_panel.get_children():
+        if child is Button and String((child as Button).text) == "WARDROBE":
+            wardrobe_y = (child as Button).position.y
+            (child as Button).size.x = 119.0
+            (child as Button).add_theme_font_size_override("font_size", 11)
+    var fb := _add_menu_button("FISHING", wardrobe_y, Callable(self, "fishing_open_box").bind(""))
+    for b in [mp, cl, od, cp, fb]:
         (b as Button).position.x = 137.0
         (b as Button).size.x = 119.0
         (b as Button).add_theme_font_size_override("font_size", 11)
+    # A button keeps the width its first, longer text asked for, so the left
+    # half of a shared row could lie under the right one.
+    for child in drawer_panel.get_children():
+        if child is Button and (child as Button).has_theme_font_size_override("font_size") and (child as Button).get_theme_font_size("font_size") == 11:
+            (child as Button).clip_text = true
+            (child as Button).size.x = 119.0
+            if String((child as Button).text).begins_with("DIFFICULTY:"):
+                (child as Button).add_theme_font_size_override("font_size", 10)
 const VEHICLE_ART = preload("res://scripts/vehicle_art.gd")
 const VEHICLE_SHOP = preload("res://scripts/vehicle_shop.gd")
 var vehicle_shop: CanvasLayer
@@ -9226,6 +9253,7 @@ func shop_entries() -> Array:
     out.append_array(_shop_company_entries())
     out.append_array(_shop_pool_entries())
     out.append_array(_shop_robot_entries())
+    out.append_array(_shop_rod_entries())
     out.append_array(_shop_maker_entries())
     var advice := shop_advice()
     for e in out:
@@ -9802,6 +9830,10 @@ func _shop_buy_now(key: String, op: String, arg: int = 1) -> String:
             msg = robot_buy(id, false)
         "robot_lease":
             msg = robot_buy(id, true)
+        "rod_buy":
+            msg = fishing_buy_rod(id)
+        "rod_use":
+            msg = fishing_use_rod(id)
         "open_pool_market":
             open_pool_desk("market")
             return ""
@@ -14407,6 +14439,9 @@ func _v228_fitting_supplier(check_gaps: bool) -> int:
     return best
 
 func _v228_busy() -> bool:
+    return _v228_desk_open() or (is_instance_valid(fishing) and fishing.active())
+
+func _v228_desk_open() -> bool:
     for desk in [shop_catalog, pool_desk, chip_lab, stock_desk, news_desk, impact_desk, leaderboard, om_desk, career_desk, ops_desk, vehicle_shop]:
         if is_instance_valid(desk) and bool(desk.get("visible")):
             return true
@@ -16052,3 +16087,143 @@ func _story_choice(choice: String) -> void:
     _run_save()
     _refresh_ui()
     _story_present("HASHWIRE • YOUR PEOPLE", note, [{"label": "BACK TO JOURNAL", "call": Callable(self, "_story_open")}])
+
+# ==========================================================================
+# Fishing: a quiet hour by the water (systems/fishing.gd has the rules,
+# scripts/fishing_spot.gd plays it, on this map and on the region maps)
+# ==========================================================================
+
+const FISHING = preload("res://systems/fishing.gd")
+const FISHING_SPOT = preload("res://scripts/fishing_spot.gd")
+const FISHING_DESK = preload("res://scripts/fishing_desk.gd")
+var fishing: Node
+var fishing_desk: CanvasLayer
+var fishing_steer := false
+
+## Rods, bait and the fish log, kept with the player's record in the save.
+func fishing_state() -> Dictionary:
+    return FISHING.state_of(player)
+
+func fishing_buy_rod(id: String) -> String:
+    var r := FISHING.rod(id)
+    if r.is_empty():
+        return "No such rod."
+    var s := fishing_state()
+    if id in s["rods"]:
+        return "You already own the %s." % String(r["name"])
+    var price := float(r["price"])
+    if float(player.get("cash", 0.0)) < price:
+        return "The %s costs $%d." % [String(r["name"]), int(price)]
+    player["cash"] = float(player["cash"]) - price
+    (s["rods"] as Array).append(id)
+    s["rod"] = id
+    _refresh_ui()
+    return "Bought the %s for $%d. Walk up to any water and press F." % [String(r["name"]), int(price)]
+
+func fishing_use_rod(id: String) -> String:
+    var s := fishing_state()
+    if not id in s["rods"]:
+        return "You don't own that rod."
+    s["rod"] = id
+    return "The %s is in your hands." % String(FISHING.rod(id)["name"])
+
+func fishing_use_bait(id: String) -> String:
+    fishing_state()["bait"] = String(FISHING.bait(id)["id"])
+    return "%s on the hook." % String(FISHING.bait(id)["name"])
+
+func fishing_hour() -> float:
+    return GameClock.hour_of(clock_now())
+
+## Writes a catch in the log. A legend makes the news the first time.
+func fishing_log_catch(caught: Dictionary, water: String) -> Dictionary:
+    var out := FISHING.record(fishing_state(), caught, elapsed_campaign_days, water)
+    var sp := FISHING.species(String(caught["id"]))
+    if bool(out["first"]) and int(sp["rarity"]) == FISHING.LEGEND:
+        _rgn_news("GONE FISHING: %s of %s landed the %s at %s, and let it go again." % [String(player.get("person_name", "The boss")), String(player["name"]),
+            String(sp["name"]), String(FISHING.WATERS[water]["name"]).replace("The ", "the ")])
+    return out
+
+func _shop_rod_entries() -> Array:
+    var out: Array = []
+    var s := fishing_state()
+    var cash := float(player.get("cash", 0.0))
+    for r in FISHING.RODS:
+        var id := String(r["id"])
+        var own: bool = id in s["rods"]
+        var using := own and String(s["rod"]) == id
+        var actions: Array = []
+        if not own:
+            actions.append({"label": "BUY", "op": "rod_buy", "arg": 0, "enabled": cash >= float(r["price"])})
+        elif not using:
+            actions.append({"label": "USE THIS ROD", "op": "rod_use", "arg": 0, "enabled": true})
+        out.append({"key": "rod:" + id, "kind": "rod", "id": id, "cat": "LEISURE", "name": String(r["name"]), "price": float(r["price"]),
+            "art": "rod_" + id, "tag": "For fishing: press F by any water", "specs": [
+                ["Line takes", "%d%% pull" % roundi(float(r["forgive"]) * 100.0)], ["Reel speed", "%d%%" % roundi(float(r["reel"]) * 100.0)],
+                ["Time to answer a bite", "%.1f seconds" % float(r["hook"])], ["Rare fish", "%.1f× as likely" % float(r["luck"])]],
+            "desc": String(r["blurb"]) + " Fishing is a pastime: every fish goes back, and the company never notices.", "lock": "", "needs": "",
+            "next": "Six waters to try: the beaches here, the harbour, the lake, the river, the reservoir and the ice.",
+            "owned": ("Yours, and in your hands." if using else "Yours.") if own else "Not owned.", "owned_count": 1 if own else 0, "actions": actions})
+    return out
+
+func fishing_open_box(tab: String = "") -> void:
+    if not is_instance_valid(fishing_desk):
+        fishing_desk = FISHING_DESK.new()
+        add_child(fishing_desk)
+        fishing_desk.call("setup", self)
+        fishing_desk.visibility_changed.connect(func() -> void:
+            if is_instance_valid(fishing):
+                fishing.retackle())
+    fishing_desk.call("open", tab)
+
+# -- this map as the host of scripts/fishing_spot.gd ------------------------
+
+const FISHING_FEET := Vector2(0.0, 43.0)
+
+func fishing_world() -> Node:
+    return self
+
+func fishing_foot() -> Vector2:
+    return rep_pos + FISHING_FEET
+
+func fishing_facing() -> String:
+    return rep_facing
+
+func fishing_place(foot: Vector2, facing: String) -> void:
+    _stop_walking()
+    _cancel_pending_interaction()
+    rep_pos = foot - FISHING_FEET
+    rep_facing = facing
+
+func fishing_water_at(point: Vector2) -> String:
+    if not Rect2(Vector2.ZERO, WORLD_SIZE).has_point(point):
+        return ""
+    return "sea" if int(art_cells.get(Vector2i((point / ART_TILE_SIZE).floor()), TILE_GRASS)) == TILE_WATER else ""
+
+func fishing_can_stand(foot: Vector2) -> bool:
+    # Within the walker's own bounds (_walk). The grid goes by the middle of the
+    # body; south of the sea the seat puts that over the water, on dry feet.
+    var bounds := Rect2(Vector2(70.0, 120.0), WORLD_SIZE - Vector2(140.0, 190.0))
+    return grid_nav != null and bounds.has_point(foot - FISHING_FEET) \
+        and (grid_nav.world_is_walkable(foot - FISHING_FEET) or grid_nav.world_is_walkable(foot))
+
+func fishing_free() -> bool:
+    return run_ready and not _v228_desk_open() and not someone_talking() and not _negotiation_is_active() \
+        and not (is_instance_valid(fishing_desk) and fishing_desk.visible and not (is_instance_valid(fishing) and fishing.active())) \
+        and not (is_instance_valid(rgn_world_map) and rgn_world_map.visible) and not SceneManager.is_transitioning()
+
+func fishing_atlas() -> Texture2D:
+    return v165_player_display
+
+func fishing_say(text: String) -> void:
+    _rgn_toast(text)
+
+func _fishing_process(delta: float) -> void:
+    if not run_ready:
+        return
+    if fishing == null:
+        fishing = FISHING_SPOT.new()
+        add_child(fishing)
+        fishing.setup(self)
+    if is_instance_valid(fishing_desk) and fishing_desk.visible:
+        return
+    fishing.advance(delta, fishing_steer)

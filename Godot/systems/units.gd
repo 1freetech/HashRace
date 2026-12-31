@@ -9,6 +9,8 @@ extends RefCounted
 const CFG_PATH := "user://hashrace_settings.cfg"
 const KM_PER_MI := 1.609344
 const HA_PER_ACRE := 0.404686
+const CM_PER_IN := 2.54
+const KG_PER_LB := 0.45359237
 
 static var _loaded := false
 static var _imperial := false
@@ -62,6 +64,16 @@ static func temperature(c: float, decimals: int = 0) -> String:
 static func land(acres: float, decimals: int = 1) -> String:
     var fmt := "%." + str(decimals) + "f %s"
     return fmt % [acres, "acres"] if imperial() else fmt % [acres * HA_PER_ACRE, "ha"]
+
+## A length held in centimetres: "41.5 cm" or "16.3 in".
+static func length(cm: float, decimals: int = 1) -> String:
+    var fmt := "%." + str(decimals) + "f %s"
+    return fmt % [cm / CM_PER_IN, "in"] if imperial() else fmt % [cm, "cm"]
+
+## A weight held in kilograms: "0.85 kg" or "1.87 lb".
+static func mass(kg: float) -> String:
+    var v := kg / KG_PER_LB if imperial() else kg
+    return ("%.2f %s" if v < 10.0 else "%.1f %s") % [v, "lb" if imperial() else "kg"]
 
 ## The land unit as a noun after "per" or "/": "acre" or "hectare".
 static func land_unit() -> String:
