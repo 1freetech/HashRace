@@ -19,6 +19,7 @@ const OilPumpjackArt = preload("res://scripts/oil_pumpjack.gd")
 const PortScenery = preload("res://scripts/port_scenery.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
+const CityScenery = preload("res://scripts/city_scenery.gd")
 const FrontierScenery = preload("res://scripts/frontier_scenery.gd")
 const HubScenery = preload("res://scripts/hub_scenery.gd")
 const Corner = preload("res://scripts/corner_catalog.gd")
@@ -375,12 +376,14 @@ func _build_set_dressing() -> void:
                     d["vis"] = ffp["vis"]
                     d["shadow"] = ffp["shadow"]
                     d["sort"] = ffp["sort"]
-                elif PortScenery.KINDS.has(dkind) or GridScenery.KINDS.has(dkind) or RidgeScenery.KINDS.has(dkind):
+                elif PortScenery.KINDS.has(dkind) or GridScenery.KINDS.has(dkind) or RidgeScenery.KINDS.has(dkind) or CityScenery.KINDS.has(dkind):
                     var fp: Dictionary = {}
                     if PortScenery.KINDS.has(dkind):
                         fp = PortScenery.footprint(d)
                     elif GridScenery.KINDS.has(dkind):
                         fp = GridScenery.footprint(d)
+                    elif CityScenery.KINDS.has(dkind):
+                        fp = CityScenery.footprint(d)
                     else:
                         fp = RidgeScenery.footprint(d)
                     for s in fp["solids"]:
@@ -452,7 +455,7 @@ func _build_set_dressing() -> void:
                 props.append({"kind": "tree", "base": base, "tree_kind": kind, "texture": Scenery.scenery_texture(kind, (h / 7) % 3), "plot": plot, "lot": on_lot})
                 if kind <= 2:
                     _add_solid(Rect2(base - Vector2(10.0, 14.0), Vector2(20.0, 16.0)), base)
-            elif not in_forest and roll > 0.985:
+            elif not in_forest and roll > 0.985 and not bool(layout.get("paved", false)):
                 var small := 3 if h % 4 != 0 else 4
                 props.append({"kind": "tree", "base": base, "tree_kind": small, "texture": Scenery.scenery_texture(small, (h / 7) % 3), "plot": plot, "lot": on_lot})
 
@@ -762,6 +765,8 @@ func _decor_footprint(d: Dictionary) -> Dictionary:
         return GridScenery.footprint(d)
     if RidgeScenery.KINDS.has(kind):
         return RidgeScenery.footprint(d)
+    if CityScenery.KINDS.has(kind):
+        return CityScenery.footprint(d)
     if FrontierScenery.KINDS.has(kind):
         return FrontierScenery.footprint(d)
     return {}
@@ -2412,6 +2417,8 @@ func _draw_prop(p: Dictionary) -> void:
                     d["sector"] = String(info.get("sector", ""))
                     d["signed"] = bool(info.get("signed", false))
                 RidgeScenery.draw(self, d, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font)
+            elif CityScenery.KINDS.has(String(p["kind"])):
+                CityScenery.draw(self, p, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font)
 
 ## Live text for the Grid & Government boards. "market": the power price
 ## now, cycling through what each frontier biome pays, and the player's
