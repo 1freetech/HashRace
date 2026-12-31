@@ -70,11 +70,14 @@ var rgn_leased_miners: int = 0
 # Small helpers
 # ---------------------------------------------------------------------------
 
+## Every signed partner with this perk counts: multipliers (fallback 1.0)
+## multiply, bonuses (fallback 0.0) add up.
 func _rgn_perk(perk: String, fallback: float) -> float:
+    var out := fallback
     for p in RGN_CORNER.TECH_PARTNERS:
         if String(p["perk"]) == perk and rgn_tech.has(String(p["id"])):
-            return float(p["value"])
-    return fallback
+            out = out * float(p["value"]) if fallback == 1.0 else out + float(p["value"])
+    return out
 
 func _rgn_company() -> String:
     var n := String(player.get("name", ""))
@@ -491,7 +494,7 @@ func rgn_order_grid(i: int) -> String:
             var order: Dictionary = o
             if String(order.get("kind", "")) == "grid" and int(order.get("site_idx", -1)) == i:
                 order["days_left"] = float(order["days_left"]) * lead
-                msg += " Rapid Interconnect cuts the wait to %d days." % int(ceil(float(order["days_left"])))
+                msg += " Your grid partners cut the wait to %d days." % int(ceil(float(order["days_left"])))
     return msg
 
 # ---------------------------------------------------------------------------
@@ -503,8 +506,13 @@ func _rgn_market_power() -> float:
 
 func _rgn_site_power(i: int) -> float:
     var p := super._rgn_site_power(i)
-    if String(RGN_REGIONS.site_def(i).get("id", "")) == "flare":
+    var site_id := String(RGN_REGIONS.site_def(i).get("id", ""))
+    if site_id == "flare":
         p *= _rgn_perk("flare", 1.0)
+    # Westlands partners cut power on their own parcels only.
+    for tp in RGN_CORNER.TECH_PARTNERS:
+        if String(tp["perk"]) == "site_power" and rgn_tech.has(String(tp["id"])) and (tp.get("sites", []) as Array).has(site_id):
+            p *= float(tp["value"])
     return p
 
 ## Rented pods pay power at their facility's price; hosted miners pay the
@@ -610,6 +618,28 @@ func rgn_region_status(region_id: String) -> String:
                 if bool((rgn_sites[i] as Dictionary)["claimed"]):
                     lots += 1
             return "%d/%d tech partners • %d lots yours" % [rgn_tech_signed_in(region_id), total, lots]
+        "cascade", "caldera", "oldstation", "sunbasin", "gashub", "landfill", "ironworks", "polytech":
+            var ids2: Array = RGN_REGIONS.sites_in(region_id)
+            var mine := 0
+            var live := 0.0
+            for i in ids2:
+                if bool((rgn_sites[i] as Dictionary)["claimed"]):
+                    mine += 1
+                live += rgn_site_mw(i, false)
+            var parts := 0
+            var signed := 0
+            for p in RGN_CORNER.TECH_PARTNERS:
+                if String(p["hub"]) == region_id:
+                    parts += 1
+                    if rgn_tech.has(String(p["id"])):
+                        signed += 1
+            var text := "%d/%d sites yours • %s live" % [mine, ids2.size(), RGN_SITES.format_mw(live)]
+            return text + (" • partner %s" % ("signed" if signed >= parts else "open") if parts > 0 else "")
+        "neonheights", "neoncore", "neonfoundry":
+            var info: Dictionary = call("metro_talent_info", region_id)
+            return "%d/%d tech partners • %d local free agents" % [int(info["signed"]), int(info["partners"]), int(info["local"])]
+        "westgate":
+            return "Stock %s • %d in the league" % ["listed" if bool((player.get("stock", {}) as Dictionary).get("public", false)) else "private", rivals.size() + 1]
         "southeast":
             var out := 0
             for i in range(rgn_sites.size()):
@@ -619,7 +649,7 @@ func rgn_region_status(region_id: String) -> String:
     return super.rgn_region_status(region_id)
 
 func rgn_region_alerts(region_id: String) -> int:
-    if RGN_REGIONS.CORNERS.has(region_id):
+    if RGN_REGIONS.is_hub(region_id):
         var n := 0
         for i in RGN_REGIONS.sites_in(region_id):
             for m in (rgn_sites[i] as Dictionary)["modules"]:

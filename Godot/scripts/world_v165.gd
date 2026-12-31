@@ -3570,6 +3570,10 @@ func _run_setup() -> void:
         for key in RUN_FIELDS:
             if saved.has(key):
                 set(key, saved[key])
+        # A save from before the Westlands has fewer sites: the new
+        # parcels start unclaimed.
+        while rgn_sites.size() < RGN_REGIONS.site_count():
+            rgn_sites.append(_rgn_blank_site(rgn_sites.size()))
         run_goal = String(saved.get("run_goal", "survive"))
         run_market = String(saved.get("run_market", "bull"))
         run_region = String(saved.get("run_region", "center"))
@@ -6135,6 +6139,7 @@ func _fr_refill_market(quality_boost: float = 0.0, extra: int = 0) -> void:
         guard += 1
         var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), "", franchise_rng.randi_range(22, 48), quality)
         _fr_to_market(emp, "between jobs", "", "", 10.0, 50.0)
+    _metro_new_class()
 
 # -- player actions (the panel calls these) -----------------------------------------
 
@@ -6261,6 +6266,92 @@ func franchise_scout() -> String:
     _fr_refill_market(0.1, 3)
     _refresh_ui()
     return "Scouts brought in 3 new free agents."
+
+# -- Neon Bay talent: each district's graduates join the free-agent market ----------
+
+const RGN_METRO = preload("res://scripts/metro_catalog.gd")
+
+## What a district's talent center offers right now.
+func metro_talent_info(region_id: String) -> Dictionary:
+    var t: Dictionary = RGN_METRO.TALENT.get(region_id, {})
+    if t.is_empty():
+        return {}
+    var ids := RGN_METRO.partners(region_id)
+    var signed := rgn_tech_signed_in(region_id)
+    var local := 0
+    for emp in franchise.get("prospects", []):
+        if String((emp as Dictionary).get("metro", "")) == region_id:
+            local += 1
+    var fairs: Dictionary = franchise.get("metro_fairs", {})
+    var wait := maxf(0.0, float(fairs.get(region_id, -1000.0)) + RGN_METRO.FAIR_DAYS - elapsed_campaign_days)
+    var names: Array = []
+    for spec in t["specialties"]:
+        names.append(String(FStaff.SPECIALTIES[String(spec)]["name"]))
+    return {"school": String(t["school"]), "pitch": String(t["pitch"]), "specialties": t["specialties"], "specialty_names": names,
+        "partners": ids.size(), "signed": signed, "local": local, "wait_days": wait,
+        "cost": metro_fair_cost(), "quality": _metro_quality(region_id), "size": RGN_METRO.FAIR_SIZE}
+
+func metro_fair_cost() -> float:
+    return 50000.0 * float(1 + int(_fr_company("player").get("facility", 0))) if not franchise.is_empty() else 50000.0
+
+## Partners in the district bring better graduates: every signed partner
+## is another company training people there.
+func _metro_quality(region_id: String) -> float:
+    return clampf(0.42 + 0.035 * float(rgn_tech_signed_in(region_id)), 0.3, 0.8)
+
+## One local graduate of the district, onto the free-agent market.
+func _metro_graduate(region_id: String, origin: String, quality: float) -> Dictionary:
+    var t: Dictionary = RGN_METRO.TALENT[region_id]
+    var specs: Array = t["specialties"]
+    var spec := String(specs[franchise_rng.randi_range(0, specs.size() - 1)])
+    var emp := FStaff.generate(franchise_rng, _fr_next_id(), franchise_year(), spec, franchise_rng.randi_range(22, 30), quality)
+    emp["metro"] = region_id
+    emp["school"] = String(t["school"])
+    emp["degree"] = String(FContracts.DEGREES.get(spec, "B.S."))
+    _fr_to_market(emp, origin, "", "", 20.0, 60.0)
+    return emp
+
+## HOLD A JOB FAIR: four local graduates in the district's fields join
+## free agency. Once a month per district.
+func metro_job_fair(region_id: String) -> String:
+    franchise_ensure()
+    var info := metro_talent_info(region_id)
+    if info.is_empty() or franchise.is_empty():
+        return "No talent center here."
+    if float(info["wait_days"]) > 0.0:
+        return "The next job fair here is in %d days." % int(ceil(float(info["wait_days"])))
+    var cost := float(info["cost"])
+    if float(player.get("cash", 0.0)) < cost:
+        return "A job fair costs %s." % _rgn_money(cost)
+    player["cash"] = float(player["cash"]) - cost
+    var fairs: Dictionary = franchise.get("metro_fairs", {})
+    fairs[region_id] = elapsed_campaign_days
+    franchise["metro_fairs"] = fairs
+    var name := String(RGN_REGIONS.region(region_id).get("name", region_id)).capitalize()
+    var who: Array = []
+    for k in range(RGN_METRO.FAIR_SIZE):
+        var emp := _metro_graduate(region_id, "%s job fair" % name, float(info["quality"]) + 0.05)
+        who.append("%s (%s)" % [String(emp["name"]), String(FStaff.SPECIALTIES[String(emp["specialty"])]["name"]).to_lower()])
+    _refresh_ui()
+    return "JOB FAIR in %s: %s joined the free-agent market. Sign them under FREE AGENTS." % [name, ", ".join(who)]
+
+## Every new year each district's class graduates: one free agent per
+## district, plus one for every five partners you signed there.
+func _metro_new_class() -> void:
+    if franchise.is_empty():
+        return
+    var year := franchise_year()
+    if int(franchise.get("metro_year", 0)) >= year:
+        return
+    var first := not franchise.has("metro_year")
+    franchise["metro_year"] = year
+    for region_id in RGN_METRO.IDS:
+        var n := 1 + int(rgn_tech_signed_in(String(region_id)) / 5)
+        if first:
+            n = 1
+        var name := String(RGN_REGIONS.region(String(region_id)).get("name", region_id)).capitalize()
+        for k in range(n):
+            _metro_graduate(String(region_id), "%s graduate" % name, _metro_quality(String(region_id)))
 
 # -- league tables for the panel -------------------------------------------------------
 
