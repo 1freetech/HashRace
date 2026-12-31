@@ -1039,6 +1039,7 @@ static func _hosting_layout() -> Dictionary:
         "pavement": [{"rect": apron, "kind": "concrete"}, {"rect": court, "kind": "asphalt"},
             {"rect": Rect2(2428.0, 812.0, 68.0, road_y - walk - 812.0), "kind": "asphalt"}],
         "quay": [Rect2(bay_x, quay_y, w - bay_x, 14.0)],
+        "water_sea": 0.7,
         "water": [Rect2(bay_x, -200.0, w - bay_x, quay_y + 200.0)],
         "forest": [Rect2(0.0, -112.0, lane_x - 40.0, 260.0), Rect2(lane_x + road + 40.0, -112.0, bay_x - lane_x - road - 80.0, 200.0),
             Rect2(0.0, 2290.0, w, 200.0), Rect2(3480.0, 1240.0, 120.0, 1000.0)],

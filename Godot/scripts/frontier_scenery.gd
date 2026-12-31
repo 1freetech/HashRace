@@ -11,6 +11,7 @@ extends RefCounted
 
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const WaterArt = preload("res://scripts/water_art.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const KINDS: Array = ["barn", "silo", "farmhouse", "windpump", "cow", "hay", "tractor", "combine", "rail_fence",
 	"powerhouse", "bridge", "dam", "cabin", "canoe", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
@@ -128,7 +129,7 @@ static func footprint(d: Dictionary) -> Dictionary:
 			sort = FLAT
 		"dam":
 			var r: Rect2 = d["rect"]
-			vis = r.grow_individual(80.0, 10.0, 20.0, 10.0)
+			vis = r.grow_individual(80.0, 10.0, 80.0, 10.0)
 			sort = r.end.y
 		"cabin":
 			var w := float(d.get("w", 190.0))
@@ -224,7 +225,7 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 		"bridge":
 			draw_bridge(canvas, d["rect"])
 		"dam":
-			draw_dam(canvas, d["rect"], t)
+			draw_dam(canvas, d["rect"], t, d.get("spill", Rect2()))
 		"cabin":
 			draw_cabin(canvas, p, float(d.get("w", 190.0)), bool(d.get("snowy", false)), bool(d.get("woodpile", true)), t, sd)
 		"canoe":
@@ -766,26 +767,42 @@ static func draw_bridge(canvas: CanvasItem, r: Rect2) -> void:
 	for ey: float in [r.position.y, r.end.y - 6.0]:
 		canvas.draw_rect(Rect2(Vector2(r.position.x - 12.0, ey), Vector2(r.size.x + 24.0, 6.0)), Color("a9a49a"), true)
 
-## A concrete dam across the river: the crest walkway with its railings,
-## four spillway gates letting white water down the face, and the foam and
-## ripples spreading below it. r is the crest (narrow, spanning the river).
-static func draw_dam(canvas: CanvasItem, r: Rect2, t: float) -> void:
-	var face := Rect2(Vector2(r.position.x - 26.0, r.position.y), Vector2(26.0, r.size.y))
-	canvas.draw_rect(face, Color("9d998e"), true)
+## A concrete dam across the river: the crest walkway with its railings and
+## the spillway gates letting white water down the face, with the spray above
+## the churning water below (region_water.gdshader). r is the crest (narrow,
+## spanning the river). The water falls to the left along the whole crest, or,
+## when spill names a river that starts on the right, only into that river.
+static func draw_dam(canvas: CanvasItem, r: Rect2, t: float, spill: Rect2 = Rect2()) -> void:
+	var to_right := spill.size.y > 0.0
+	var s := 1.0 if to_right else -1.0
+	var y0 := maxf(r.position.y, spill.position.y - 8.0) if to_right else r.position.y
+	var y1 := minf(r.end.y, spill.end.y + 8.0) if to_right else r.end.y
+	var face := Rect2(Vector2(r.end.x if to_right else r.position.x - 26.0, y0), Vector2(26.0, y1 - y0))
+	canvas.draw_rect(face, Color("8f8b80"), true)
+	canvas.draw_rect(Rect2(Vector2(face.position.x if to_right else face.end.x - 4.0, y0), Vector2(4.0, face.size.y)), Color("6f6b62"), true)
 	var gates := 4
+	var step := floorf(t * WaterArt.FPS) / WaterArt.FPS
 	for k in range(gates):
-		var gy := r.position.y + 10.0 + float(k) * (r.size.y - 20.0) / float(gates)
-		var gh := (r.size.y - 20.0) / float(gates) - 8.0
+		var gy := roundf(y0 + 10.0 + float(k) * (face.size.y - 20.0) / float(gates))
+		var gh := roundf((face.size.y - 20.0) / float(gates)) - 6.0
 		var sheet := Rect2(Vector2(face.position.x, gy), Vector2(face.size.x, gh))
-		canvas.draw_rect(sheet, Color("d8eef6"), true)
-		var sy := sheet.position.y + fmod(t * 30.0 + float(k) * 7.0, 8.0)
-		while sy < sheet.end.y:
-			canvas.draw_rect(Rect2(Vector2(sheet.position.x, sy), Vector2(sheet.size.x, 2.0)), Color("ffffff"), true)
-			sy += 8.0
-		for j in range(6):
-			var f := fmod(t * 0.7 + float(j) / 6.0 + float(k) * 0.21, 1.0)
-			var c := Vector2(face.position.x - 6.0 - f * 46.0, sheet.get_center().y + sin(float(j) * 2.1 + float(k)) * gh * 0.4)
-			_ellipse(canvas, c, 7.0 + f * 8.0, 4.0 + f * 3.0, Color(1.0, 1.0, 1.0, 0.55 * (1.0 - f)))
+		canvas.draw_rect(sheet, Color("a9d3e2"), true)
+		# Threads of water racing down the sheet, whitest where they land.
+		for row in range(int(gh / 2.0)):
+			var h := _hash(row, k, 73)
+			var x := fmod(step * (58.0 + float(h % 30)) + float(h % 52), 52.0) - 26.0
+			var from := clampf(x, 0.0, 26.0)
+			var to := clampf(x + 16.0 + float(h % 12), 0.0, 26.0)
+			if to > from:
+				var at := sheet.position.x + (from if to_right else 26.0 - to)
+				canvas.draw_rect(Rect2(Vector2(roundf(at), gy + float(row) * 2.0), Vector2(roundf(to - from), 2.0)), Color("f4fbfd") if h % 3 > 0 else Color("d8eef6"), true)
+		canvas.draw_rect(Rect2(Vector2(sheet.position.x if to_right else sheet.end.x - 3.0, gy), Vector2(3.0, gh)), Color("6fa9bf"), true)
+		# Spray drifting off the foot of the fall.
+		for j in range(3):
+			var f := fmod(t * 0.45 + float(j) / 3.0 + float(k) * 0.21, 1.0)
+			var foot := face.end.x if to_right else face.position.x
+			var c := Vector2(foot + s * (2.0 + f * 26.0), sheet.get_center().y + sin(float(j) * 2.1 + float(k)) * gh * 0.4 - f * 8.0)
+			_ellipse(canvas, c, 6.0 + f * 9.0, 4.0 + f * 5.0, Color(0.96, 0.99, 1.0, 0.34 * (1.0 - f)))
 	canvas.draw_rect(r, Color("c9c4b6"), true)
 	canvas.draw_rect(Rect2(r.position, Vector2(4.0, r.size.y)), Color("8d887c"), true)
 	canvas.draw_rect(Rect2(Vector2(r.end.x - 4.0, r.position.y), Vector2(4.0, r.size.y)), Color("a9a49a"), true)
@@ -898,6 +915,7 @@ static func draw_canoe(canvas: CanvasItem, base: Vector2, t: float, sd: int) -> 
 	for k in range(2):
 		var f := fmod(t * 0.6 + float(k) * 0.5, 1.0)
 		canvas.draw_line(p + Vector2(-s * (50.0 + f * 40.0), -2.0 + f * 3.0), p + Vector2(-s * (70.0 + f * 50.0), -1.0 + f * 6.0), Color(0.85, 0.93, 0.97, 0.5 * (1.0 - f)), 1.0)
+	WaterArt.reflect(canvas, p.x - 44.0, p.x + 44.0, p.y - 2.0, [[Color("c8402e"), 10.0], [Color("2f5a2a"), 14.0]], t, 0.50)
 	var hull := PackedVector2Array([p + Vector2(-56.0, -12.0), p + Vector2(56.0, -12.0), p + Vector2(44.0, -2.0), p + Vector2(-44.0, -2.0)])
 	canvas.draw_colored_polygon(hull, Color("c8402e"))
 	canvas.draw_rect(Rect2(p + Vector2(-50.0, -12.0), Vector2(100.0, 3.0)), Color("e8763a"), true)

@@ -353,7 +353,7 @@ static func _cascade() -> Dictionary:
     var lake := Rect2(-10.0, -200.0, 1340.0, 640.0)
     var river := Rect2(1374.0, 300.0, SIZE.x - 1364.0, 96.0)
     var dam := Rect2(1330.0, -40.0, 44.0, 470.0)
-    decor.append({"kind": "dam", "pos": Vector2(dam.position.x + 22.0, dam.end.y), "rect": dam})
+    decor.append({"kind": "dam", "pos": Vector2(dam.position.x + 22.0, dam.end.y), "rect": dam, "spill": river})
     decor.append({"kind": "powerhouse", "pos": Vector2(1580.0, 640.0), "w": 300.0, "name": "CASCADE HYDRO  •  1,200 MW", "intake": Vector2(dam.end.x, 420.0)})
     decor.append({"kind": "gantry", "pos": Vector2(2000.0, 700.0), "span": 300.0, "h": 150.0, "drop": 710.0})
     decor.append({"kind": "transformer", "pos": Vector2(1900.0, 840.0), "level": 2})
@@ -367,6 +367,7 @@ static func _cascade() -> Dictionary:
     _board(decor, 1220.0, 1000.0, "land", "CASCADE DAM  •  LAND", Color("6fd3ff"))
     _stake_parcels(decor, CASCADE)
     lay["water"] = [lake, river]
+    lay["water_flow"] = [Vector2.ZERO, Vector2(28.0, 0.0)]
     lay["water_avoid"] = [lake.grow(30.0), river.grow(30.0)]
     lay["lines"] = [line]
     lay["forest"] = (lay["forest"] as Array) + [Rect2(2300.0, 420.0, 1300.0, 160.0), Rect2(3400.0, 1240.0, 200.0, 1000.0)]

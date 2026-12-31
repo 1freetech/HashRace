@@ -8,6 +8,7 @@ extends RefCounted
 
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const WaterArt = preload("res://scripts/water_art.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
 const TANK_TEX: Texture2D = preload("res://art/energy/fuel_tank_atlas.png")
@@ -481,12 +482,8 @@ static func draw_ship(canvas: CanvasItem, r: Rect2, t: float, font: Font, ship_n
 	var x0 := r.position.x
 	var x1 := r.end.x
 	var deck := wl - 104.0
-	# Reflection and the slap of water along the hull.
-	canvas.draw_rect(Rect2(Vector2(x0 + 24.0, wl), Vector2(r.size.x - 84.0, 22.0)), Color(0.04, 0.10, 0.16, 0.35), true)
-	var fx := x0 + 30.0 + fmod(t * 9.0, 40.0)
-	while fx < x1 - 70.0:
-		canvas.draw_rect(Rect2(Vector2(roundf(fx), wl + 1.0), Vector2(14.0, 2.0)), Color(0.85, 0.92, 0.96, 0.5), true)
-		fx += 40.0
+	# The hull mirrored in the harbour: boot-top, white line, dark plating.
+	WaterArt.reflect(canvas, x0 + 22.0, x1 - 64.0, wl, [[Color("9a2a22"), 18.0], [Color("d8dde0"), 4.0], [Color("1f2c3d"), 56.0]], t, 0.62)
 	# Mooring lines (behind the hull).
 	if quay_y > 0.0:
 		for line: Array in [[Vector2(x0 + 14.0, deck + 4.0), Vector2(x0 - 40.0, quay_y + 6.0)], [Vector2(x0 + 40.0, deck + 2.0), Vector2(x0 + 120.0, quay_y + 6.0)],
@@ -496,6 +493,7 @@ static func draw_ship(canvas: CanvasItem, r: Rect2, t: float, font: Font, ship_n
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(x0, deck), Vector2(x1, deck - 8.0), Vector2(x1 - 64.0, wl), Vector2(x0 + 22.0, wl)]), Color("1f2c3d"))
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(x0 + 16.0, wl - 18.0), Vector2(x1 - 54.0, wl - 18.0), Vector2(x1 - 64.0, wl), Vector2(x0 + 22.0, wl)]), Color("9a2a22"))
 	canvas.draw_line(Vector2(x0 + 16.0, wl - 19.0), Vector2(x1 - 53.0, wl - 19.0), Color("d8dde0"), 2.0)
+	WaterArt.slap(canvas, x0 + 22.0, x1 - 66.0, wl - 2.0, t, 3)
 	var sx := x0 + 60.0
 	while sx < x1 - 100.0:
 		canvas.draw_line(Vector2(sx, deck + 6.0), Vector2(sx, wl - 21.0), Color("2a3a4e"), 1.0)
@@ -1063,6 +1061,9 @@ static func draw_lighthouse(canvas: CanvasItem, base: Vector2, t: float) -> void
 	var beam_col := Color(1.0, 0.95, 0.7, 0.10 + 0.08 * absf(cos(a)))
 	if sin(a) < 0.0:
 		canvas.draw_colored_polygon(beam, beam_col)
+	# The tower mirrored in the harbour on this side of the breakwater.
+	WaterArt.reflect(canvas, p.x - 19.0, p.x + 19.0, p.y + 14.0,
+		[[Color("6d6f6a"), 10.0], [Color("c8402e"), 28.0], [Color("f2f0ea"), 28.0], [Color("c8402e"), 28.0], [Color("f2f0ea"), 28.0], [Color("c8402e"), 28.0]], t, 0.50)
 	# Rocks of the breakwater at its foot.
 	for k in range(7):
 		var hk := _hash(k, 5, 47)
@@ -1108,7 +1109,7 @@ static func draw_wagons(canvas: CanvasItem, base: Vector2, count: int, sd: int) 
 static func draw_buoy(canvas: CanvasItem, base: Vector2, red: bool, t: float) -> void:
 	var p := (base + Vector2(0.0, sin(t * 1.6 + base.x * 0.01) * 2.0)).round()
 	var col := Color("c8402e") if red else Color("2f8a4a")
-	canvas.draw_rect(Rect2(p + Vector2(-13.0, -2.0), Vector2(26.0, 5.0)), Color(0.04, 0.1, 0.16, 0.4), true)
+	WaterArt.reflect(canvas, p.x - 9.0, p.x + 9.0, p.y, [[col, 12.0], [Color("f2f0ea"), 4.0], [col, 16.0]], t + base.x, 0.55)
 	canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-11.0, 0.0), p + Vector2(11.0, 0.0), p + Vector2(5.0, -26.0), p + Vector2(-5.0, -26.0)]), col)
 	canvas.draw_rect(Rect2(p + Vector2(-9.0, -12.0), Vector2(18.0, 4.0)), Color("f2f0ea"), true)
 	canvas.draw_rect(Rect2(p + Vector2(-2.0, -34.0), Vector2(4.0, 8.0)), Color("3a3f44"), true)
@@ -1118,7 +1119,7 @@ static func draw_buoy(canvas: CanvasItem, base: Vector2, red: bool, t: float) ->
 ## Harbour tug: red hull, tyre fenders, white wheelhouse.
 static func draw_tug(canvas: CanvasItem, base: Vector2, t: float) -> void:
 	var p := base.round() + Vector2(0.0, roundf(sin(t * 1.2) * 1.5))
-	canvas.draw_rect(Rect2(p + Vector2(-66.0, 0.0), Vector2(124.0, 10.0)), Color(0.04, 0.10, 0.16, 0.35), true)
+	WaterArt.reflect(canvas, p.x - 62.0, p.x + 56.0, p.y, [[Color("c8402e"), 28.0], [Color("2b2f33"), 8.0], [Color("1f3a4e"), 16.0]], t, 0.58)
 	canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-70.0, -30.0), p + Vector2(72.0, -36.0), p + Vector2(56.0, 0.0), p + Vector2(-62.0, 0.0)]), Color("c8402e"))
 	canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-70.0, -30.0), p + Vector2(72.0, -36.0), p + Vector2(70.0, -28.0), p + Vector2(-69.0, -22.0)]), Color("2b2f33"))
 	for k in range(4):
@@ -1130,6 +1131,7 @@ static func draw_tug(canvas: CanvasItem, base: Vector2, t: float) -> void:
 	canvas.draw_rect(Rect2(p + Vector2(-44.0, -60.0), Vector2(12.0, 28.0)), Color("ff7a1a"), true)
 	canvas.draw_rect(Rect2(p + Vector2(-44.0, -60.0), Vector2(12.0, 5.0)), Color("15181a"), true)
 	canvas.draw_rect(Rect2(p + Vector2(-2.0, -92.0), Vector2(3.0, 20.0)), Color("d8dcdc"), true)
+	WaterArt.slap(canvas, p.x - 62.0, p.x + 56.0, p.y - 1.0, t, 5)
 
 ## A few gulls wheeling over the harbour.
 static func draw_gulls(canvas: CanvasItem, center: Vector2, t: float, sd: int) -> void:

@@ -10,6 +10,7 @@ extends RefCounted
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const WaterArt = preload("res://scripts/water_art.gd")
 
 const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "boat", "ducks",
 	"reeds", "lily", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
@@ -843,6 +844,7 @@ static func draw_boat(canvas: CanvasItem, base: Vector2, t: float, col: Color, s
 		var f := fmod(t * 0.5 + float(k) / 3.0, 1.0)
 		_ellipse_ring(canvas, p + Vector2(-s * (54.0 + f * 40.0), 2.0), 14.0 + f * 22.0, 3.0 + f * 4.0, Color(0.85, 0.93, 0.97, 0.45 * (1.0 - f)), 1.0, 16)
 	_ellipse(canvas, p + Vector2(0.0, 3.0), 60.0, 7.0, Color(0.04, 0.14, 0.24, 0.32))
+	WaterArt.reflect(canvas, p.x - 48.0, p.x + 48.0, p.y + 2.0, [[Color("e6ebe6"), 18.0], [col, 6.0], [Color("8d9a98"), 20.0]], t + float(sd), 0.46)
 	var q := p + Vector2(0.0, bob)
 	var white := Color("f4f4ef")
 	var shade := Color("c9cdc6")

@@ -21,6 +21,7 @@ const GridScenery = preload("res://scripts/grid_scenery.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
 const FrontierScenery = preload("res://scripts/frontier_scenery.gd")
 const RegionGround = preload("res://scripts/region_ground.gd")
+const RegionWater = preload("res://scripts/region_water.gd")
 const HubScenery = preload("res://scripts/hub_scenery.gd")
 const Corner = preload("res://scripts/corner_catalog.gd")
 const CodexCard = preload("res://scripts/codex_card.gd")
@@ -164,6 +165,7 @@ func _ready() -> void:
     ground.name = "RegionGround"
     add_child(ground)
     ground_texture = ground.grow(baked["texture"], ground_rect, layout)
+    _build_floor()
     cast_texture = Variants.cast_texture()
     # The gravel compound texture tiles.
     texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
@@ -199,6 +201,15 @@ func _ready() -> void:
         _build_player_texture()
     _build_ui()
     _refresh_hud()
+
+## The painted ground and the living water on it lie behind everything _draw
+## puts on the map.
+func _build_floor() -> void:
+    var region_floor := RegionWater.new()
+    region_floor.name = "Floor"
+    region_floor.show_behind_parent = true
+    add_child(region_floor)
+    region_floor.setup(ground_texture, ground_rect, layout, not picture_only)
 
 func apply_scene_spawn(_spawn_name: String, _payload: Dictionary) -> void:
     gate_cooldown = 1.0
@@ -1938,10 +1949,8 @@ func _draw() -> void:
     var region: Dictionary = Catalog.region(region_id)
     var accent: Color = region["accent"]
     var view := _view_rect()
-    # 1. Flat ground, baked once (grass, sidewalks, roads, plazas, lots, water).
-    if ground_texture != null:
-        draw_texture_rect(ground_texture, ground_rect, false)
-    _draw_water_shimmer(view)
+    # 1. The flat ground (grass, sidewalks, roads, plazas, lots) and the water
+    # are already there: see _build_floor.
     _draw_region_decor()
     var t := float(Time.get_ticks_msec()) / 1000.0
     # Frontier compounds: gravel, roads, lanes and pads lie on the ground.
@@ -2599,27 +2608,6 @@ func _draw_cast(person: int, cast_facing: String, pose: int, foot_pos: Vector2) 
         return
     var foot := foot_pos.round()
     Scenery.draw_person(self, cast_texture, Variants.cast_region(person, cast_facing, pose), Variants.world_rect(foot), foot)
-
-## Moving highlights on water so ponds, rivers and the harbour are alive.
-func _draw_water_shimmer(view: Rect2) -> void:
-    var t := float(Time.get_ticks_msec()) / 1000.0
-    var water: Array = layout.get("water", [])
-    for wi in range(water.size()):
-        var r: Rect2 = (water[wi] as Rect2).intersection(view)
-        if r.size.x <= 0.0 or r.size.y <= 0.0:
-            continue
-        # A lake made of overlapping rects shimmers once, not once per rect.
-        var earlier := water.slice(0, wi)
-        var y := floorf(r.position.y / 22.0) * 22.0 + 11.0
-        var row := int(floorf(r.position.y / 22.0))
-        while y < r.end.y - 4.0:
-            var x := floorf(r.position.x / 90.0) * 90.0 + fmod(t * 14.0 + float(row) * 37.0, 90.0)
-            while x < r.end.x - 4.0:
-                if x > r.position.x + 4.0 and (earlier.is_empty() or not _in_any(Vector2(x, y), earlier)):
-                    draw_rect(Rect2(Vector2(roundf(x), y), Vector2(18.0, 2.0)), Color(0.72, 0.86, 0.95, 0.35), true)
-                x += 90.0
-            y += 22.0
-            row += 1
 
 ## Name plate over the nearest building (bright) and the rest (dim), like
 ## HQ City's plates, so every building can be found from a distance.

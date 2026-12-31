@@ -37,6 +37,8 @@ const PAVER_LIGHT := Color("cbc6b8")
 const WATER := Color("2f6f8f")
 const WATER_DEEP := Color("285f7c")
 const WATER_EDGE := Color("6b7a5c")
+## Height of the quay wall seen above the water.
+const QUAY_FACE := 12.0
 
 const CAR_COLORS: Array = [Color("c8ccd0"), Color("2b2f33"), Color("8c1f28"), Color("2a4e7a"), Color("e6e6e2"), Color("5d6a72"), Color("b9893a"), Color("3d5d45")]
 
@@ -66,7 +68,7 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 	for pv in layout.get("pavement", []):
 		_bake_pavement(ctx, pv["rect"], String(pv.get("kind", "concrete")))
 	for q in layout.get("quay", []):
-		_bake_quay(ctx, q)
+		_bake_quay(ctx, q, layout)
 	for rl in layout.get("rails", []):
 		_bake_rails(ctx, rl)
 	var roads: Array = layout.get("roads", [])
@@ -138,21 +140,49 @@ static func _bake_pavement(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 		_fill(ctx, Rect2(c + Vector2(4.0, -3.0), Vector2(10.0, 14.0)), base.darkened(0.16))
 	_fill(ctx, Rect2(rect.position, Vector2(rect.size.x, 2.0)), CURB)
 
-## Quay wall capping at the water's edge: pale concrete, a yellow safety
-## line, bollards, and tyre fenders hanging on the wall face.
-static func _bake_quay(ctx: Dictionary, rect: Rect2) -> void:
+## Quay wall at the water's edge: pale concrete capping, a yellow safety line
+## and bollards. Seen from the water side the wall itself shows too, with its
+## joints, the weed of the tide line, a ladder here and there and tyre fenders;
+## from behind only the fenders' tops look over the edge.
+static func _bake_quay(ctx: Dictionary, rect: Rect2, layout: Dictionary) -> void:
+	var face := Rect2(Vector2(rect.position.x, rect.end.y), Vector2(rect.size.x, QUAY_FACE))
+	var seen := false
+	for w in layout.get("water", []):
+		seen = seen or (w as Rect2).intersects(face)
 	_fill(ctx, rect, Color("bdbeb6"))
 	_fill(ctx, Rect2(rect.position, Vector2(rect.size.x, 2.0)), Color("d4d5cd"))
-	_fill(ctx, Rect2(Vector2(rect.position.x, rect.position.y + 4.0), Vector2(rect.size.x, 2.0)), LANE)
+	_fill(ctx, Rect2(Vector2(rect.position.x, rect.position.y + (4.0 if seen else 8.0)), Vector2(rect.size.x, 2.0)), LANE)
 	_fill(ctx, Rect2(Vector2(rect.position.x, rect.end.y - 4.0), Vector2(rect.size.x, 4.0)), Color("7a7b74"))
+	if seen:
+		_fill(ctx, face, Color("6d6f69"))
+		_fill(ctx, Rect2(face.position, Vector2(face.size.x, 2.0)), Color("565852"))
+		_fill(ctx, Rect2(Vector2(face.position.x, face.end.y - 4.0), Vector2(face.size.x, 4.0)), Color("414a3c"))
+		var jx := face.position.x + 20.0
+		while jx < face.end.x:
+			_fill(ctx, Rect2(Vector2(jx, face.position.y + 2.0), Vector2(2.0, face.size.y - 4.0)), Color("5c5e58"))
+			# Weed hangs a little higher here and there.
+			var h := _hash(int(jx), 3, 97)
+			_fill(ctx, Rect2(Vector2(jx + float(h % 30), face.end.y - 6.0), Vector2(6.0 + float(h % 14), 2.0)), Color("414a3c"))
+			jx += 40.0
 	var x := rect.position.x + 40.0
 	var i := 0
 	while x < rect.end.x - 20.0:
 		if i % 2 == 0:
-			_fill(ctx, Rect2(Vector2(x - 5.0, rect.position.y + 6.0), Vector2(10.0, 6.0)), Color("2b2f33"))
-		_fill(ctx, Rect2(Vector2(x - 6.0, rect.end.y), Vector2(12.0, 10.0)), Color("1b1d1f"))
+			_fill(ctx, Rect2(Vector2(x - 5.0, rect.position.y + (6.0 if seen else 2.0)), Vector2(10.0, 6.0)), Color("2b2f33"))
+		if seen:
+			_fill(ctx, Rect2(Vector2(x - 6.0, face.position.y + 1.0), Vector2(12.0, 10.0)), Color("1b1d1f"))
+			_fill(ctx, Rect2(Vector2(x - 2.0, face.position.y + 4.0), Vector2(4.0, 4.0)), Color("4d4f4b"))
+			if i % 5 == 3:
+				for step in range(3):
+					_fill(ctx, Rect2(Vector2(x + 32.0, face.position.y + 2.0 + float(step) * 4.0), Vector2(10.0, 2.0)), Color("a9aba3"))
+		else:
+			_fill(ctx, Rect2(Vector2(x - 6.0, rect.position.y - 2.0), Vector2(12.0, 4.0)), Color("1b1d1f"))
 		x += 80.0
 		i += 1
+	# A pier starts at the capping: its boards run over the wall.
+	for pv in layout.get("pavement", []):
+		if seen and String(pv.get("kind", "concrete")) == "boards" and (pv["rect"] as Rect2).intersects(face):
+			_bake_pavement(ctx, (pv["rect"] as Rect2).intersection(Rect2(rect.position, Vector2(rect.size.x, rect.size.y + QUAY_FACE + 4.0))), "boards")
 
 ## Railway track running across the map: ballast, sleepers, two rails.
 static func _bake_rails(ctx: Dictionary, rect: Rect2) -> void:
