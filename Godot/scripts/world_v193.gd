@@ -1022,8 +1022,8 @@ func _rgn_install_ui() -> void:
     rgn_minimap.set("compact", true)
     rgn_minimap.set("world", self)
     rgn_minimap.set("current_region", RGN_REGIONS.CENTER)
-    rgn_minimap.position = Vector2(1290.0, 260.0)
-    rgn_minimap.size = Vector2(120.0, 120.0)
+    rgn_minimap.position = Vector2(1242.0, 260.0)
+    rgn_minimap.size = Vector2(168.0, 84.0)
     rgn_minimap.tooltip_text = "G: world map"
     rgn_minimap.connect("open_requested", rgn_toggle_world_map)
     rgn_layer.add_child(rgn_minimap)
@@ -1039,8 +1039,8 @@ func _rgn_install_ui() -> void:
     rgn_world_map.set("compact", false)
     rgn_world_map.set("world", self)
     rgn_world_map.set("current_region", RGN_REGIONS.CENTER)
-    rgn_world_map.position = Vector2(220.0, 90.0)
-    rgn_world_map.size = Vector2(1000.0, 700.0)
+    rgn_world_map.position = Vector2(120.0, 90.0)
+    rgn_world_map.size = Vector2(1200.0, 700.0)
     rgn_world_map.visible = false
     rgn_world_map.connect("travel_requested", rgn_travel_to)
     rgn_layer.add_child(rgn_world_map)
