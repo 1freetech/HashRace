@@ -68,3 +68,16 @@ Code: `scripts/metro_catalog.gd` (cells, gates, buildings, layouts, talent),
 `talent_center` panel and `open_franchise_desk` in `scripts/region_map.gd`.
 Two streets per map (Main Street and Neon Avenue), buildings on the north
 side of both.
+
+## South Road (more sites)
+
+Every Westlands map now runs further south (3600 x 3580): a second street,
+South Road, at y 2280 with two more parcels below it, 18 new sites in all.
+Each one has a reason to be there: Old Station's drained cooling pond and
+Slag Hill on the 500 MW line; Fumarole Flats (a second steam tap) and
+Obsidian Bench at Ember Caldera; Lower Cascade and cold Pine Hollow; Mirage
+Flats (curtailed solar) and Battery Row at Sunbasin; Polytech's Old Airstrip
+and microgrid Testbed; Westgate's Harbor Industrial park and East Rail
+Yards; Mesquite's Stranded Wells and Salt Cavern; Blackrock's Cell 7 Cap and
+Compost Works; Ironworks' Foundry Row and the Grain Elevator Yard. They are
+appended to the end of PARCELS, so old saves keep their site numbers.

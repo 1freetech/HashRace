@@ -50,8 +50,11 @@ const EAST_OF: Array = ["neonheights", "neoncore", "neonfoundry"]
 
 ## Names, colours and blurbs are in region_catalog.gd REGIONS.
 
-const SIZE := Vector2(3600.0, 2400.0)
+## v0.236 the maps run further south: a second street (South Road) with
+## two more parcels below it, so every Westlands map sells four plots.
+const SIZE := Vector2(3600.0, 3580.0)
 const ROAD_Y := 1100.0
+const SOUTH_Y := 2280.0
 const LANE_X := 1768.0
 
 static func has(region_id: String) -> bool:
@@ -161,26 +164,26 @@ static func buildings(region_id: String) -> Array:
 static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionary:
     var w := SIZE.x
     var road := Scenery.ROAD_W
-    var roads: Array = [{"rect": Rect2(0.0, ROAD_Y, w, road), "dir": "h"}]
+    var roads: Array = [{"rect": Rect2(0.0, ROAD_Y, w, road), "dir": "h"}, {"rect": Rect2(0.0, SOUTH_Y, w, road), "dir": "h"}]
     var up := _lane_up(region_id)
     var down := _lane_down(region_id)
-    if up and down:
-        roads.append({"rect": Rect2(LANE_X, -200.0, road, SIZE.y + 210.0), "dir": "v"})
-    elif up:
-        roads.append({"rect": Rect2(LANE_X, -200.0, road, ROAD_Y + 200.0), "dir": "v"})
-    elif down:
-        roads.append({"rect": Rect2(LANE_X, ROAD_Y, road, SIZE.y - ROAD_Y + 10.0), "dir": "v"})
+    # The lane always reaches South Road; it runs on off the map where
+    # there is a region below.
+    var top := -200.0 if up else ROAD_Y
+    var bottom := SIZE.y + 10.0 if down else SOUTH_Y + road
+    roads.append({"rect": Rect2(LANE_X, top, road, bottom - top), "dir": "v"})
     var forest: Array = []
     if up:
         forest.append(Rect2(0.0, -112.0, LANE_X - 40.0, 240.0))
         forest.append(Rect2(LANE_X + road + 40.0, -112.0, w - LANE_X - road - 40.0, 240.0))
     else:
         forest.append(Rect2(0.0, -112.0, w, 240.0))
+    var foot := SIZE.y - 150.0
     if down:
-        forest.append(Rect2(0.0, 2250.0, LANE_X - 40.0, 200.0))
-        forest.append(Rect2(LANE_X + road + 40.0, 2250.0, w - LANE_X - road - 40.0, 200.0))
+        forest.append(Rect2(0.0, foot, LANE_X - 40.0, 200.0))
+        forest.append(Rect2(LANE_X + road + 40.0, foot, w - LANE_X - road - 40.0, 200.0))
     else:
-        forest.append(Rect2(0.0, 2250.0, w, 200.0))
+        forest.append(Rect2(0.0, foot, w, 200.0))
     var lane_verges: Array = []
     if down:
         lane_verges.append({"rect": Rect2(LANE_X - 80.0, ROAD_Y + 120.0, 56.0, 1000.0), "kinds": [0, 2], "density": 0.5})
@@ -205,8 +208,12 @@ static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionar
         "plazas": [],
         "pavement": [],
         "trails": [],
-        "traffic": Corner._traffic(ROAD_Y, ["car", "truck", "van"], ["car", "van", "truck"]),
+        "traffic": Corner._traffic(ROAD_Y, ["car", "truck", "van"], ["car", "van", "truck"]) + _south_traffic(),
     }
+
+## South Road's lighter traffic: work trucks out to the parcels.
+static func _south_traffic() -> Array:
+    return Corner._traffic(SOUTH_Y, ["truck", "van", "car"], ["car", "truck"], 2)
 
 ## A transmission line of pylons from x0 to x1 along y.
 static func _pylons(decor: Array, x0: float, x1: float, y: float, step: float = 380.0, skip: Array = []) -> Array:
@@ -232,7 +239,7 @@ static func _stake_parcels(decor: Array, region_id: String) -> void:
 ## Desert or rocky scatter over the land south of the street, off the
 ## roads, the parcels' corners, signs and site drives.
 static func _south_scatter(decor: Array, region_id: String, kinds: Array, salt: int, step: float = 160.0) -> void:
-    var clear: Array = [Rect2(0.0, ROAD_Y - 70.0, SIZE.x, Scenery.ROAD_W + 140.0), Rect2(LANE_X - 60.0, -200.0, Scenery.ROAD_W + 120.0, SIZE.y + 400.0)]
+    var clear: Array = [Rect2(0.0, ROAD_Y - 70.0, SIZE.x, Scenery.ROAD_W + 140.0), Rect2(0.0, SOUTH_Y - 70.0, SIZE.x, Scenery.ROAD_W + 140.0), Rect2(LANE_X - 60.0, -200.0, Scenery.ROAD_W + 120.0, SIZE.y + 400.0)]
     for pd in Corner.PARCELS + Corner.FACILITIES:
         if String(pd["region"]) != region_id:
             continue
@@ -304,7 +311,7 @@ static func _oldstation() -> Dictionary:
     lay["gravel"] = [Rect2(300.0, 420.0, 900.0, 260.0)]
     lay["pavement"] = [{"rect": yard, "kind": "concrete"}, {"rect": Rect2(1180.0, 720.0, 1000.0, 180.0), "kind": "concrete"}]
     lay["keep_clear"] = [yard.grow(16.0), Rect2(1160.0, 380.0, 1060.0, 540.0), Rect2(300.0, 380.0, 940.0, 340.0), Rect2(880.0, 900.0, 320.0, 140.0)]
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "car", "van"], ["car", "truck"], 2)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "car", "van"], ["car", "truck"], 2) + _south_traffic()
     lay["people"] = [{"pos": Vector2(1360.0, 1000.0), "facing": "up"}, {"pos": Vector2(3180.0, 1000.0), "facing": "left"}, {"pos": Vector2(700.0, 980.0), "facing": "right"}]
     return lay
 
@@ -474,7 +481,7 @@ static func _westgate() -> Dictionary:
         Rect2(100.0, 380.0, 3480.0, 480.0), Rect2(1840.0, 900.0, 300.0, 140.0)]
     lay["scatter"] = 0.03
     lay["walkers"] = 22
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["car", "bus", "van", "car"], ["car", "car", "van", "bus"], 4)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["car", "bus", "van", "car"], ["car", "car", "van", "bus"], 4) + _south_traffic()
     lay["props"] = [
         {"kind": "fountain", "pos": Vector2(920.0, 1640.0), "radius": 64.0},
         {"kind": "monument", "pos": Vector2(920.0, ROAD_Y + Scenery.ROAD_W + Scenery.WALK_W + 40.0), "text": "WESTGATE", "color": Color("64ff8c")},
@@ -524,7 +531,7 @@ static func _gashub() -> Dictionary:
     lay["scatter_kinds"] = [4, 3, 4]
     lay["rural"] = true
     lay["walkers"] = 2
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["tanker", "truck", "car"], ["truck", "tanker", "van"], 3)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["tanker", "truck", "car"], ["truck", "tanker", "van"], 3) + _south_traffic()
     lay["people"] = [{"pos": Vector2(2880.0, 1000.0), "facing": "up"}, {"pos": Vector2(820.0, 1000.0), "facing": "right"}]
     return lay
 
@@ -557,7 +564,7 @@ static func _landfill() -> Dictionary:
     lay["pavement"] = [{"rect": plant, "kind": "concrete"}]
     lay["keep_clear"] = [tip.grow(30.0), plant.grow(20.0), Rect2(1920.0, 900.0, 320.0, 140.0)]
     lay["walkers"] = 2
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "truck", "van"], ["truck", "car"], 2)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "truck", "van"], ["truck", "car"], 2) + _south_traffic()
     lay["people"] = [{"pos": Vector2(1000.0, 940.0), "facing": "up"}, {"pos": Vector2(2900.0, 1000.0), "facing": "up"}]
     return lay
 
@@ -586,6 +593,6 @@ static func _ironworks() -> Dictionary:
     lay["pavement"] = [{"rect": Rect2(2360.0, 820.0, 1120.0, 200.0), "kind": "concrete"}]
     lay["keep_clear"] = [yard.grow(20.0), forecourt.grow(20.0), Rect2(2340.0, 560.0, 1160.0, 460.0), Rect2(2040.0, 780.0, 300.0, 120.0), Rect2(700.0, 1560.0, 420.0, 160.0)]
     lay["walkers"] = 6
-    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "van", "car", "truck"], ["van", "car", "truck"], 3)
+    lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "van", "car", "truck"], ["van", "car", "truck"], 3) + _south_traffic()
     lay["people"] = [{"pos": Vector2(600.0, 1260.0), "facing": "down"}, {"pos": Vector2(2440.0, 1000.0), "facing": "up"}, {"pos": Vector2(1300.0, 1000.0), "facing": "left"}]
     return lay

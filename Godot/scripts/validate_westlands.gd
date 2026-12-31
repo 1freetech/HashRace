@@ -166,6 +166,15 @@ func _run() -> void:
     city.queue_free()
     await process_frame
 
+    # South Road: every Westlands map sells its two southern parcels too.
+    var west = load("res://scripts/west_catalog.gd")
+    for id: String in west.IDS:
+        var south := 0
+        for i in catalog.sites_in(id):
+            if (catalog.site_def(i)["rect"] as Rect2).position.y > float(west.SOUTH_Y):
+                south += 1
+        _check(south == 2, "%s has %d parcels on South Road, not 2" % [id, south])
+
     # Neon Bay: ten partners and a talent center in every district.
     var metro = load("res://scripts/metro_catalog.gd")
     for id: String in metro.IDS:
