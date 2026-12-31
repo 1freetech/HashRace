@@ -1025,7 +1025,6 @@ static func _hosting_layout() -> Dictionary:
     for spec: Array in [[2780.0, 2, 2, 41], [3060.0, 2, 3, 42], [3420.0, 2, 2, 43]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), apron.end.y - 6.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
     decor.append({"kind": "mast", "pos": Vector2(2920.0, apron.end.y - 10.0)})
-    decor.append({"kind": "tug", "pos": Vector2(3000.0, 420.0)})
     decor.append({"kind": "buoy", "pos": Vector2(2840.0, 300.0), "red": true})
     decor.append({"kind": "buoy", "pos": Vector2(3360.0, 220.0), "red": false})
     decor.append({"kind": "gulls", "pos": Vector2(3150.0, 560.0), "sd": 3})

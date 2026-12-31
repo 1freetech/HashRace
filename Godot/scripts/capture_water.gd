@@ -18,7 +18,7 @@ const SPOTS := {
     "east-harbour": ["east", Vector2(700.0, 1500.0), 0.75, 12.0],
     "east-ship": ["east", Vector2(2300.0, 1560.0), 0.75, 12.0],
     "east-pier": ["east", Vector2(560.0, 1560.0), 2.0, 12.0],
-    "east-tug": ["east", Vector2(1260.0, 1660.0), 2.0, 12.0],
+    "east-buoy": ["east", Vector2(1260.0, 1660.0), 2.0, 12.0],
     "north-lake": ["north", Vector2(640.0, 1860.0), 0.75, 12.0],
     "north-close": ["north", Vector2(420.0, 1930.0), 2.0, 12.0],
     "west-river": ["west", Vector2(3560.0, 260.0), 0.75, 12.0],

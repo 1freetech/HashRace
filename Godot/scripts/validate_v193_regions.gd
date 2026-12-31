@@ -281,6 +281,23 @@ func _check_ground() -> bool:
         return false
     return true
 
+func _pipes_apart(rid: String, d: Dictionary) -> bool:
+    var scenery = load("res://scripts/frontier_scenery.gd")
+    var runs: Array = []
+    var pipes: Dictionary = scenery.penstocks((d["pos"] as Vector2).round(), float(d["w"]), d["intake"])
+    var lines: Array = pipes["lines"]
+    for k in range(lines.size()):
+        for i in range(lines[k].size() - 1):
+            runs.append([k, Rect2(lines[k][i].min(lines[k][i + 1]), (lines[k][i + 1] - lines[k][i]).abs()).grow(scenery.PIPE_R)])
+    for a in runs:
+        for b in runs:
+            # What the valve house covers does not show.
+            var shared := (a[1] as Rect2).intersection(b[1])
+            if a[0] != b[0] and shared.has_area() and not (pipes["house"] as Rect2).encloses(shared):
+                _fail("%s's penstocks %d and %d cross" % [rid, int(a[0]), int(b[0])])
+                return false
+    return true
+
 ## The water on every map (region_water.gd): the picture the shader reads must
 ## agree with the "water" rects that collision uses, stop at whatever is built,
 ## and know which way each river runs. HQ's sea must match its tile map.
@@ -338,6 +355,10 @@ func _check_water() -> bool:
                 if shown != (0 if covered else 1):
                     _fail("%s draws its ground %d times at %s" % [String(rid), shown, str(at)])
                     return false
+        # The pipes from a dam to its powerhouse never cross or touch.
+        for d in layout.get("decor", []):
+            if String(d["kind"]) == "powerhouse" and not _pipes_apart(String(rid), d):
+                return false
     # One harbour, one lake, one long river, a reservoir with its river, a bay.
     for want in [[catalog.EAST, 1], [catalog.NORTH, 1], [catalog.WEST, 1], ["cascade", 2], ["southeast", 1]]:
         if int(bodies_seen.get(String(want[0]), 0)) != int(want[1]):

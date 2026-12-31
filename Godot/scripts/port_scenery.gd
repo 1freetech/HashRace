@@ -20,7 +20,7 @@ const SRC_COOLER: Array = [Rect2(61.0, 68.0, 101.0, 151.0), Rect2(286.0, 68.0, 1
 const SRC_KVA: Array = [Rect2(6.0, 14.0, 83.0, 79.0), Rect2(102.0, 14.0, 83.0, 79.0)]
 
 const KINDS: Array = ["stack", "crane", "ship", "warehouse", "semi", "truck", "scrap", "grapple", "baler", "bales", "bin",
-	"transformer", "kva", "yard_crane", "cooler", "immersion", "tank", "mast", "lighthouse", "wagons", "buoy", "tug",
+	"transformer", "kva", "yard_crane", "cooler", "immersion", "tank", "mast", "lighthouse", "wagons", "buoy",
 	"gulls", "booth", "laydown", "hold"]
 
 ## A 40 ft box seen side on: 120 x 44 face plus a 12 px roof strip.
@@ -163,8 +163,6 @@ static func footprint(d: Dictionary) -> Dictionary:
 			solids.append(Rect2(p + Vector2(-66.0, -22.0), Vector2(float(n) * 136.0 - 4.0, 20.0)))
 		"buoy":
 			vis = Rect2(p + Vector2(-16.0, -44.0), Vector2(32.0, 50.0))
-		"tug":
-			vis = Rect2(p + Vector2(-90.0, -110.0), Vector2(180.0, 124.0))
 		"gulls":
 			vis = Rect2(p + Vector2(-320.0, -140.0), Vector2(640.0, 280.0))
 			sort_y = 100000.0
@@ -182,7 +180,7 @@ static func footprint(d: Dictionary) -> Dictionary:
 		solids.append(Rect2(Vector2(vis.position.x + 3.0, p.y - vis.size.y * lower), Vector2(vis.size.x - 6.0, vis.size.y * lower - 2.0)))
 		shadow = vis
 	var avoid := vis.grow(18.0)
-	if String(d["kind"]) in ["ship", "buoy", "tug", "gulls"]:
+	if String(d["kind"]) in ["ship", "buoy", "gulls"]:
 		avoid = Rect2()
 	return {"vis": vis, "solids": solids, "shadow": shadow, "avoid": avoid, "sort": sort_y}
 
@@ -251,8 +249,6 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 			draw_wagons(canvas, p, int(d.get("count", 4)), sd)
 		"buoy":
 			draw_buoy(canvas, p, bool(d.get("red", true)), t)
-		"tug":
-			draw_tug(canvas, p, t)
 		"gulls":
 			draw_gulls(canvas, p, t, sd)
 		"booth":
@@ -1115,23 +1111,6 @@ static func draw_buoy(canvas: CanvasItem, base: Vector2, red: bool, t: float) ->
 	canvas.draw_rect(Rect2(p + Vector2(-2.0, -34.0), Vector2(4.0, 8.0)), Color("3a3f44"), true)
 	if fmod(t + base.x * 0.003, 2.4) < 0.4:
 		canvas.draw_circle(p + Vector2(0.0, -36.0), 3.0, Color("ff6a5a") if red else Color("6aff8a"))
-
-## Harbour tug: red hull, tyre fenders, white wheelhouse.
-static func draw_tug(canvas: CanvasItem, base: Vector2, t: float) -> void:
-	var p := base.round() + Vector2(0.0, roundf(sin(t * 1.2) * 1.5))
-	WaterArt.reflect(canvas, p.x - 62.0, p.x + 56.0, p.y, [[Color("c8402e"), 28.0], [Color("2b2f33"), 8.0], [Color("1f3a4e"), 16.0]], t, 0.58)
-	canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-70.0, -30.0), p + Vector2(72.0, -36.0), p + Vector2(56.0, 0.0), p + Vector2(-62.0, 0.0)]), Color("c8402e"))
-	canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(-70.0, -30.0), p + Vector2(72.0, -36.0), p + Vector2(70.0, -28.0), p + Vector2(-69.0, -22.0)]), Color("2b2f33"))
-	for k in range(4):
-		canvas.draw_circle(p + Vector2(38.0 + float(k) * 8.0, -16.0 + float(k) * 2.0), 5.0, Color("15181a"))
-	var wh := Rect2(p + Vector2(-26.0, -72.0), Vector2(46.0, 40.0))
-	canvas.draw_rect(wh, Color("eef0ee"), true)
-	canvas.draw_rect(Rect2(wh.position + Vector2(4.0, 8.0), Vector2(38.0, 10.0)), Color("1c3a52"), true)
-	canvas.draw_rect(Rect2(wh.position + Vector2(-3.0, -4.0), Vector2(52.0, 5.0)), Color("2b2f33"), true)
-	canvas.draw_rect(Rect2(p + Vector2(-44.0, -60.0), Vector2(12.0, 28.0)), Color("ff7a1a"), true)
-	canvas.draw_rect(Rect2(p + Vector2(-44.0, -60.0), Vector2(12.0, 5.0)), Color("15181a"), true)
-	canvas.draw_rect(Rect2(p + Vector2(-2.0, -92.0), Vector2(3.0, 20.0)), Color("d8dcdc"), true)
-	WaterArt.slap(canvas, p.x - 62.0, p.x + 56.0, p.y - 1.0, t, 5)
 
 ## A few gulls wheeling over the harbour.
 static func draw_gulls(canvas: CanvasItem, center: Vector2, t: float, sd: int) -> void:

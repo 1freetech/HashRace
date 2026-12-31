@@ -10,9 +10,8 @@ extends RefCounted
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
-const WaterArt = preload("res://scripts/water_art.gd")
 
-const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "boat", "ducks",
+const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "ducks",
 	"reeds", "lily", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
 	"trail_sign", "telescope"]
 const FLAT := -100000.0
@@ -25,7 +24,6 @@ const GLASS := {
 }
 const STEEL := Color("c9d0d4")
 const BRONZE := Color("7a5a32")
-const SKIN: Array = [Color("f1c7a0"), Color("c98d5f"), Color("8a5a3a"), Color("e8b48a")]
 
 static func _hash(x: int, y: int, salt: int = 0) -> int:
 	var h := x * 374761393 + y * 668265263 + salt * 2246822519
@@ -101,8 +99,6 @@ static func footprint(d: Dictionary) -> Dictionary:
 			solids.append(Rect2(p + Vector2(-80.0, -58.0), Vector2(160.0, 56.0)))
 			shadow = Rect2(p + Vector2(-82.0, -170.0), Vector2(164.0, 170.0))
 			avoid = vis.grow(16.0)
-		"boat":
-			vis = Rect2(p + Vector2(-190.0, -110.0), Vector2(380.0, 136.0))
 		"ducks":
 			vis = Rect2(p + Vector2(-160.0, -70.0), Vector2(320.0, 130.0))
 		"reeds":
@@ -174,8 +170,6 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 			draw_loop(canvas, p, t)
 		"gazebo":
 			draw_gazebo(canvas, p)
-		"boat":
-			draw_boat(canvas, p, t, Color(d.get("color", Color("e8563a"))), sd)
 		"ducks":
 			draw_ducks(canvas, p, t, int(d.get("n", 5)), sd)
 		"reeds":
@@ -830,63 +824,6 @@ static func draw_gazebo(canvas: CanvasItem, base: Vector2) -> void:
 	canvas.draw_polyline(trim, Color("efece2"), 3.0)
 	canvas.draw_rect(Rect2(apex + Vector2(-2.0, -14.0), Vector2(4.0, 14.0)), Color("c9a24a"), true)
 	canvas.draw_circle(apex + Vector2(0.0, -16.0), 4.0, Color("e0c060"))
-
-## A swan pedal boat drifting slowly round the lake and bobbing: white
-## hull with a coloured rail, two riders under a striped canopy, the swan's
-## neck curving up at the bow, ripples trailing behind.
-static func draw_boat(canvas: CanvasItem, base: Vector2, t: float, col: Color, sd: int) -> void:
-	var drift := Vector2(sin(t * 0.05 + float(sd)) * 60.0, cos(t * 0.04 + float(sd) * 1.7) * 10.0)
-	var p := (base + drift).round()
-	var bob := roundf(sin(t * 1.6 + float(sd)) * 1.5)
-	var right := cos(t * 0.05 + float(sd)) >= 0.0
-	var s := 1.0 if right else -1.0
-	for k in range(3):
-		var f := fmod(t * 0.5 + float(k) / 3.0, 1.0)
-		_ellipse_ring(canvas, p + Vector2(-s * (54.0 + f * 40.0), 2.0), 14.0 + f * 22.0, 3.0 + f * 4.0, Color(0.85, 0.93, 0.97, 0.45 * (1.0 - f)), 1.0, 16)
-	_ellipse(canvas, p + Vector2(0.0, 3.0), 60.0, 7.0, Color(0.04, 0.14, 0.24, 0.32))
-	WaterArt.reflect(canvas, p.x - 48.0, p.x + 48.0, p.y + 2.0, [[Color("e6ebe6"), 18.0], [col, 6.0], [Color("8d9a98"), 20.0]], t + float(sd), 0.46)
-	var q := p + Vector2(0.0, bob)
-	var white := Color("f4f4ef")
-	var shade := Color("c9cdc6")
-	# Riders sit low in the hull, under the canopy.
-	for k in range(2):
-		var rx := q.x + (-22.0 + float(k) * 24.0) * s
-		var shirt := Color("2a5d8f") if k == 0 else Color("e0b12a")
-		canvas.draw_rect(Rect2(Vector2(rx - 8.0, q.y - 40.0), Vector2(16.0, 22.0)), shirt, true)
-		canvas.draw_rect(Rect2(Vector2(rx - 8.0, q.y - 40.0), Vector2(4.0, 22.0)), shirt.lightened(0.2), true)
-		canvas.draw_circle(Vector2(rx, q.y - 47.0), 8.0, SKIN[(sd + k) % SKIN.size()])
-		canvas.draw_rect(Rect2(Vector2(rx - 8.0, q.y - 56.0), Vector2(16.0, 5.0)), Color("3a2a1e") if k == 0 else Color("c98d3a"), true)
-	# Canopy on four poles.
-	for px: float in [-40.0, 18.0]:
-		canvas.draw_rect(Rect2(Vector2(q.x + px * s - 1.0, q.y - 66.0), Vector2(2.0, 48.0)), Color("c9cdd0"), true)
-	var can := Rect2(Vector2(q.x - 46.0 if right else q.x - 24.0, q.y - 72.0), Vector2(70.0, 8.0))
-	canvas.draw_rect(can, col, true)
-	var sx := can.position.x + 10.0
-	while sx < can.end.x - 4.0:
-		canvas.draw_rect(Rect2(Vector2(sx, can.position.y), Vector2(5.0, can.size.y)), Color("f2f0e6"), true)
-		sx += 15.0
-	canvas.draw_rect(Rect2(can.position + Vector2(0.0, can.size.y), Vector2(can.size.x, 2.0)), col.darkened(0.3), true)
-	# Hull: rounded, white, the rail in the boat's colour.
-	var hull := PackedVector2Array([q + Vector2(-58.0, -22.0), q + Vector2(58.0, -22.0), q + Vector2(54.0, -8.0), q + Vector2(44.0, 2.0),
-		q + Vector2(-44.0, 2.0), q + Vector2(-54.0, -8.0)])
-	canvas.draw_colored_polygon(hull, white)
-	canvas.draw_rect(Rect2(q + Vector2(-50.0, -6.0), Vector2(100.0, 8.0)), shade, true)
-	canvas.draw_rect(Rect2(q + Vector2(-58.0, -22.0), Vector2(116.0, 5.0)), col, true)
-	canvas.draw_rect(Rect2(q + Vector2(-58.0, -22.0), Vector2(116.0, 2.0)), col.lightened(0.3), true)
-	# Wing feathers along the side.
-	for k in range(4):
-		var wx := q.x - s * (6.0 + float(k) * 10.0)
-		canvas.draw_line(Vector2(wx, q.y - 14.0), Vector2(wx - s * 10.0, q.y - 8.0), shade.darkened(0.1), 2.0)
-	# Tail swept up at the stern.
-	canvas.draw_colored_polygon(PackedVector2Array([q + Vector2(-s * 50.0, -22.0), q + Vector2(-s * 66.0, -38.0), q + Vector2(-s * 58.0, -20.0)]), white)
-	# The swan's neck and head at the bow.
-	var neck := PackedVector2Array([q + Vector2(s * 44.0, -20.0), q + Vector2(s * 54.0, -36.0), q + Vector2(s * 56.0, -54.0), q + Vector2(s * 50.0, -68.0), q + Vector2(s * 54.0, -78.0)])
-	canvas.draw_polyline(neck, white, 9.0)
-	canvas.draw_polyline(neck, shade, 2.0)
-	var head := q + Vector2(s * 58.0, -80.0)
-	canvas.draw_circle(head, 8.0, white)
-	canvas.draw_colored_polygon(PackedVector2Array([head + Vector2(s * 6.0, -3.0), head + Vector2(s * 18.0, 1.0), head + Vector2(s * 6.0, 4.0)]), Color("e8742a"))
-	canvas.draw_rect(Rect2(head + Vector2(s * 2.0 - 1.0, -4.0), Vector2(3.0, 3.0)), Color("1b1d1f"), true)
 
 ## A duck and her ducklings paddling round a loop, each with a little wake.
 static func draw_ducks(canvas: CanvasItem, base: Vector2, t: float, n: int, sd: int) -> void:
