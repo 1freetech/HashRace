@@ -74,6 +74,10 @@ def main() -> None:
     assert "_draw_facility_night(entity, idx, dest, accent)" in read("scripts/world_v159.gd")
     for token in ["func _draw_facility_night(", "func night_bright(", "func _draw_campus_night("]:
         assert token in world, f"world_v165 missing {token}"
+    grounds = read("scripts/city_grounds.gd")
+    assert "city_grounds.png" in grounds and "city_grounds_night.png" in grounds
+    assert "CityGrounds.new()" in world and 'city_grounds.call("setup", entities)' in world
+    assert "grid_nav" not in grounds, "the grounds only draw: collision stays WorldScale's"
     try:
         from PIL import Image
     except ModuleNotFoundError:
@@ -91,6 +95,17 @@ def main() -> None:
         for name, picture in pictures.items():
             saved = Image.open(GODOT / (name + ".png")).convert("RGBA")
             assert saved.size == picture.size and saved.tobytes() == picture.tobytes(), f"{name}.png {stale}"
+
+        # The grounds of every building: committed art is what the painter makes.
+        spec = importlib.util.spec_from_file_location("grounds", ROOT / "tools/generate_city_grounds.py")
+        gardener = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gardener)
+        stale = "is stale; run tools/generate_city_grounds.py"
+        made = gardener.render()
+        assert made["data"] == read("scripts/city_grounds_data.gd"), "city_grounds_data.gd " + stale
+        for name in ("city_grounds", "city_grounds_night"):
+            saved = Image.open(GODOT / f"art/terrain/{name}.png").convert("RGBA")
+            assert saved.size == made[name].size and saved.tobytes() == made[name].tobytes(), f"{name}.png {stale}"
 
     # Streets: sidewalks, crosswalks at intersections, barricaded dead ends.
     for token in ["is_intersection", "Crosswalks on the approach", "Dead ends get a striped barricade", "Concrete sidewalk"]:

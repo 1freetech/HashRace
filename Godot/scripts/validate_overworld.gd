@@ -97,6 +97,39 @@ func _run() -> void:
         _fail("player representative spawned outside the playable navigation grid")
         return
 
+    # Every building stands on painted grounds, and hedges, cars and machines
+    # only stand where nobody could walk before: the one open tile on a plot
+    # is the carved front door.
+    var grounds := scene.get("city_grounds") as Node2D
+    if grounds == null or grounds.get_index() <= (scene.get("campus_terrain_layer") as Node2D).get_index() or not grounds.show_behind_parent:
+        _fail("the building grounds are not drawn between the grass and the buildings")
+        return
+    var buildings := 0
+    for raw in entities:
+        var entity: Dictionary = raw
+        if String(entity.get("kind", "")) in ["rival_rep", "partner_rep"]:
+            continue
+        buildings += 1
+        if String(grounds.call("plot_of", entity)) == "":
+            _fail("%s has no grounds" % String(entity.get("name", "a building")))
+            return
+        var land: Rect2 = grounds.call("land_of", entity)
+        var open := 0
+        var y := land.position.y + 24.0
+        while y < land.end.y:
+            var x := land.position.x + 24.0
+            while x < land.end.x:
+                if x < 3000.0 and y < 1900.0 and bool(grid_nav.call("world_is_walkable", Vector2(x, y))):
+                    open += 1
+                x += 48.0
+            y += 48.0
+        if open > 1:
+            _fail("%s's grounds cover %d tiles people can walk on" % [String(entity.get("name", "")), open])
+            return
+    if (grounds.get("_plots") as Array).size() != buildings:
+        _fail("%d buildings but %d painted plots" % [buildings, (grounds.get("_plots") as Array).size()])
+        return
+
     scene.queue_free()
     await process_frame
     print("HASH RACE WORLD OK: v0.165 full gameplay chain, league, inventory, life ops, burnout, navigation, collisions and camera validated")

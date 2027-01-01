@@ -102,8 +102,9 @@ unchanged.
   The glows are additive and unshaded (`Godot/scripts/night_lights.gd`), so
   the night tint does not dim them. The lit rooms are painted by
   `tools/generate_facility_night_sheet.py` from the same drawing code as the
-  buildings, and `Godot/scripts/facility_night.gd` picks which are lit. Region maps are drawn on their own layer
-  and stay in daylight.
+  buildings, and `Godot/scripts/facility_night.gd` picks which are lit. The garden lamps on each
+  building's grounds are in `Godot/scripts/city_grounds.gd`. Region maps are
+  drawn on their own layer and stay in daylight.
 
 Each settlement is shaped by these curves over its exact hours. With ALWAYS, no
 heat and no curtailment, the factors are exactly 1, so the day-averaged

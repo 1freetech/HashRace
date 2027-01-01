@@ -50,14 +50,24 @@ func _draw() -> void:
         return
     var me: Dictionary = (fr.get("companies", {}) as Dictionary).get("player", {})
     var trophies: Array = me.get("trophies", [])
-    # Glass case on a plinth.
+    # A glass cabinet on a stone plinth.
     var case_rect := Rect2(Vector2(-CASE_W * 0.5, -CASE_H), Vector2(CASE_W, CASE_H))
-    draw_rect(Rect2(case_rect.position + Vector2(3, 3), case_rect.size), Color(0, 0, 0, 0.25), true)
-    draw_rect(case_rect, Color(0.02, 0.04, 0.05, 0.92), true)
-    draw_rect(case_rect, _lit(GREEN), false, 1.0)
-    draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 2, -2), Vector2(CASE_W + 4, 4)), Color("2a2f36"), true)
-    if not trophies.is_empty():  # the shelf; an empty case shows its words there
-        draw_line(Vector2(-CASE_W * 0.5, -CASE_H * 0.5), Vector2(CASE_W * 0.5, -CASE_H * 0.5), Color(0.2, 0.9, 0.3, 0.35), 1.0)
+    draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 2, -2), Vector2(CASE_W + 14, 11)), Color(0.05, 0.10, 0.06, 0.28), true)
+    draw_rect(Rect2(Vector2(CASE_W * 0.5 + 2, -CASE_H + 10), Vector2(6, CASE_H)), Color(0.05, 0.10, 0.06, 0.24), true)
+    draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 6, -4), Vector2(CASE_W + 12, 10)), Color("151a22"), true)
+    draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 5, -3), Vector2(CASE_W + 10, 3)), Color("d9d4c3"), true)
+    draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 5, 0), Vector2(CASE_W + 10, 5)), Color("a8a491"), true)
+    # Frame, dark back wall, and the lamp under the lid.
+    draw_rect(case_rect.grow(2.0), Color("151a22"), true)
+    draw_rect(case_rect.grow(1.0), Color("7d8a92"), true)
+    draw_rect(case_rect, Color(0.03, 0.07, 0.07), true)
+    draw_rect(Rect2(case_rect.position, Vector2(CASE_W, 12)), _lit(Color(0.20, 0.34, 0.27)), true)
+    draw_rect(Rect2(case_rect.position + Vector2(0, 12), Vector2(CASE_W, 10)), _lit(Color(0.10, 0.19, 0.16)), true)
+    draw_rect(Rect2(case_rect.position, Vector2(CASE_W, 2)), _lit(GREEN), true)
+    # Two glass shelves; an empty case shows its words between them.
+    if not trophies.is_empty():
+        draw_rect(Rect2(Vector2(-CASE_W * 0.5, -CASE_H * 0.5 - 3), Vector2(CASE_W, 2)), Color(0.55, 0.85, 0.75, 0.55), true)
+    draw_rect(Rect2(Vector2(-CASE_W * 0.5, -5), Vector2(CASE_W, 2)), Color(0.55, 0.85, 0.75, 0.55), true)
     var shown := mini(trophies.size(), PER_ROW * 2)
     for i in range(shown):
         var t: Dictionary = trophies[trophies.size() - shown + i]
@@ -66,6 +76,12 @@ func _draw() -> void:
         var col := i % PER_ROW
         var at := Vector2(-CASE_W * 0.5 + 10.0 + float(col) * 15.2, -CASE_H * 0.5 - 3.0 + float(row) * 27.0)
         _cup(at, String(t.get("id", "")) == "coty")
+    # Daylight on the glass doors.
+    for x: float in [-34.0, -24.0, 20.0]:
+        var wide := 7.0 if x < -30.0 or x > 0.0 else 3.0
+        draw_colored_polygon(PackedVector2Array([Vector2(x + 14, -CASE_H + 2), Vector2(x + 14 + wide, -CASE_H + 2),
+            Vector2(x - 12 + wide, -6), Vector2(x - 12, -6)]), Color(0.85, 1.0, 0.95, 0.09))
+    draw_rect(Rect2(Vector2(-1, -CASE_H + 2), Vector2(2, CASE_H - 4)), Color("7d8a92"), true)
     var font := ThemeDB.fallback_font
     var label := "TROPHIES %d" % trophies.size()
     var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
