@@ -3,7 +3,7 @@
 
 Each building stands in a plot the player cannot walk on (WorldScale's
 collision rectangle, rounded out to whole 48 px tiles). This paints what is on
-that land: forecourts, hedges, flower beds, parked cars, yards with machines,
+that land: forecourts, hedges, flower beds, benches, yards with machines,
 each building its own. Lawn stays transparent, so the live grass shows
 through. Everything is flat under the building: nothing here changes where
 anyone can walk.
@@ -144,8 +144,7 @@ def pave(p: Plot, x: int, y: int, w: int, h: int, kind: str = "slab") -> None:
 
 def turf(p: Plot, x: int, y: int, w: int, h: int) -> None:
     """Grass pavers: a stone grid with grass in its holes, firm enough for
-    cars and machines. Most ground people work on is this, so the town stays
-    green."""
+    machines. Most ground people work on is this, so the town stays green."""
     for yy in range(y, y + h):
         for xx in range(x, x + w):
             rim = xx in (x, x + w - 1) or yy in (y, y + h - 1)
@@ -271,59 +270,6 @@ def edging(p: Plot, x: int, y: int, w: int, h: int) -> None:
 
 
 # --- Things ---------------------------------------------------------------------
-
-CARS = ("#c8503c", "#3f74b0", "#dfe3e4", "#3a4046", "#d39a34", "#4b8f78", "#8f9aa2")
-
-
-def car(p: Plot, x: int, y: int, c: str, nose_up: bool = True) -> None:
-    """A parked car from above and behind, 13 x 20."""
-    w, h = 13, 20
-    shadow(p, x + 1, y + 2, w + 1, h, 0.34)
-    p.rect(x + 1, y, w - 2, h, OUTLINE)
-    p.rect(x, y + 2, w, h - 4, OUTLINE)
-    p.rect(x + 1, y + 1, w - 2, h - 2, c)
-    p.rect(x + 1, y + 1, 1, h - 3, light(c, 0.35))
-    p.rect(x + w - 2, y + 2, 1, h - 3, dark(c, 0.30))
-    for wy in (3, h - 7):
-        p.rect(x - 1, y + wy, 1, 4, "#14171c")
-        p.rect(x + w, y + wy, 1, 4, "#14171c")
-    glass, shine = "#26343f", "#5f8ea6"
-    # Roof between the two windows.
-    p.rect(x + 2, y + 6, w - 4, 3, glass)
-    p.rect(x + 3, y + 6, 3, 1, shine)
-    p.rect(x + 2, y + 9, w - 4, 5, light(c, 0.16))
-    p.rect(x + 2, y + 9, w - 4, 1, light(c, 0.38))
-    p.rect(x + 2, y + 14, w - 4, 2, glass)
-    if nose_up:
-        p.rect(x + 2, y + 1, 2, 1, "#f4f1dc")
-        p.rect(x + w - 4, y + 1, 2, 1, "#f4f1dc")
-        p.rect(x + 2, y + h - 2, 2, 1, "#d2352c")
-        p.rect(x + w - 4, y + h - 2, 2, 1, "#d2352c")
-    else:
-        p.rect(x + 2, y + 1, 2, 1, "#d2352c")
-        p.rect(x + w - 4, y + 1, 2, 1, "#d2352c")
-        p.rect(x + 2, y + h - 2, 2, 1, "#f4f1dc")
-        p.rect(x + w - 4, y + h - 2, 2, 1, "#f4f1dc")
-
-
-def car_park(p: Plot, x: int, y: int, bays: int, h: int = 22, free: tuple[int, ...] = (), bay: int = 17, ev: bool = False) -> None:
-    w = bays * bay + 2
-    turf(p, x, y, w, h)
-    for i in range(bays + 1):
-        p.rect(x + 1 + i * bay - (1 if i == bays else 0), y + 1, 1, h - 3, "#e6e4d8")
-    for i in range(bays):
-        bx = x + 1 + i * bay
-        if i in free:
-            if ev:
-                p.rect(bx + 6, y + 8, 5, 7, "#4fbf6a", 0.85)
-                p.rect(bx + 8, y + 9, 1, 2, "#eafff0")
-                p.rect(bx + 7, y + 11, 3, 1, "#eafff0")
-                p.rect(bx + 8, y + 12, 1, 2, "#eafff0")
-            else:
-                p.rect(bx + 5, y + h - 4, 8, 1, "#e6e4d8")
-            continue
-        car(p, bx + 2, y + 1, CARS[p.rng.randrange(len(CARS))], p.rng.random() < 0.6)
-
 
 def container(p: Plot, x: int, y: int, c: str, w: int = 24, h: int = 15, fans: int = 3, lamp: str = "#3fd37b") -> None:
     """A mining container, its foot at y."""
@@ -546,11 +492,7 @@ def front(p: Plot, side: str, what: str) -> None:
     gap = 12
     x = 8 if side == "l" else p.mid + gap
     w = p.mid - gap - 8 if side == "l" else p.w - 8 - x
-    if what == "cars":
-        bays = (w - 2) // 17
-        at = x if side == "l" else x + w - (bays * 17 + 2)
-        car_park(p, at, low - 22, bays, 22, (p.rng.randrange(bays),), ev=p.rng.random() < 0.5)
-    elif what == "garden":
+    if what == "garden":
         mown(p, x, y, w, low - y)
         hedge(p, x, low, w, 6)
         flowers(p, x + 3, low - 16, w - 6, 8, p.rng.choice([("#f2d16b", "#f4f1e6"), ("#e0669a", "#f4f1e6"), ("#e8573a", "#f2d16b"), ("#9a8fe0", "#f4f1e6")]))
@@ -558,6 +500,15 @@ def front(p: Plot, side: str, what: str) -> None:
         mown(p, x, y, w, low - y)
         for i in range(3):
             topiary(p, x + 7 + i * (w - 14) // 2, low - 7, 4.0)
+        hedge(p, x, low, w, 5)
+    elif what == "beds":
+        # Two flower beds with a bench between them.
+        mown(p, x, y, w, low - y)
+        long = (w - 22) // 2
+        for bx, colours in ((x + 2, ("#9a8fe0", "#f4f1e6")), (x + w - long - 2, ("#f2d16b", "#e0669a"))):
+            flowers(p, bx, y + 3, long, 11, colours)
+        pave(p, x + long + 4, y + 8, w - long * 2 - 8, 6, "stone")
+        bench(p, x + w // 2 - 6, y + 12)
         hedge(p, x, low, w, 5)
     elif what == "loading":
         turf(p, x, y, w, low - y)
@@ -619,12 +570,6 @@ def side(p: Plot, where: str, what: str) -> None:
         bikes(p, x + 2, low - 18, max(2, width // 9))
         bikes(p, x + 2, low - 6, max(2, width // 9))
         tree(p, x + 9, top + 22, 6.0)
-    elif what == "cars":
-        turf(p, x, top, 19, low - top)
-        for i, y in enumerate(range(top + 2, low - 20, 23)):
-            p.rect(x + 1, y - 1, 17, 1, "#e6e4d8")
-            if i != 1:
-                car(p, x + 3, y, CARS[p.rng.randrange(len(CARS))], True)
 
 
 def back(p: Plot, what: str) -> None:
@@ -677,15 +622,15 @@ def hq() -> Plot:
 
 # Fence, back, left side, right side, front left, front right.
 RIVALS = [
-    ("mesh", "yard", "rigs", "cooling", "cars", "garden"),
-    ("hedge", "trees", "cars", "trees", "garden", "garden"),
-    ("mesh", "yard", "store", "power", "loading", "cars"),
+    ("mesh", "yard", "rigs", "cooling", "trees", "garden"),
+    ("hedge", "trees", "park", "trees", "garden", "beds"),
+    ("mesh", "yard", "store", "power", "loading", "garden"),
     ("hedge", "trees", "park", "bikes", "trees", "plaza"),
-    ("mesh", "yard", "tanks", "rigs", "cars", "trees"),
-    ("hedge", "trees", "trees", "cooling", "plaza", "cars"),
+    ("mesh", "yard", "tanks", "rigs", "beds", "trees"),
+    ("hedge", "trees", "trees", "cooling", "plaza", "trees"),
     ("mesh", "yard", "power", "store", "garden", "loading"),
-    ("hedge", "trees", "bikes", "cars", "cars", "garden"),
-    ("mesh", "yard", "cooling", "tanks", "trees", "cars"),
+    ("hedge", "trees", "bikes", "trees", "beds", "garden"),
+    ("mesh", "yard", "cooling", "tanks", "trees", "beds"),
 ]
 
 
@@ -708,8 +653,8 @@ def rival(i: int) -> Plot:
 # container and transformer stand there.
 PARTNERS = [
     ("power", "panels", "mesh"), ("park", "trees", "hedge"), ("", "store", "mesh"),
-    ("tanks", "cars", "hedge"), ("trees", "park", "hedge"), ("cafe", "cafe", "hedge"),
-    ("pitch", "bikes", "hedge"), ("tanks", "", "mesh"), ("trees", "cars", "hedge"),
+    ("tanks", "bikes", "hedge"), ("trees", "park", "hedge"), ("cafe", "cafe", "hedge"),
+    ("pitch", "bikes", "hedge"), ("tanks", "", "mesh"), ("trees", "park", "hedge"),
 ]
 
 
@@ -763,12 +708,6 @@ def partner(i: int) -> Plot:
             drum(p, x + 1, 68)
             crates(p, x + 2, 84, 1)
             drum(p, x + 1, 102)
-        elif what == "cars":
-            turf(p, x - 1, 30, 17, p.base - 28)
-            for i, y in enumerate((32, 56, 80)):
-                p.rect(x, y - 1, 15, 1, "#e6e4d8")
-                if i != p.rng.randrange(3):
-                    car(p, x + 1, y + 1, CARS[p.rng.randrange(len(CARS))], True)
         elif what == "trees":
             for y, c in ((52, "#427a37"), (78, "#4a8540"), (103, "#427a37")):
                 tree(p, x + 7, y, 5.2, c)
@@ -808,9 +747,13 @@ def service(kind: str) -> Plot:
         crates(p, 16, 76, 3)
         drum(p, 40, 78)
         crates(p, 14, 100, 5)
-        car_park(p, right, 30, 2, 24, ())
-        car_park(p, right, 54, 2, 24, (1,))
-        car_park(p, right, 78, 2, 24, (), ev=True)
+        mown(p, right, 30, wide, p.base - 30)
+        tree(p, right + 8, 56, 6.5)
+        tree(p, right + 24, 64, 6.0, "#4a8540")
+        flowers(p, right + 2, 70, wide - 6, 8, ("#f2d16b", "#e8573a", "#f4f1e6"))
+        bench(p, right + 8, 90)
+        turf(p, right + 1, 94, wide - 4, 14)
+        bikes(p, right + 4, 105, 3)
         forecourt(p)
     elif kind == "power":
         # The power office is a solar tracker with a field of panels. The west

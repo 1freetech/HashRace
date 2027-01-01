@@ -584,9 +584,7 @@ static func _ironworks() -> Dictionary:
     for spec: Array in [[3160.0, 2, 2, 51], [3380.0, 2, 3, 52]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), 860.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
     decor.append({"kind": "laydown", "pos": Vector2(2140.0, 980.0), "variant": "pallets"})
-    for k in range(3):
-        decor.append({"kind": "parked", "vehicle": "van", "pos": Vector2(2080.0 + float(k) * 70.0, 840.0), "right": k % 2 == 0, "color": Color("ff9f6b")})
-    # The dealer's forecourt and the parts depot's loading lot.
+    # The dealer's promenade and the garden beside the parts depot.
     var forecourt := Rect2(220.0, 1300.0, 1300.0, 140.0)
     decor.append({"kind": "billboard", "pos": Vector2(900.0, 1680.0), "w": 300.0, "name": "MOTOR ROW", "line": "Trucks  •  vans  •  cars  •  press V", "accent": Color("ffb347")})
     _stake_parcels(decor, IRONWORKS)

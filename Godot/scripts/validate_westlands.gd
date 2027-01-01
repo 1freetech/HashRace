@@ -157,6 +157,10 @@ func _run() -> void:
         root.add_child(region)
         await process_frame
         _check(bool(region.call("debug_region_ready")), "%s did not build" % id)
+        # The gardens between the offices were car parks once. Traffic drives
+        # by; nobody parks.
+        for p in region.get("props"):
+            _check(not String(p["kind"]) in ["car", "parked"], "a vehicle is parked on %s's map" % id)
         region.set("traffic", [])
         var gates: Array = region.get("gates")
         var start: Vector2 = Vector2(gates[0]["pos"]) - Vector2(gates[0]["dir"]) * 170.0
