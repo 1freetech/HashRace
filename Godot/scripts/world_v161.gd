@@ -51,11 +51,13 @@ func _v114_draw_energy_source(asset_id: String, pos: Vector2, capacity_mw: float
         and player_feet.y < V161Solar.sort_y(dest)
     if not v161_solar_late:
         draw_texture_rect(v161_solar_texture, dest, false)
+        _draw_campus_night("solar", dest, Rect2(), Color.WHITE)
 
 func _draw_rep() -> void:
     super._draw_rep()
     if v161_solar_late and V161Solar.valid_texture(v161_solar_texture):
         draw_texture_rect(v161_solar_texture, v161_solar_rect, false)
+        _draw_campus_night("solar", v161_solar_rect, Rect2(), Color.WHITE)
 
 func debug_v161_solar_ready() -> bool:
     return V161_SOLAR_REVISION == 1 \

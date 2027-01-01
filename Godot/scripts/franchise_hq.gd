@@ -27,6 +27,10 @@ func _process(_delta: float) -> void:
             position = want
             queue_redraw()
 
+## The sign and its frame are neon: as bright at night as by day.
+func _lit(c: Color) -> Color:
+    return world.call("night_bright", c) if world.has_method("night_bright") else c
+
 func _cup(at: Vector2, big: bool) -> void:
     var c := COTY if big else GOLD
     var s := 2.2 if big else 1.6
@@ -50,7 +54,7 @@ func _draw() -> void:
     var case_rect := Rect2(Vector2(-CASE_W * 0.5, -CASE_H), Vector2(CASE_W, CASE_H))
     draw_rect(Rect2(case_rect.position + Vector2(3, 3), case_rect.size), Color(0, 0, 0, 0.25), true)
     draw_rect(case_rect, Color(0.02, 0.04, 0.05, 0.92), true)
-    draw_rect(case_rect, GREEN, false, 1.0)
+    draw_rect(case_rect, _lit(GREEN), false, 1.0)
     draw_rect(Rect2(Vector2(-CASE_W * 0.5 - 2, -2), Vector2(CASE_W + 4, 4)), Color("2a2f36"), true)
     if not trophies.is_empty():  # the shelf; an empty case shows its words there
         draw_line(Vector2(-CASE_W * 0.5, -CASE_H * 0.5), Vector2(CASE_W * 0.5, -CASE_H * 0.5), Color(0.2, 0.9, 0.3, 0.35), 1.0)
@@ -66,10 +70,10 @@ func _draw() -> void:
     var label := "TROPHIES %d" % trophies.size()
     var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
     draw_rect(Rect2(Vector2(-w * 0.5 - 6, -CASE_H - 21), Vector2(w + 12, 19)), Color(0, 0, 0, 0.92), true)
-    draw_rect(Rect2(Vector2(-w * 0.5 - 6, -CASE_H - 21), Vector2(w + 12, 19)), GREEN, false, 1.0)
-    draw_string(font, Vector2(-w * 0.5, -CASE_H - 7), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, COTY)
+    draw_rect(Rect2(Vector2(-w * 0.5 - 6, -CASE_H - 21), Vector2(w + 12, 19)), _lit(GREEN), false, 1.0)
+    draw_string(font, Vector2(-w * 0.5, -CASE_H - 7), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, _lit(COTY))
     if trophies.is_empty():
-        draw_string(font, Vector2(-CASE_W * 0.5, -CASE_H * 0.5 + 5), "WIN AWARDS", HORIZONTAL_ALIGNMENT_CENTER, CASE_W, 12, Color(0.45, 0.7, 0.5))
+        draw_string(font, Vector2(-CASE_W * 0.5, -CASE_H * 0.5 + 5), "WIN AWARDS", HORIZONTAL_ALIGNMENT_CENTER, CASE_W, 12, _lit(Color(0.45, 0.7, 0.5)))
     var level := int(me.get("facility", 0))
     if level > 0:
         var info: Dictionary = preload("res://systems/franchise_staff.gd").facility(level)
@@ -77,5 +81,5 @@ func _draw() -> void:
         var sign := "%s  Lv.%d%s" % [String(info["name"]).to_upper(), level, ("  @ " + String(preload("res://scripts/lot_catalog.gd").lot(at).get("name", "")).to_upper()) if at != "" else ""]
         var sw := font.get_string_size(sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
         draw_rect(Rect2(Vector2(-sw * 0.5 - 6, 6), Vector2(sw + 12, 17)), Color(0, 0, 0, 0.92), true)
-        draw_rect(Rect2(Vector2(-sw * 0.5 - 6, 6), Vector2(sw + 12, 17)), GREEN, false, 1.0)
-        draw_string(font, Vector2(-sw * 0.5, 19), sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GREEN)
+        draw_rect(Rect2(Vector2(-sw * 0.5 - 6, 6), Vector2(sw + 12, 17)), _lit(GREEN), false, 1.0)
+        draw_string(font, Vector2(-sw * 0.5, 19), sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, _lit(GREEN))

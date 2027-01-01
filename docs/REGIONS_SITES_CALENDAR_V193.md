@@ -50,5 +50,6 @@ Partner negotiation (the battle screen) stays with the reps who walk HQ City; Pa
 - `scripts/world_v193.gd`: calendar, block clock, turn stops, sites, orders, contracts, demand response, gates, HUD. Sits between `world_v164.gd` and `world_v165.gd` so the live scene still roots at `world_v165.gd`. All identifiers use the `rgn_` prefix (v0.192 already used `v193_` for the market ticker).
 - `scripts/region_map.gd` + `scenes/region.tscn`: outer region maps.
 - `scripts/region_world_map.gd`: minimap and full world map.
+- `tools/generate_world_map.py`: paints both (`art/map/`) and writes `scripts/world_map_data.gd`. It reads the board from `region_catalog.gd`; a new region needs a `draw_<id>` landmark and a minimap picture there. `scripts/capture_world_map.gd` takes proof pictures.
 - `scripts/region_catalog.gd`, `scripts/site_modules.gd`: data.
 - `scripts/validate_v193_regions.gd`: headless runtime validator (in `desktop-release.yml`).

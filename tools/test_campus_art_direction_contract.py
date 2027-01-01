@@ -66,6 +66,32 @@ def main() -> None:
     variants = module.to_svg(module.render(module.RIVAL_VARIANTS), len(module.RIVAL_VARIANTS), 1)
     assert variants == (GODOT / "art/buildings/rival_hq_variants.svg").read_text(), "rival_hq_variants.svg is stale"
 
+    # After dark every building has a painted night picture made from the same
+    # frames. Committed art and data must be what the generator makes (checked
+    # when pillow is there; the bare "all contracts" loop runs without it).
+    night = read("scripts/facility_night.gd")
+    assert "facility_night_sheet.png" in night and "facility_night_data.gd" in night
+    assert "_draw_facility_night(entity, idx, dest, accent)" in read("scripts/world_v159.gd")
+    for token in ["func _draw_facility_night(", "func night_bright(", "func _draw_campus_night("]:
+        assert token in world, f"world_v165 missing {token}"
+    try:
+        from PIL import Image
+    except ModuleNotFoundError:
+        print("pillow is missing: night art not compared")
+    else:
+        spec = importlib.util.spec_from_file_location("night", ROOT / "tools/generate_facility_night_sheet.py")
+        painter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(painter)
+        _frames, painted = painter.render()
+        stale = "is stale; run tools/generate_facility_night_sheet.py"
+        assert painter.to_gdscript(painted) == read("scripts/facility_night_data.gd"), "facility_night_data.gd " + stale
+        pictures = {"art/buildings/facility_night_sheet": painter.to_image(painted)}
+        for name, light in painter.CAMPUS:
+            pictures[name + "_night"] = painter.campus_night(name, light)
+        for name, picture in pictures.items():
+            saved = Image.open(GODOT / (name + ".png")).convert("RGBA")
+            assert saved.size == picture.size and saved.tobytes() == picture.tobytes(), f"{name}.png {stale}"
+
     # Streets: sidewalks, crosswalks at intersections, barricaded dead ends.
     for token in ["is_intersection", "Crosswalks on the approach", "Dead ends get a striped barricade", "Concrete sidewalk"]:
         assert token in terrain, f"terrain shader missing {token}"

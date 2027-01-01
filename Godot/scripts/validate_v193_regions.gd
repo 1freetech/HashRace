@@ -227,7 +227,161 @@ func _check_lots(world: Node) -> bool:
     world.call("rgn_sell_lot", "E2")
     return true
 
+## The open land under every map (region_ground.gd): the drawn pieces fit their
+## cells, and the baked ground marks each kind of land and nothing it should not.
+func _check_ground() -> bool:
+    var ground = load("res://scripts/region_ground.gd")
+    var scenery = load("res://scripts/region_scenery.gd")
+    var catalog = load("res://scripts/region_catalog.gd")
+    if ground.MOTIFS.size() != ground.LAWN - ground.SAND + 1:
+        _fail("ground motifs must cover every kind of land")
+        return false
+    for kind in ground.MOTIFS:
+        if kind.size() != 6:
+            _fail("each kind of land needs six motifs")
+            return false
+        for motif in kind:
+            for line in motif:
+                if motif.size() > ground.MOTIF_SIZE.y or String(line).length() > ground.MOTIF_SIZE.x:
+                    _fail("a ground motif is too big for its cell: %s" % str(motif))
+                    return false
+                for glyph in String(line):
+                    if not String(ground.TONES).contains(glyph):
+                        _fail("a ground motif uses an unknown tone: %s" % glyph)
+                        return false
+    for rid in catalog.REGIONS.keys():
+        if String(rid) == catalog.CENTER:
+            continue
+        var layout: Dictionary = catalog.layout(String(rid))
+        var baked: Dictionary = scenery.bake_ground(layout, catalog.map_size(String(rid)), 112.0)
+        var image: Image = (baked["texture"] as Texture2D).get_image()
+        var origin: Vector2 = (baked["rect"] as Rect2).position
+        var open_land := 0
+        for y in range(0, image.get_height(), 16):
+            for x in range(0, image.get_width(), 16):
+                var mark := image.get_pixel(x, y).a8
+                if mark < ground.SOFT:
+                    _fail("%s has see-through ground at texel %d, %d" % [String(rid), x, y])
+                    return false
+                if mark < 255:
+                    open_land += 1
+        if open_land == 0:
+            _fail("%s has no open land" % String(rid))
+            return false
+        for road in layout.get("roads", []):
+            var at: Vector2 = (((road["rect"] as Rect2).intersection(baked["rect"]).get_center() - origin) / scenery.BAKE_SCALE).floor()
+            if image.get_pixelv(Vector2i(at)).a8 != 255:
+                _fail("%s grows grass on a road" % String(rid))
+                return false
+    var biomes: Array = []
+    for biome in catalog.BIOMES:
+        biomes.append(ground.kind_for(biome["ground"]))
+    if biomes != [ground.PRAIRIE, ground.MEADOW, ground.SOIL, ground.SNOW]:
+        _fail("the Frontier's four biomes must keep their own ground, got %s" % str(biomes))
+        return false
+    return true
+
+func _pipes_apart(rid: String, d: Dictionary) -> bool:
+    var scenery = load("res://scripts/frontier_scenery.gd")
+    var runs: Array = []
+    var pipes: Dictionary = scenery.penstocks((d["pos"] as Vector2).round(), float(d["w"]), d["intake"])
+    var lines: Array = pipes["lines"]
+    for k in range(lines.size()):
+        for i in range(lines[k].size() - 1):
+            runs.append([k, Rect2(lines[k][i].min(lines[k][i + 1]), (lines[k][i + 1] - lines[k][i]).abs()).grow(scenery.PIPE_R)])
+    for a in runs:
+        for b in runs:
+            # What the valve house covers does not show.
+            var shared := (a[1] as Rect2).intersection(b[1])
+            if a[0] != b[0] and shared.has_area() and not (pipes["house"] as Rect2).encloses(shared):
+                _fail("%s's penstocks %d and %d cross" % [rid, int(a[0]), int(b[0])])
+                return false
+    return true
+
+## The water on every map (region_water.gd): the picture the shader reads must
+## agree with the "water" rects that collision uses, stop at whatever is built,
+## and know which way each river runs. HQ's sea must match its tile map.
+func _check_water() -> bool:
+    var water = load("res://scripts/region_water.gd")
+    var catalog = load("res://scripts/region_catalog.gd")
+    var bodies_seen := {}
+    for rid in catalog.REGIONS.keys():
+        if String(rid) == catalog.CENTER:
+            continue
+        var layout: Dictionary = catalog.layout(String(rid))
+        var rects: Array = layout.get("water", [])
+        var flow: Variant = layout.get("water_flow", Vector2.ZERO)
+        if flow is Array and (flow as Array).size() != rects.size():
+            _fail("%s needs one current for each water rect" % String(rid))
+            return false
+        var bodies: Array = water.bodies(layout)
+        bodies_seen[String(rid)] = bodies.size()
+        var built: Array = water.built_rects(layout)
+        var size: Vector2 = catalog.map_size(String(rid))
+        var map_rect := Rect2(0.0, -114.0, size.x, size.y + 114.0)
+        var counted := 0
+        for body in bodies:
+            counted += (body["rects"] as Array).size()
+            var step: float = water.COARSEST
+            var area := Rect2(((body["bounds"] as Rect2).position / step).floor() * step - Vector2.ONE * step, Vector2.ZERO)
+            area.end = ((body["bounds"] as Rect2).end / step).ceil() * step + Vector2.ONE * step
+            var image: Image = water.shore_image(body, built, area, map_rect)
+            for r in body["rects"]:
+                var at: Vector2 = (r as Rect2).get_center()
+                var stands := built.any(func(b: Rect2) -> bool: return b.grow(2.0).has_point(at))
+                var texel := image.get_pixelv(Vector2i(((at - area.position) / water.TEXEL).floor()))
+                if texel.r8 != 255 or (texel.g8 == 255) == (texel.b8 == 255) or (not stands and texel.b8 != 255):
+                    _fail("%s has no water where its water rect %s is" % [String(rid), str(r)])
+                    return false
+            # Just outside the water, on the map, is land.
+            var beyond := (body["bounds"] as Rect2).grow(30.0)
+            for at: Vector2 in [beyond.position, Vector2(beyond.end.x, beyond.position.y), beyond.end, Vector2(beyond.position.x, beyond.end.y)]:
+                var dry := map_rect.has_point(at) and not rects.any(func(w: Rect2) -> bool: return w.has_point(at))
+                if dry and image.get_pixelv(Vector2i(((at - area.position) / water.TEXEL).floor())).b8 != 0:
+                    _fail("%s floods the land beside its water" % String(rid))
+                    return false
+        if counted != rects.size():
+            _fail("%s lost a stretch of water" % String(rid))
+            return false
+        # Ground and water share the map between them: no gap, no overlap.
+        var dry: Array = [map_rect]
+        for body in bodies:
+            dry = water.without(dry, (body["bounds"] as Rect2).grow(water.MARGIN).intersection(map_rect))
+        for y in range(-100, int(size.y), 90):
+            for x in range(5, int(size.x), 90):
+                var at := Vector2(x, y)
+                var shown := dry.filter(func(part: Rect2) -> bool: return part.has_point(at)).size()
+                var covered := bodies.any(func(b: Dictionary) -> bool: return (b["bounds"] as Rect2).grow(water.MARGIN).has_point(at))
+                if shown != (0 if covered else 1):
+                    _fail("%s draws its ground %d times at %s" % [String(rid), shown, str(at)])
+                    return false
+        # The pipes from a dam to its powerhouse never cross or touch.
+        for d in layout.get("decor", []):
+            if String(d["kind"]) == "powerhouse" and not _pipes_apart(String(rid), d):
+                return false
+    # One harbour, one lake, one long river, a reservoir with its river, a bay.
+    for want in [[catalog.EAST, 1], [catalog.NORTH, 1], [catalog.WEST, 1], ["cascade", 2], ["southeast", 1]]:
+        if int(bodies_seen.get(String(want[0]), 0)) != int(want[1]):
+            _fail("%s should have %d bodies of water, has %d" % [String(want[0]), int(want[1]), int(bodies_seen.get(String(want[0]), 0))])
+            return false
+    var layer = load("res://scripts/campus_terrain_layer.gd").new()
+    layer.columns = 5
+    layer.rows = 3
+    var sea: Image = layer._sea_image({Vector2i(4, 2): layer.TILE_WATER, Vector2i(0, 0): 0})
+    # Tile (4, 2) is the map's corner: land before it, sea in it, the far
+    # shore past the edge.
+    var corner: Vector2i = Vector2i(4 + layer.SEA_ROUND, 2 + layer.SEA_ROUND) * layer.SEA_DETAIL
+    var last: Vector2i = corner + Vector2i.ONE * (layer.SEA_DETAIL - 1)
+    if sea.get_pixelv(corner).r8 != 255 or sea.get_pixelv(last).r8 != 255 \
+            or sea.get_pixelv(corner - Vector2i.ONE).r8 != 0 or sea.get_pixelv(last + Vector2i.ONE).r8 != 0:
+        _fail("HQ's sea must match its tile map and end at a far shore")
+        return false
+    layer.free()
+    return true
+
 func _run() -> void:
+    if not _check_ground() or not _check_water():
+        return
     set_meta("hashrace_campaign_years", 114)
     var packed := load("res://scenes/world.tscn") as PackedScene
     if packed == null:

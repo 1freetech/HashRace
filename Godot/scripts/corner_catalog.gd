@@ -1025,7 +1025,6 @@ static func _hosting_layout() -> Dictionary:
     for spec: Array in [[2780.0, 2, 2, 41], [3060.0, 2, 3, 42], [3420.0, 2, 2, 43]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), apron.end.y - 6.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
     decor.append({"kind": "mast", "pos": Vector2(2920.0, apron.end.y - 10.0)})
-    decor.append({"kind": "tug", "pos": Vector2(3000.0, 420.0)})
     decor.append({"kind": "buoy", "pos": Vector2(2840.0, 300.0), "red": true})
     decor.append({"kind": "buoy", "pos": Vector2(3360.0, 220.0), "red": false})
     decor.append({"kind": "gulls", "pos": Vector2(3150.0, 560.0), "sd": 3})
@@ -1039,6 +1038,7 @@ static func _hosting_layout() -> Dictionary:
         "pavement": [{"rect": apron, "kind": "concrete"}, {"rect": court, "kind": "asphalt"},
             {"rect": Rect2(2428.0, 812.0, 68.0, road_y - walk - 812.0), "kind": "asphalt"}],
         "quay": [Rect2(bay_x, quay_y, w - bay_x, 14.0)],
+        "water_sea": 0.7,
         "water": [Rect2(bay_x, -200.0, w - bay_x, quay_y + 200.0)],
         "forest": [Rect2(0.0, -112.0, lane_x - 40.0, 260.0), Rect2(lane_x + road + 40.0, -112.0, bay_x - lane_x - road - 80.0, 200.0),
             Rect2(0.0, 2290.0, w, 200.0), Rect2(3480.0, 1240.0, 120.0, 1000.0)],

@@ -64,7 +64,14 @@ func _v128_draw_container_sprite(center: Vector2, capacity_mw: float, accent: Co
         accent,
         true
     )
+    _draw_campus_night("container", dest, Rect2(), accent)
     return size_value
+
+# Called over equipment drawn from its own picture (container, mining hall,
+# battery, solar tracker). The live world lights its fans, signs and status
+# lamps here after dark.
+func _draw_campus_night(_id: String, _dest: Rect2, _source: Rect2, _accent: Color) -> void:
+    pass
 
 # A larger hall needs a clear frontage. Leave the starter C-01 map slot
 # unchanged; the upgraded footprint sits west of the prior overlapping pad.
@@ -88,6 +95,7 @@ func _v115_draw_live_site(origin: Vector2) -> void:
     if infrastructure_inventory.deployed_quantity(ModularMiningHall.ITEM_ID) > 0 and ModularMiningHall.atlas() != null:
         draw_ellipse_shadow(container_pos + Vector2(0.0, container_size.y * 0.42), container_size.x * 0.40, maxf(8.0, container_size.y * 0.07))
         draw_texture_rect_region(ModularMiningHall.atlas(), ModularMiningHall.destination(container_pos, container_size), ModularMiningHall.frame(modular_hall_facing))
+        _draw_campus_night("hall", ModularMiningHall.destination(container_pos, container_size), ModularMiningHall.frame(modular_hall_facing), accent)
         set_meta("hashrace_modular_hall_rendered_facing", modular_hall_facing)
     else:
         _v128_draw_container_sprite(container_pos, capacity_mw, accent)

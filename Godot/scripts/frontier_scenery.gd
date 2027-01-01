@@ -11,9 +11,10 @@ extends RefCounted
 
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const WaterArt = preload("res://scripts/water_art.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const KINDS: Array = ["barn", "silo", "farmhouse", "windpump", "cow", "hay", "tractor", "combine", "rail_fence",
-	"powerhouse", "bridge", "dam", "cabin", "canoe", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
+	"powerhouse", "bridge", "dam", "cabin", "deer", "derrick", "oil_tanks", "tanker", "ice_hut", "snowmobile", "radar",
 	"power_pole", "signal_pole", "fingerpost", "road_sign"]
 const FLAT := -100000.0
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
@@ -21,7 +22,9 @@ const WOOD := Color("8a6a48")
 const WOOD_DARK := Color("5e4630")
 const STEEL := Color("8a9096")
 const SNOW := Color("f2f6f8")
-const SKIN: Array = [Color("f1c7a0"), Color("c98d5f"), Color("8a5a3a"), Color("e8b48a")]
+## Half the width of a powerhouse's steel pipes, and from one to the next.
+const PIPE_R := 6.0
+const PIPE_GAP := 16.0
 const TANKER_ART_LEN := 190.0
 ## On the map (scaled with every vehicle, vehicle_scale.gd).
 const TANKER_LEN := TANKER_ART_LEN * VehicleScale.SCALE
@@ -122,13 +125,14 @@ static func footprint(d: Dictionary) -> Dictionary:
 			solids.append(Rect2(Vector2(p.x - w * 0.5, p.y - 100.0), Vector2(w, 98.0)))
 			shadow = Rect2(Vector2(p.x - w * 0.5, p.y - 180.0), Vector2(w, 180.0))
 			avoid = vis.grow(24.0)
+			vis = vis.merge((penstocks(p, w, intake)["house"] as Rect2).grow(8.0))
 		"bridge":
 			var r: Rect2 = d["rect"]
 			vis = r.grow(16.0)
 			sort = FLAT
 		"dam":
 			var r: Rect2 = d["rect"]
-			vis = r.grow_individual(80.0, 10.0, 20.0, 10.0)
+			vis = r.grow_individual(80.0, 10.0, 80.0, 10.0)
 			sort = r.end.y
 		"cabin":
 			var w := float(d.get("w", 190.0))
@@ -138,8 +142,6 @@ static func footprint(d: Dictionary) -> Dictionary:
 				solids.append(Rect2(Vector2(p.x + w * 0.5 + 10.0, p.y - 20.0), Vector2(60.0, 18.0)))
 			shadow = Rect2(Vector2(p.x - w * 0.5, p.y - 150.0), Vector2(w, 150.0))
 			avoid = vis.grow(16.0)
-		"canoe":
-			vis = Rect2(p + Vector2(-140.0, -60.0), Vector2(280.0, 70.0))
 		"derrick":
 			var h := float(d.get("h", 380.0))
 			vis = Rect2(p + Vector2(-230.0, -h - 90.0), Vector2(460.0, h + 94.0))
@@ -224,11 +226,9 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 		"bridge":
 			draw_bridge(canvas, d["rect"])
 		"dam":
-			draw_dam(canvas, d["rect"], t)
+			draw_dam(canvas, d["rect"], t, d.get("spill", Rect2()))
 		"cabin":
 			draw_cabin(canvas, p, float(d.get("w", 190.0)), bool(d.get("snowy", false)), bool(d.get("woodpile", true)), t, sd)
-		"canoe":
-			draw_canoe(canvas, p, t, sd)
 		"derrick":
 			draw_derrick(canvas, p, float(d.get("h", 380.0)), String(d.get("name", "")), t, font)
 		"oil_tanks":
@@ -670,8 +670,96 @@ static func draw_rail_fence_v(canvas: CanvasItem, base: Vector2, vl: float) -> v
 # River Valley
 # ---------------------------------------------------------------------------
 
+## Where the three penstocks of a powerhouse run: {"house": the valve house at
+## the foot of the dam, "lines": one path a pipe, "flat": whether they leave the
+## house sideways}. They keep to straight runs and square bends and are nested,
+## the longest outside, so that they never cross or touch.
+static func penstocks(p: Vector2, w: float, intake: Vector2) -> Dictionary:
+	var top := p.y - 150.0
+	var into: Array = []
+	for k in range(3):
+		into.append(roundf(p.x - w * 0.5 + w * 0.3 + float(k) * w * 0.2))
+	var lines: Array = []
+	var from := intake.round()
+	# Not enough height above the hall's roof crane to come down first.
+	var flat := top - 24.0 - from.y < 90.0
+	var house := Rect2(from + Vector2(-12.0, -16.0), Vector2(36.0, 56.0)) if flat else Rect2(from + Vector2(-32.0, -4.0), Vector2(64.0, 28.0))
+	var foot := top - 4.0
+	if flat:
+		for k in range(3):
+			var y := from.y + 24.0 - float(k) * PIPE_GAP
+			lines.append(PackedVector2Array([Vector2(house.end.x - 2.0, y), Vector2(into[k], y), Vector2(into[k], foot)]))
+	else:
+		# One straight down, one with a jog, one out of the side of the house.
+		lines.append(PackedVector2Array([Vector2(into[0], house.end.y - 2.0), Vector2(into[0], foot)]))
+		var sx := house.end.x - PIPE_R
+		var jog := house.end.y + 26.0
+		lines.append(PackedVector2Array([Vector2(sx, house.end.y - 2.0), Vector2(sx, jog), Vector2(into[1], jog), Vector2(into[1], foot)]))
+		var side := house.position.y + 17.0
+		lines.append(PackedVector2Array([Vector2(house.end.x - 2.0, side), Vector2(into[2], side), Vector2(into[2], foot)]))
+	return {"house": house, "lines": lines, "flat": flat}
+
+static func _penstock_shadow(canvas: CanvasItem, line: PackedVector2Array) -> void:
+	for i in range(line.size() - 1):
+		var run := Rect2(line[i].min(line[i + 1]), (line[i + 1] - line[i]).abs()).grow(PIPE_R)
+		canvas.draw_rect(Rect2(run.position + Vector2(4.0, 6.0), run.size), Color(0.0, 0.0, 0.0, 0.16), true)
+
+## One steel pipe along line: lit from the upper left, flanged where its
+## lengths are bolted together, held by a concrete block at every bend.
+static func _penstock(canvas: CanvasItem, line: PackedVector2Array, t: float) -> void:
+	# Bands across the pipe from its lit side: [offset, width, colour].
+	var bands: Array = [[-6.0, 12.0, Color("2b343a")], [-4.0, 2.0, Color("93a1ac")], [-2.0, 2.0, Color("738390")], [0.0, 2.0, Color("5a6873")], [2.0, 2.0, Color("48545e")]]
+	for i in range(line.size() - 1):
+		var a := line[i].min(line[i + 1])
+		var b := line[i].max(line[i + 1])
+		var across := b.x > a.x
+		var length := (b.x - a.x) if across else (b.y - a.y)
+		for band: Array in bands:
+			canvas.draw_rect(Rect2(a + Vector2(0.0, band[0]), Vector2(length, band[1])) if across else Rect2(a + Vector2(band[0], 0.0), Vector2(band[1], length)), band[2], true)
+		var at := 24.0
+		while at < length - 14.0:
+			if across:
+				canvas.draw_rect(Rect2(a + Vector2(at - 2.0, -7.0), Vector2(5.0, 14.0)), Color("2b343a"), true)
+				canvas.draw_rect(Rect2(a + Vector2(at - 1.0, -6.0), Vector2(3.0, 5.0)), Color("a9b6bf"), true)
+				canvas.draw_rect(Rect2(a + Vector2(at - 1.0, -1.0), Vector2(3.0, 7.0)), Color("66747f"), true)
+			else:
+				canvas.draw_rect(Rect2(a + Vector2(-7.0, at - 2.0), Vector2(14.0, 5.0)), Color("2b343a"), true)
+				canvas.draw_rect(Rect2(a + Vector2(-6.0, at - 1.0), Vector2(5.0, 3.0)), Color("a9b6bf"), true)
+				canvas.draw_rect(Rect2(a + Vector2(-1.0, at - 1.0), Vector2(7.0, 3.0)), Color("66747f"), true)
+			at += 34.0
+		# A glint runs along with the water inside.
+		var g := fmod(t * 46.0, length + 120.0) - 10.0
+		if g > 0.0 and g < length - 8.0:
+			var head := line[i].move_toward(line[i + 1], g)
+			canvas.draw_rect(Rect2(head + (Vector2(0.0, -4.0) if across else Vector2(-4.0, 0.0)), Vector2(8.0, 2.0) if across else Vector2(2.0, 8.0)), Color(0.90, 0.96, 0.98, 0.8), true)
+	for i in range(1, line.size() - 1):
+		var block := Rect2(line[i] - Vector2(9.0, 9.0), Vector2(18.0, 20.0))
+		canvas.draw_rect(block.grow(1.0), Color("6b675d"), true)
+		canvas.draw_rect(block, Color("b9b4a6"), true)
+		canvas.draw_rect(Rect2(block.position, Vector2(block.size.x, 8.0)), Color("d2cdbf"), true)
+		canvas.draw_rect(Rect2(Vector2(block.position.x, block.end.y - 3.0), Vector2(block.size.x, 3.0)), Color("98938a"), true)
+
+## The concrete valve house at the foot of the dam, where the pipes start.
+static func _valve_house(canvas: CanvasItem, r: Rect2, flat: bool) -> void:
+	var roof := 18.0 if flat else 10.0
+	canvas.draw_rect(Rect2(r.position + Vector2(4.0, 6.0), r.size), Color(0.0, 0.0, 0.0, 0.18), true)
+	canvas.draw_rect(r.grow(1.0), Color("6b675d"), true)
+	canvas.draw_rect(r, Color("b9b4a6"), true)
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, roof)), Color("d8d3c6"), true)
+	canvas.draw_rect(Rect2(r.position + Vector2(0.0, roof), Vector2(r.size.x, 2.0)), Color("8d887c"), true)
+	canvas.draw_rect(Rect2(Vector2(r.position.x, r.end.y - 3.0), Vector2(r.size.x, 3.0)), Color("98938a"), true)
+	# A hatch on the roof with its hand wheel.
+	var hatch := r.position + Vector2(roundf(r.size.x * 0.5), roundf(roof * 0.5))
+	canvas.draw_rect(Rect2(hatch + Vector2(-7.0, -3.0), Vector2(14.0, 6.0)), Color("a9a49a"), true)
+	canvas.draw_rect(Rect2(hatch + Vector2(-3.0, -2.0), Vector2(6.0, 4.0)), Color("c8402e"), true)
+	if flat:
+		var door := Rect2(Vector2(r.position.x + 7.0, r.end.y - 25.0), Vector2(13.0, 22.0))
+		canvas.draw_rect(door.grow(1.0), Color("7a766b"), true)
+		canvas.draw_rect(door, Color("1d4f86"), true)
+		canvas.draw_rect(Rect2(door.position + Vector2(9.0, 11.0), Vector2(2.0, 2.0)), Color("e0b12a"), true)
+
 ## A hydro powerhouse below the dam: three penstocks come down from the
-## intake on the dam to the ribbed concrete hall with tall windows, its name
+## valve house at the dam to the ribbed concrete hall with tall windows, its name
 ## band and the roof crane rail.
 static func draw_powerhouse(canvas: CanvasItem, base: Vector2, w: float, intake: Vector2, title: String, t: float, font: Font) -> void:
 	var p := base.round()
@@ -680,22 +768,12 @@ static func draw_powerhouse(canvas: CanvasItem, base: Vector2, w: float, intake:
 	var wall_h := 150.0
 	var top := p.y - wall_h
 	# Penstocks first, so the hall stands in front of where they go in.
-	for k in range(3):
-		var a := intake + Vector2(float(k - 1) * 16.0, 0.0)
-		var b := Vector2(x0 + w * 0.3 + float(k) * w * 0.2, top - 6.0)
-		canvas.draw_line(a + Vector2(6.0, 4.0), b + Vector2(6.0, 4.0), Color(0.0, 0.0, 0.0, 0.18), 14.0)
-		canvas.draw_line(a, b, Color("3f4a52"), 13.0)
-		canvas.draw_line(a + Vector2(-4.0, 0.0), b + Vector2(-4.0, 0.0), Color("6a7884"), 3.0)
-		for f: float in [0.25, 0.5, 0.75]:
-			var c := a.lerp(b, f)
-			canvas.draw_rect(Rect2(c + Vector2(-10.0, -4.0), Vector2(20.0, 8.0)), Color("a9a49a"), true)
-			canvas.draw_rect(Rect2(c + Vector2(-10.0, -4.0), Vector2(20.0, 2.0)), Color("c4bfb2"), true)
-	var flow := fmod(t * 0.9, 1.0)
-	for k in range(3):
-		var a2 := intake + Vector2(float(k - 1) * 16.0, 0.0)
-		var b2 := Vector2(x0 + w * 0.3 + float(k) * w * 0.2, top - 6.0)
-		var c2 := a2.lerp(b2, fmod(flow + float(k) * 0.33, 1.0))
-		canvas.draw_rect(Rect2(c2 + Vector2(-5.0, -2.0), Vector2(3.0, 4.0)), Color(1.0, 1.0, 1.0, 0.35), true)
+	var pipes := penstocks(p, w, intake)
+	for line: PackedVector2Array in pipes["lines"]:
+		_penstock_shadow(canvas, line)
+	for k in range((pipes["lines"] as Array).size()):
+		_penstock(canvas, pipes["lines"][k], t + float(k) * 1.7)
+	_valve_house(canvas, pipes["house"], bool(pipes["flat"]))
 	# Hall.
 	canvas.draw_rect(Rect2(Vector2(x0, top), Vector2(w, wall_h)), Color("c9c4b6"), true)
 	var rx := x0 + 20.0
@@ -766,26 +844,42 @@ static func draw_bridge(canvas: CanvasItem, r: Rect2) -> void:
 	for ey: float in [r.position.y, r.end.y - 6.0]:
 		canvas.draw_rect(Rect2(Vector2(r.position.x - 12.0, ey), Vector2(r.size.x + 24.0, 6.0)), Color("a9a49a"), true)
 
-## A concrete dam across the river: the crest walkway with its railings,
-## four spillway gates letting white water down the face, and the foam and
-## ripples spreading below it. r is the crest (narrow, spanning the river).
-static func draw_dam(canvas: CanvasItem, r: Rect2, t: float) -> void:
-	var face := Rect2(Vector2(r.position.x - 26.0, r.position.y), Vector2(26.0, r.size.y))
-	canvas.draw_rect(face, Color("9d998e"), true)
+## A concrete dam across the river: the crest walkway with its railings and
+## the spillway gates letting white water down the face, with the spray above
+## the churning water below (region_water.gdshader). r is the crest (narrow,
+## spanning the river). The water falls to the left along the whole crest, or,
+## when spill names a river that starts on the right, only into that river.
+static func draw_dam(canvas: CanvasItem, r: Rect2, t: float, spill: Rect2 = Rect2()) -> void:
+	var to_right := spill.size.y > 0.0
+	var s := 1.0 if to_right else -1.0
+	var y0 := maxf(r.position.y, spill.position.y - 8.0) if to_right else r.position.y
+	var y1 := minf(r.end.y, spill.end.y + 8.0) if to_right else r.end.y
+	var face := Rect2(Vector2(r.end.x if to_right else r.position.x - 26.0, y0), Vector2(26.0, y1 - y0))
+	canvas.draw_rect(face, Color("8f8b80"), true)
+	canvas.draw_rect(Rect2(Vector2(face.position.x if to_right else face.end.x - 4.0, y0), Vector2(4.0, face.size.y)), Color("6f6b62"), true)
 	var gates := 4
+	var step := floorf(t * WaterArt.FPS) / WaterArt.FPS
 	for k in range(gates):
-		var gy := r.position.y + 10.0 + float(k) * (r.size.y - 20.0) / float(gates)
-		var gh := (r.size.y - 20.0) / float(gates) - 8.0
+		var gy := roundf(y0 + 10.0 + float(k) * (face.size.y - 20.0) / float(gates))
+		var gh := roundf((face.size.y - 20.0) / float(gates)) - 6.0
 		var sheet := Rect2(Vector2(face.position.x, gy), Vector2(face.size.x, gh))
-		canvas.draw_rect(sheet, Color("d8eef6"), true)
-		var sy := sheet.position.y + fmod(t * 30.0 + float(k) * 7.0, 8.0)
-		while sy < sheet.end.y:
-			canvas.draw_rect(Rect2(Vector2(sheet.position.x, sy), Vector2(sheet.size.x, 2.0)), Color("ffffff"), true)
-			sy += 8.0
-		for j in range(6):
-			var f := fmod(t * 0.7 + float(j) / 6.0 + float(k) * 0.21, 1.0)
-			var c := Vector2(face.position.x - 6.0 - f * 46.0, sheet.get_center().y + sin(float(j) * 2.1 + float(k)) * gh * 0.4)
-			_ellipse(canvas, c, 7.0 + f * 8.0, 4.0 + f * 3.0, Color(1.0, 1.0, 1.0, 0.55 * (1.0 - f)))
+		canvas.draw_rect(sheet, Color("a9d3e2"), true)
+		# Threads of water racing down the sheet, whitest where they land.
+		for row in range(int(gh / 2.0)):
+			var h := _hash(row, k, 73)
+			var x := fmod(step * (58.0 + float(h % 30)) + float(h % 52), 52.0) - 26.0
+			var from := clampf(x, 0.0, 26.0)
+			var to := clampf(x + 16.0 + float(h % 12), 0.0, 26.0)
+			if to > from:
+				var at := sheet.position.x + (from if to_right else 26.0 - to)
+				canvas.draw_rect(Rect2(Vector2(roundf(at), gy + float(row) * 2.0), Vector2(roundf(to - from), 2.0)), Color("f4fbfd") if h % 3 > 0 else Color("d8eef6"), true)
+		canvas.draw_rect(Rect2(Vector2(sheet.position.x if to_right else sheet.end.x - 3.0, gy), Vector2(3.0, gh)), Color("6fa9bf"), true)
+		# Spray drifting off the foot of the fall.
+		for j in range(3):
+			var f := fmod(t * 0.45 + float(j) / 3.0 + float(k) * 0.21, 1.0)
+			var foot := face.end.x if to_right else face.position.x
+			var c := Vector2(foot + s * (2.0 + f * 26.0), sheet.get_center().y + sin(float(j) * 2.1 + float(k)) * gh * 0.4 - f * 8.0)
+			_ellipse(canvas, c, 6.0 + f * 9.0, 4.0 + f * 5.0, Color(0.96, 0.99, 1.0, 0.34 * (1.0 - f)))
 	canvas.draw_rect(r, Color("c9c4b6"), true)
 	canvas.draw_rect(Rect2(r.position, Vector2(4.0, r.size.y)), Color("8d887c"), true)
 	canvas.draw_rect(Rect2(Vector2(r.end.x - 4.0, r.position.y), Vector2(4.0, r.size.y)), Color("a9a49a"), true)
@@ -888,25 +982,6 @@ static func draw_cabin(canvas: CanvasItem, base: Vector2, w: float, snowy: bool,
 			canvas.draw_rect(Rect2(wp + Vector2(10.0, -38.0), Vector2(40.0, 5.0)), Color("ffffff"), true)
 		canvas.draw_line(wp + Vector2(64.0, -2.0), wp + Vector2(72.0, -26.0), Color("6e4a30"), 2.0)
 		canvas.draw_colored_polygon(PackedVector2Array([wp + Vector2(68.0, -26.0), wp + Vector2(80.0, -28.0), wp + Vector2(78.0, -20.0)]), Color("8a9096"))
-
-## A canoe drifting along the river with a paddler, the paddle dipping.
-static func draw_canoe(canvas: CanvasItem, base: Vector2, t: float, sd: int) -> void:
-	var drift := sin(t * 0.04 + float(sd)) * 110.0
-	var p := (base + Vector2(drift, 0.0)).round()
-	var right := cos(t * 0.04 + float(sd)) >= 0.0
-	var s := 1.0 if right else -1.0
-	for k in range(2):
-		var f := fmod(t * 0.6 + float(k) * 0.5, 1.0)
-		canvas.draw_line(p + Vector2(-s * (50.0 + f * 40.0), -2.0 + f * 3.0), p + Vector2(-s * (70.0 + f * 50.0), -1.0 + f * 6.0), Color(0.85, 0.93, 0.97, 0.5 * (1.0 - f)), 1.0)
-	var hull := PackedVector2Array([p + Vector2(-56.0, -12.0), p + Vector2(56.0, -12.0), p + Vector2(44.0, -2.0), p + Vector2(-44.0, -2.0)])
-	canvas.draw_colored_polygon(hull, Color("c8402e"))
-	canvas.draw_rect(Rect2(p + Vector2(-50.0, -12.0), Vector2(100.0, 3.0)), Color("e8763a"), true)
-	var rider := p + Vector2(-s * 10.0, -12.0)
-	canvas.draw_rect(Rect2(rider + Vector2(-7.0, -18.0), Vector2(14.0, 18.0)), Color("2f5a2a"), true)
-	canvas.draw_circle(rider + Vector2(0.0, -24.0), 7.0, SKIN[sd % SKIN.size()])
-	canvas.draw_rect(Rect2(rider + Vector2(-8.0, -32.0), Vector2(16.0, 5.0)), Color("e0b12a"), true)
-	var dip := sin(t * 2.4) * 10.0
-	canvas.draw_line(rider + Vector2(4.0, -14.0), rider + Vector2(s * 18.0 + dip, 10.0), Color("6e4a30"), 2.0)
 
 # ---------------------------------------------------------------------------
 # Oil Fields

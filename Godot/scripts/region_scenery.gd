@@ -14,6 +14,7 @@ const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
 const Scenery = preload("res://scripts/campus_scenery.gd")
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
+const Ground = preload("res://scripts/region_ground.gd")
 const FACILITY_TEX: Texture2D = preload("res://art/buildings/facility_buildings_sheet.svg")
 
 const BAKE_SCALE := 2.0
@@ -36,6 +37,8 @@ const PAVER_LIGHT := Color("cbc6b8")
 const WATER := Color("2f6f8f")
 const WATER_DEEP := Color("285f7c")
 const WATER_EDGE := Color("6b7a5c")
+## Height of the quay wall seen above the water.
+const QUAY_FACE := 12.0
 
 const CAR_COLORS: Array = [Color("c8ccd0"), Color("2b2f33"), Color("8c1f28"), Color("2a4e7a"), Color("e6e6e2"), Color("5d6a72"), Color("b9893a"), Color("3d5d45")]
 
@@ -65,7 +68,7 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 	for pv in layout.get("pavement", []):
 		_bake_pavement(ctx, pv["rect"], String(pv.get("kind", "concrete")))
 	for q in layout.get("quay", []):
-		_bake_quay(ctx, q)
+		_bake_quay(ctx, q, layout)
 	for rl in layout.get("rails", []):
 		_bake_rails(ctx, rl)
 	var roads: Array = layout.get("roads", [])
@@ -137,21 +140,49 @@ static func _bake_pavement(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 		_fill(ctx, Rect2(c + Vector2(4.0, -3.0), Vector2(10.0, 14.0)), base.darkened(0.16))
 	_fill(ctx, Rect2(rect.position, Vector2(rect.size.x, 2.0)), CURB)
 
-## Quay wall capping at the water's edge: pale concrete, a yellow safety
-## line, bollards, and tyre fenders hanging on the wall face.
-static func _bake_quay(ctx: Dictionary, rect: Rect2) -> void:
+## Quay wall at the water's edge: pale concrete capping, a yellow safety line
+## and bollards. Seen from the water side the wall itself shows too, with its
+## joints, the weed of the tide line, a ladder here and there and tyre fenders;
+## from behind only the fenders' tops look over the edge.
+static func _bake_quay(ctx: Dictionary, rect: Rect2, layout: Dictionary) -> void:
+	var face := Rect2(Vector2(rect.position.x, rect.end.y), Vector2(rect.size.x, QUAY_FACE))
+	var seen := false
+	for w in layout.get("water", []):
+		seen = seen or (w as Rect2).intersects(face)
 	_fill(ctx, rect, Color("bdbeb6"))
 	_fill(ctx, Rect2(rect.position, Vector2(rect.size.x, 2.0)), Color("d4d5cd"))
-	_fill(ctx, Rect2(Vector2(rect.position.x, rect.position.y + 4.0), Vector2(rect.size.x, 2.0)), LANE)
+	_fill(ctx, Rect2(Vector2(rect.position.x, rect.position.y + (4.0 if seen else 8.0)), Vector2(rect.size.x, 2.0)), LANE)
 	_fill(ctx, Rect2(Vector2(rect.position.x, rect.end.y - 4.0), Vector2(rect.size.x, 4.0)), Color("7a7b74"))
+	if seen:
+		_fill(ctx, face, Color("6d6f69"))
+		_fill(ctx, Rect2(face.position, Vector2(face.size.x, 2.0)), Color("565852"))
+		_fill(ctx, Rect2(Vector2(face.position.x, face.end.y - 4.0), Vector2(face.size.x, 4.0)), Color("414a3c"))
+		var jx := face.position.x + 20.0
+		while jx < face.end.x:
+			_fill(ctx, Rect2(Vector2(jx, face.position.y + 2.0), Vector2(2.0, face.size.y - 4.0)), Color("5c5e58"))
+			# Weed hangs a little higher here and there.
+			var h := _hash(int(jx), 3, 97)
+			_fill(ctx, Rect2(Vector2(jx + float(h % 30), face.end.y - 6.0), Vector2(6.0 + float(h % 14), 2.0)), Color("414a3c"))
+			jx += 40.0
 	var x := rect.position.x + 40.0
 	var i := 0
 	while x < rect.end.x - 20.0:
 		if i % 2 == 0:
-			_fill(ctx, Rect2(Vector2(x - 5.0, rect.position.y + 6.0), Vector2(10.0, 6.0)), Color("2b2f33"))
-		_fill(ctx, Rect2(Vector2(x - 6.0, rect.end.y), Vector2(12.0, 10.0)), Color("1b1d1f"))
+			_fill(ctx, Rect2(Vector2(x - 5.0, rect.position.y + (6.0 if seen else 2.0)), Vector2(10.0, 6.0)), Color("2b2f33"))
+		if seen:
+			_fill(ctx, Rect2(Vector2(x - 6.0, face.position.y + 1.0), Vector2(12.0, 10.0)), Color("1b1d1f"))
+			_fill(ctx, Rect2(Vector2(x - 2.0, face.position.y + 4.0), Vector2(4.0, 4.0)), Color("4d4f4b"))
+			if i % 5 == 3:
+				for step in range(3):
+					_fill(ctx, Rect2(Vector2(x + 32.0, face.position.y + 2.0 + float(step) * 4.0), Vector2(10.0, 2.0)), Color("a9aba3"))
+		else:
+			_fill(ctx, Rect2(Vector2(x - 6.0, rect.position.y - 2.0), Vector2(12.0, 4.0)), Color("1b1d1f"))
 		x += 80.0
 		i += 1
+	# A pier starts at the capping: its boards run over the wall.
+	for pv in layout.get("pavement", []):
+		if seen and String(pv.get("kind", "concrete")) == "boards" and (pv["rect"] as Rect2).intersects(face):
+			_bake_pavement(ctx, (pv["rect"] as Rect2).intersection(Rect2(rect.position, Vector2(rect.size.x, rect.size.y + QUAY_FACE + 4.0))), "boards")
 
 ## Railway track running across the map: ballast, sleepers, two rails.
 static func _bake_rails(ctx: Dictionary, rect: Rect2) -> void:
@@ -183,47 +214,18 @@ static func _hash(x: int, y: int, salt: int = 0) -> int:
 	h = (h ^ (h >> 13)) * 1274126177
 	return absi(h ^ (h >> 16))
 
-## Grass colour at a world point: a zone list (rects with their own grass) on
-## top of the region's base grass.
-static func grass_at(layout: Dictionary, p: Vector2) -> Color:
-	for z in layout.get("grass_zones", []):
-		if (z["rect"] as Rect2).has_point(p):
-			return z["color"]
-	return layout.get("grass", Color("5a9a46"))
-
+## Open land in its own flat colour, marked with its kind so region_ground.gd
+## can grow it: the region's base grass, then its zones (the first zone listed
+## wins, so they are laid down last to first). A zone or layout can name its
+## "kind"; otherwise its colour decides.
 static func _bake_grass(ctx: Dictionary, layout: Dictionary, world_rect: Rect2) -> void:
-	# HQ City's grass: a continuous field with fine 2 px specks and a few
-	# flowers, plus a very slow light/dark drift so large lawns do not read
-	# as one flat colour.
-	var noise := FastNoiseLite.new()
-	noise.seed = int(layout.get("seed", 7))
-	noise.frequency = 0.0016
-	var flowers: Array = layout.get("flowers", [Color("f2f0e6"), Color("f4d35e"), Color("e58fb4")])
-	var x := world_rect.position.x
-	while x < world_rect.end.x:
-		var y := world_rect.position.y
-		while y < world_rect.end.y:
-			var cell := Vector2i(int(floorf(x / TILE)), int(floorf(y / TILE)))
-			var center := Vector2(x + TILE * 0.5, y + TILE * 0.5)
-			var base := grass_at(layout, center)
-			var drift := noise.get_noise_2d(center.x, center.y)
-			var tile_base := base.lightened(drift * 0.06) if drift > 0.0 else base.darkened(-drift * 0.07)
-			_fill(ctx, Rect2(Vector2(x, y), Vector2(TILE, TILE)), tile_base)
-			var sd := _hash(cell.x, cell.y, 17)
-			var dark := tile_base.darkened(0.12)
-			var light := tile_base.lightened(0.10)
-			for i in range(9):
-				var sx := float((sd + i * 17) % 22) * 2.0 + 2.0
-				var sy := float((sd / 7 + i * 23) % 22) * 2.0 + 2.0
-				_fill(ctx, Rect2(Vector2(x + sx, y + sy), Vector2(2.0, 2.0)), light if i % 3 == 0 else dark)
-			if not flowers.is_empty() and sd % 13 == 0:
-				var fc: Color = flowers[sd % flowers.size()]
-				for k in range(3):
-					var fx := float((sd / 11 + k * 13) % 20) * 2.0 + 4.0
-					var fy := float((sd / 17 + k * 7) % 20) * 2.0 + 4.0
-					_fill(ctx, Rect2(Vector2(x + fx, y + fy), Vector2(2.0, 2.0)), fc)
-			y += TILE
-		x += TILE
+	var grass: Color = layout.get("grass", Color("5a9a46"))
+	_fill(ctx, world_rect, Ground.marked(grass, int(layout.get("kind", Ground.kind_for(grass)))))
+	var zones: Array = layout.get("grass_zones", [])
+	for i in range(zones.size() - 1, -1, -1):
+		var zone: Dictionary = zones[i]
+		var color: Color = zone["color"]
+		_fill(ctx, zone["rect"], Ground.marked(color, int(zone.get("kind", Ground.kind_for(color)))))
 
 ## Water rects baked layer by layer (bank, wet edge, water, deep), so
 ## touching or overlapping rects make one lake with no seams inside it.
@@ -235,7 +237,7 @@ static func _bake_water(ctx: Dictionary, rects: Array, deep: Variant = null) -> 
 			var rect: Rect2 = raw
 			match layer:
 				0:
-					_fill(ctx, rect.grow(6.0), WATER_EDGE)
+					_fill(ctx, rect.grow(6.0), Ground.marked(WATER_EDGE, Ground.SOFT))
 				1:
 					_fill(ctx, rect.grow(2.0), WATER_EDGE.darkened(0.25))
 				2:
@@ -262,7 +264,7 @@ static func _bake_field(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 			base = Color("9aae5e")
 			row = Color("86994e")
 			hi = Color("b0c272")
-	_fill(ctx, rect.grow(6.0), base.darkened(0.22).lerp(Color("7d6e45"), 0.4))
+	_fill(ctx, rect.grow(6.0), Ground.marked(base.darkened(0.22).lerp(Color("7d6e45"), 0.4), Ground.SOFT))
 	_fill(ctx, rect, base)
 	if kind == "mown":
 		var x := rect.position.x
@@ -297,7 +299,7 @@ static func _bake_ice(ctx: Dictionary, rects: Array) -> void:
 			var rect: Rect2 = raw
 			match layer:
 				0:
-					_fill(ctx, rect.grow(8.0), Color("f4f8fa"))
+					_fill(ctx, rect.grow(8.0), Ground.marked(Color("f4f8fa"), Ground.SOFT))
 				1:
 					_fill(ctx, rect.grow(2.0), Color("9fbccb"))
 				2:
@@ -345,7 +347,7 @@ static func _bake_trail(ctx: Dictionary, rect: Rect2, kind: String) -> void:
 	var base := Color("8c7352") if kind == "dirt" else Color("dde6eb")
 	var edge := base.darkened(0.14) if kind == "dirt" else Color("f6fafb")
 	var rut := base.darkened(0.2) if kind == "dirt" else Color("b9c8d0")
-	_fill(ctx, rect.grow(4.0), edge)
+	_fill(ctx, rect.grow(4.0), Ground.marked(edge, Ground.SOFT))
 	_fill(ctx, rect, base)
 	var count := int(rect.size.x * rect.size.y / 90.0)
 	for k in range(count):

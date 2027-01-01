@@ -88,17 +88,21 @@ unchanged.
 - **Electric light after dark.** From about 18:15 the lights fade in, and they
   go out between 06:00 and 07:00:
   - every street lamp glows and throws a pool of light on the pavement;
-  - buildings show lit windows and an entrance light. Mining companies keep
-    most windows lit all night, while shops, the bank and the power office
-    thin out after 22:00;
+  - every building shows the rooms behind its own windows, with lit doors,
+    signs and neon bands (rivals in their company colour). Mining companies,
+    chip fabs and AI halls keep most rooms lit all night, while offices, the
+    bank and the land office thin out after 22:00;
   - deployed campus equipment shows a beacon and a status light, and powered
     site props (switchgear, telecom, cameras) show small status LEDs;
-  - green rack lights along your HQ show while the fleet is hashing. They go
-    out when the run policy or a grid call stops the machines;
+  - the racks on your HQ's ground floor, the container's fans and the mining
+    hall's trim glow while the fleet is hashing. They go out when the run
+    policy or a grid call stops the machines;
   - a rival in receivership or taken over goes dark.
 
   The glows are additive and unshaded (`Godot/scripts/night_lights.gd`), so
-  the night tint does not dim them. Region maps are drawn on their own layer
+  the night tint does not dim them. The lit rooms are painted by
+  `tools/generate_facility_night_sheet.py` from the same drawing code as the
+  buildings, and `Godot/scripts/facility_night.gd` picks which are lit. Region maps are drawn on their own layer
   and stay in daylight.
 
 Each settlement is shaped by these curves over its exact hours. With ALWAYS, no

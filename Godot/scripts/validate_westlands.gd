@@ -50,6 +50,54 @@ func _reached_near(seen: Dictionary, rect: Rect2) -> bool:
             return true
     return false
 
+## The map screen: every region can be clicked where it is painted, its
+## whole status line fits its name plate, and roads match the board.
+func _check_world_map(world: Node, catalog: GDScript) -> void:
+    var map: Control = world.get("rgn_world_map")
+    var mini: Control = world.get("rgn_minimap")
+    var data = load("res://scripts/world_map_data.gd")
+    var screen = load("res://scripts/region_world_map.gd")
+    var paper: Rect2 = map.call("map_rect")
+    _check(Rect2(Vector2.ZERO, map.size).encloses(paper), "the painted map is larger than its screen")
+    _check(Vector2(screen.DAY_MAP.get_size()) * 2.0 == paper.size, "the painted map does not fit the board")
+    var rows := {}
+    var columns := {}
+    for link in catalog.LINKS:
+        var a: Vector2i = catalog.GRID_CELL[link[0]]
+        var b: Vector2i = catalog.GRID_CELL[link[1]]
+        if a.y == b.y:
+            rows[int(a.y * data.CELL.y + data.ROAD.y)] = true
+        else:
+            columns[int(a.x * data.CELL.x + data.ROAD.x)] = true
+    _check(rows.size() == data.ACROSS.size() and columns.size() == data.DOWN.size(), "the painted roads do not match the board's")
+    var went: Array = []
+    var note := func(id: String) -> void: went.append(id)
+    map.disconnect("travel_requested", Callable(world, "rgn_travel_to"))
+    map.connect("travel_requested", note)
+    map.visible = true
+    var long_lines := ["12/12 sites yours • 10.0 GW live • partner signed", "120 deliveries on the way • room for 1,234,567 miners",
+        "Consolidated Hashrate Holdings of North America • 10000 MW", "4/4 parcels yours • land $1,234,567/hectare", "120 hosted/rented deals • 120 of your pods leased out • 1,234,567 leased miners"]
+    for id: String in catalog.GRID_CELL:
+        long_lines.append(String(world.call("rgn_region_status", id)))
+        var middle: Vector2 = paper.position + (Vector2(catalog.GRID_CELL[id] as Vector2i) + Vector2(0.5, 0.5)) * data.CELL * 2.0
+        var click := InputEventMouseButton.new()
+        click.button_index = MOUSE_BUTTON_LEFT
+        click.pressed = true
+        click.position = middle
+        map.call("_gui_input", click)
+        _check(went.size() > 0 and went.back() == id, "a click on %s's picture does not go there" % id)
+        var small: Vector2 = (Vector2(catalog.GRID_CELL[id] as Vector2i) + Vector2(0.5, 0.5)) * mini.size / Vector2(catalog.GRID_COLS, catalog.GRID_ROWS)
+        _check(String(mini.call("_get_tooltip", small)).begins_with(String(catalog.REGIONS[id]["name"])), "the minimap does not name %s" % id)
+    for status: String in long_lines:
+        var lines: PackedStringArray = map.call("status_lines", status)
+        _check(lines.size() <= 3, "'%s' needs %d rows on its plate" % [status, lines.size()])
+        _check(" ".join(lines).replace(" • ", " ") == status.replace(" • ", " "), "the plate drops words of '%s'" % status)
+        for line in lines:
+            _check(ThemeDB.fallback_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, screen.text_size(lines)).x <= screen.PLATE_WIDTH - 12.0, "'%s' runs off its plate" % line)
+    map.visible = false
+    map.disconnect("travel_requested", note)
+    map.connect("travel_requested", Callable(world, "rgn_travel_to"))
+
 func _run() -> void:
     set_meta("hashrace_campaign_years", 114)
     var world := (load("res://scenes/world.tscn") as PackedScene).instantiate()
@@ -78,6 +126,7 @@ func _run() -> void:
         var a: Vector2i = cells[link[0]]
         var b: Vector2i = cells[link[1]]
         _check(absi(a.x - b.x) + absi(a.y - b.y) == 1, "road %s-%s joins regions that are not neighbours" % [link[0], link[1]])
+    _check_world_map(world, catalog)
     var sites_before: int = (world.get("rgn_sites") as Array).size()
     _check(sites_before == catalog.site_count(), "the company tracks %d sites, the catalog has %d" % [sites_before, catalog.site_count()])
 

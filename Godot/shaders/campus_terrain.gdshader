@@ -3,11 +3,19 @@ render_mode unshaded;
 
 // Hash Race campus terrain. One full-map pass replaces per-tile flat fills:
 // pixel-snapped grass with tonal patches, tufts and flowers; asphalt service
-// roads with concrete curbs and lane dashes; animated water with shallows,
-// foam and a sandy bank; and a forest canopy outside the playable bounds.
+// roads with concrete curbs and lane dashes; the sea (water.gdshaderinc) with
+// its shallows, foam and beach; and a forest canopy outside the playable
+// bounds, with the sea's far shore.
 // The navigation tile map is uploaded as an R8 texture (one texel per tile).
 
+#include "water.gdshaderinc"
+
 uniform sampler2D tile_map : filter_nearest, repeat_disable;
+// Where the sea is, four texels to a tile, white is water. The smaller mip
+// levels are the same picture blurred: that is how far the shore is.
+uniform sampler2D sea_map : filter_linear_mipmap, repeat_disable;
+uniform vec2 sea_origin = vec2(-192.0);
+uniform vec2 sea_size = vec2(3456.0, 2304.0);
 uniform vec2 map_cells = vec2(63.0, 40.0);
 uniform float tile_size = 48.0;
 uniform float pixel_size = 4.0;
@@ -67,7 +75,7 @@ bool is_road(int t) {
 }
 
 // Distance from p to the nearest tile (in the 5x5 neighbourhood) that matches
-// the requested class. kind 0 = water, 1 = road, 2 = not water, 3 = not road.
+// the requested class. kind 1 = road, 3 = not road.
 float dist_to(vec2 p, int kind) {
 	ivec2 c = ivec2(floor(p / tile_size));
 	float best = 1e5;
@@ -76,9 +84,7 @@ float dist_to(vec2 p, int kind) {
 			ivec2 n = c + ivec2(x, y);
 			int t = tile_at_cell(n);
 			bool hit = false;
-			if (kind == 0) { hit = t == T_WATER; }
-			else if (kind == 1) { hit = is_road(t); }
-			else if (kind == 2) { hit = t != T_WATER && t != T_OUTSIDE; }
+			if (kind == 1) { hit = is_road(t); }
 			else { hit = !is_road(t) && t != T_OUTSIDE; }
 			if (hit) {
 				vec2 lo = vec2(n) * tile_size;
@@ -258,35 +264,41 @@ vec3 road_color(vec2 p, ivec2 c) {
 	return col;
 }
 
-vec3 water_color(vec2 p, float t) {
-	vec3 deep = vec3(0.157, 0.369, 0.553);
-	vec3 mid = vec3(0.208, 0.471, 0.651);
-	vec3 shallow = vec3(0.333, 0.627, 0.737);
-	vec3 foam = vec3(0.847, 0.933, 0.941);
-	float shore = dist_to(p, 2);
-	float wob = (fbm(p / 40.0 + vec2(t * 0.08, 0.0)) - 0.5) * 10.0;
-	float depth = shore + wob;
-	vec3 col = depth < 22.0 ? shallow : (depth < 70.0 ? mid : deep);
-	// Animated foam band that breathes against the bank.
-	float breathe = (sin(t * 1.4 + p.x * 0.02 + p.y * 0.015) * 0.5 + 0.5) * 4.0;
-	if (shore < pixel_size + breathe) {
-		return foam;
-	}
-	if (shore < pixel_size * 2.0 + breathe) {
-		col = mix(col, foam, 0.45);
-	}
-	// Drifting ripple highlights, quantised in time to keep a pixel-art cadence.
-	float qt = floor(t * 4.0) / 4.0;
-	vec2 rp = p + vec2(qt * 6.0, sin(qt * 0.7) * 3.0);
-	float ripple = sin(rp.y / 7.0 + fbm(rp / 55.0) * 7.0);
-	float gate = hash12(floor(rp / vec2(pixel_size * 5.0, pixel_size)));
-	if (ripple > 0.93 && gate > 0.45) {
-		col = mix(col, vec3(0.62, 0.82, 0.90), depth < 22.0 ? 0.55 : 0.40);
-	}
-	float glint = hash12(floor(p / pixel_size) + floor(t * 2.0));
-	if (glint > 0.997) {
-		col = vec3(0.90, 0.97, 1.0);
-	}
+// How much of the neighbourhood is sea: 0.5 on the shoreline.
+float sea_near(vec2 p, float lod) {
+	return textureLod(sea_map, (p - sea_origin) / sea_size, lod).r;
+}
+
+// Shoreline: above 0 at sea, below 0 on land, one unit is about 24 world px.
+// The blur rounds the corners of the tile map and the noise frays the rest.
+float sea_line(vec2 p) {
+	float wobble = (water_tile(p / 420.0) - 0.5) * 0.62 + (water_tile(p / 120.0 + 0.4) - 0.5) * 0.26;
+	return (sea_near(p, 1.6) - 0.5) * 2.0 + wobble * 0.8;
+}
+
+vec3 water_color(vec2 p, vec2 fine, float line, float t) {
+	float px = pixel_size * FINE;
+	float near = max(line, 0.0) * 22.0;
+	float far = max((sea_near(p, 3.0) - 0.5) * 2.0, 0.0) * 96.0;
+	float shore = max(near, far);
+	vec3 col = water_surface(fine, px, shore, 1.0, vec2(-3.0, 2.0), water_rag(fine), t);
+	// The surf rolls towards the city; the far shore lies in the lee.
+	vec2 edge = min(p, map_cells * tile_size - p);
+	float lee = min(edge.x, edge.y) < 40.0 ? 0.35 : 1.0;
+	return mix(col, FOAM, water_foam(fine, px, shore, 1.0, water_lace(fine, t), t) * lee);
+}
+
+// The beach between lawn and sea: dry sand, then a dark wet strip that the
+// waves reach.
+vec3 beach_color(vec2 p, vec2 fine, float line, vec3 lawn) {
+	float dry = -line + (hash12(floor(fine / (pixel_size * FINE))) - 0.5) * 0.10;
+	vec3 sand = vec3(0.816, 0.745, 0.537);
+	if (dry > 0.66) { return lawn * (dry < 0.80 ? 0.88 : 1.0); }
+	if (dry > 0.56) { return mix(sand, lawn, 0.45); }
+	vec3 col = dry < 0.20 ? sand * vec3(0.72, 0.70, 0.70) : (dry < 0.30 ? sand * 0.88 : sand);
+	float grit = hash12(floor(fine / (pixel_size * FINE)) + 2.0);
+	if (grit > 0.955) { col *= 0.84; }
+	else if (grit < 0.03) { col = min(col * 1.12, vec3(1.0)); }
 	return col;
 }
 
@@ -324,7 +336,10 @@ void fragment() {
 	ivec2 c = ivec2(floor(p / tile_size));
 	int t = tile_at_cell(c);
 	vec3 col;
-	if (t == T_OUTSIDE) {
+	float line = sea_near(p, 3.0) > 0.02 ? sea_line(fine) : -9.0;
+	if (line > 0.0 && !is_road(t)) {
+		col = water_color(p, fine, line, TIME);
+	} else if (t == T_OUTSIDE) {
 		col = forest_color(p);
 		// Soft grass apron immediately outside the bounds.
 		vec2 world_size = map_cells * tile_size;
@@ -333,8 +348,9 @@ void fragment() {
 		if (od < pixel_size * 3.0) {
 			col = mix(grass_color(p) * 0.80, col, od / (pixel_size * 3.0));
 		}
-	} else if (t == T_WATER) {
-		col = water_color(p, TIME);
+		// The far shore: the woods come right down to the water.
+		if (line > -0.12) { col = vec3(0.263, 0.243, 0.169); }
+		else if (line > -0.34) { col *= 0.72; }
 	} else if (is_road(t)) {
 		col = road_color(p, c);
 	} else if (t == T_PLAZA || t == T_LOT) {
@@ -344,17 +360,7 @@ void fragment() {
 		if (local.x < pixel_size || local.y < pixel_size) { col *= 0.86; }
 	} else {
 		col = wildflowers(grass_blades(grass_color(p), fine), fine);
-		// Sandy bank where grass meets water.
-		float wd = dist_to(p, 0);
-		float bank = 10.0 + (fbm(p / 30.0) - 0.5) * 10.0;
-		if (wd < bank) {
-			vec3 sand = vec3(0.788, 0.718, 0.502);
-			vec3 wet = vec3(0.612, 0.557, 0.412);
-			col = wd < bank * 0.40 ? wet : sand;
-			if (hash12(floor(p / pixel_size) + 2.0) > 0.88) { col *= 0.90; }
-		} else if (wd < bank + pixel_size * 2.0) {
-			col *= 0.90;
-		}
+		if (line > -0.9) { col = beach_color(p, fine, line, col); }
 		// Concrete sidewalk with expansion joints along every road, then a
 		// soft contact shade where the lawn meets the pavement.
 		float rd = dist_to(p, 1);

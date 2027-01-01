@@ -588,14 +588,11 @@ static func _frontier_layout() -> Dictionary:
     # River Valley: the dam's powerhouse, woods, cabins, and life on the river.
     var dam_bottom := dam_span.y
     decor.append({"kind": "powerhouse", "pos": Vector2(4470.0, 440.0), "w": 300.0, "name": "CEDAR FALLS HYDRO",
-        "intake": Vector2(dam_x - 12.0, dam_bottom + 4.0)})
+        "intake": Vector2(dam_x + 22.0, dam_bottom + 4.0)})
     trails.append({"rect": Rect2(4450.0, 446.0, 40.0, road_y - 32.0 - 446.0), "kind": "dirt"})
     trails.append({"rect": Rect2(3820.0, 1000.0, 630.0, 36.0), "kind": "dirt"})
     decor.append({"kind": "cabin", "pos": Vector2(3840.0, 994.0), "w": 190.0, "sd": 2})
     decor.append({"kind": "cabin", "pos": Vector2(5420.0, 640.0), "w": 200.0, "sd": 5})
-    var canoe_x := 3720.0
-    var canoe_span := _frontier_river(canoe_x)
-    decor.append({"kind": "canoe", "pos": Vector2(canoe_x, roundf((canoe_span.x + canoe_span.y) * 0.5) + 10.0), "sd": 1})
     var duck_x := 5200.0
     var duck_span := _frontier_river(duck_x)
     decor.append({"kind": "ducks", "pos": Vector2(duck_x, roundf((duck_span.x + duck_span.y) * 0.5)), "n": 5, "sd": 3})
@@ -741,10 +738,10 @@ static func _frontier_layout() -> Dictionary:
     for t in trails:
         keep.append((t["rect"] as Rect2).grow(10.0))
     keep.append(rig_pad.grow(10.0))
-    return {"seed": 53, "grass": Color(BIOMES[0]["ground"]), "grass_zones": zones, "flowers": [], "rural": true,
+    return {"seed": 53, "grass": Color(BIOMES[0]["ground"]), "grass_zones": zones, "flowers": [Color("f2f0e6"), Color("e8c34f"), Color("8f9bdc")], "rural": true,
         "roads": [{"rect": Rect2(0.0, road_y - 32.0, FRONTIER_SIZE.x, Scenery.ROAD_W), "dir": "h"},
             {"rect": Rect2(FRONTIER_SPLIT.x - 32.0, -200.0, Scenery.ROAD_W, FRONTIER_SIZE.y + 200.0), "dir": "v"}],
-        "water": river, "water_deep": river_deep, "water_avoid": [Rect2(0.0, 0.0, FRONTIER_SIZE.x, 150.0)],
+        "water": river, "water_flow": Vector2(-26.0, 0.0), "water_deep": river_deep, "water_avoid": [Rect2(0.0, 0.0, FRONTIER_SIZE.x, 150.0)],
         "bridges": [bridge], "fields": fields, "ice": ice, "trails": trails, "gravel": gravel,
         "scatter_zones": scatter_zones, "scatter": 0.0, "forest_zones": forest_zones, "keep_clear": keep,
         "decor": decor, "people": people, "plots": plots, "pole_lines": pole_lines, "span_signal": [sig_a, sig_b],
@@ -775,7 +772,7 @@ static func _fence_box(out: Array, r: Rect2, gate_a: float, gate_b: float, top: 
 ## on Port Road; the scrap yard, the warehouse and its truck court, the dock
 ## office and the container terminal on Quay Road; the rail line, the crane
 ## apron and the waterfront promenade with its pier; the harbour, a moored
-## container ship, a tug and the lighthouse on the breakwater.
+## container ship and the lighthouse on the breakwater.
 static func _port_layout() -> Dictionary:
     var w := PORT_SIZE.x
     var road_y := PORT_ROAD_Y
@@ -858,7 +855,6 @@ static func _port_layout() -> Dictionary:
     decor.append({"kind": "hold", "pos": Vector2(1580.0, 1352.0), "slot": 1})
     decor.append({"kind": "truck", "pos": Vector2(1800.0, 1400.0), "right": true, "cab": Color("c8402e"), "box": Color("2a5d8f")})
     decor.append({"kind": "ship", "pos": Vector2(ship.get_center().x, ship.end.y), "rect": ship, "name": "HASH TRADER", "quay": edge - 8.0})
-    decor.append({"kind": "tug", "pos": Vector2(1260.0, 1690.0)})
     decor.append({"kind": "lighthouse", "pos": Vector2(150.0, 1636.0)})
     for spec: Array in [[900.0, 1700.0, false], [1080.0, 1764.0, true], [2950.0, 1766.0, true], [420.0, 1740.0, false]]:
         decor.append({"kind": "buoy", "pos": Vector2(float(spec[0]), float(spec[1])), "red": bool(spec[2])})
@@ -881,6 +877,7 @@ static func _port_layout() -> Dictionary:
         "quay": [Rect2(0.0, edge - 14.0, w, 14.0)],
         "rails": [rail],
         "paint": paint,
+        "water_sea": 0.7,
         "water": [Rect2(0.0, edge, 640.0, PORT_SIZE.y - edge), Rect2(710.0, edge, w - 710.0, PORT_SIZE.y - edge), Rect2(640.0, pier.end.y, 70.0, PORT_SIZE.y - pier.end.y)],
         "forest": [Rect2(0.0, -112.0, 2060.0, 240.0)],
         "forest_kinds": [1, 1, 0, 2],
@@ -1162,11 +1159,9 @@ static func _ridge_layout() -> Dictionary:
     decor.append({"kind": "bull", "pos": Vector2(1680.0, 1508.0), "flip": false})
     decor.append({"kind": "atm", "pos": Vector2(1806.0, 1440.0)})
     decor.append({"kind": "bike_rack", "pos": Vector2(2130.0, 1538.0), "n": 4, "sd": 3})
-    # Ridge Park: boats, ducks, reeds and lilies on the lake, a viewer on
+    # Ridge Park: ducks, reeds and lilies on the lake, a viewer on
     # the pier, the gazebo, picnic tables and the trailhead into the woods.
     decor.append({"kind": "gazebo", "pos": Vector2(1250.0, 1882.0)})
-    decor.append({"kind": "boat", "pos": Vector2(390.0, 1890.0), "color": Color("e8563a"), "sd": 1})
-    decor.append({"kind": "boat", "pos": Vector2(880.0, 1940.0), "color": Color("2f7fd0"), "sd": 4})
     decor.append({"kind": "ducks", "pos": Vector2(700.0, 1972.0), "n": 5, "sd": 2})
     # Reeds where the shore turns, on both sides; lilies in the shallows.
     for k in range(lake.size()):
