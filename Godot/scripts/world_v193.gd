@@ -1043,7 +1043,12 @@ func _rgn_install_ui() -> void:
     rgn_world_map.size = Vector2(1200.0, 700.0)
     rgn_world_map.visible = false
     rgn_world_map.connect("travel_requested", rgn_travel_to)
-    rgn_layer.add_child(rgn_world_map)
+    # Over the clock and the calendar, which would cover two of its regions.
+    var map_layer := CanvasLayer.new()
+    map_layer.name = "WorldMapLayer"
+    map_layer.layer = 28
+    add_child(map_layer)
+    map_layer.add_child(rgn_world_map)
 
 func _refresh_ui() -> void:
     super._refresh_ui()
