@@ -271,12 +271,20 @@ func _check_utility_operator(world: Node2D, from: Vector2) -> bool:
         world.set_meta("hashrace_whole_map_capture_camera", true)
         world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0, -14))
         world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
-        world.queue_redraw()
+        # Held for the camera, like the named rivals' step below.
+        await _frames(3)
+        actor = Motion.new()
+        world.set("field_operator_motion", actor)
+        world.call("_update_campus_role_motion", 0.10)
+        world.set("field_operator_frame_drawn", Vector2i(-1, -1))
+        world.set_process(false)
         for _frame in range(8):
+            world.queue_redraw()
             await _frames(1)
             var drawn: Vector2i = world.get("field_operator_frame_drawn")
             if drawn.x > 0 and drawn.y == walking_frame.y:
                 break
+        world.set_process(true)
         var drawn_frame: Vector2i = world.get("field_operator_frame_drawn")
         if not _check(drawn_frame.x > 0 and drawn_frame.y == walking_frame.y, "authored utility walk frame was not rendered"):
             return false
@@ -343,11 +351,23 @@ func _check_rival_sprite(world: Node2D, from: Vector2, art: Script, name: String
         world.set_meta("hashrace_whole_map_capture_camera", true)
         world.set_meta("hashrace_whole_map_camera_target", anchor + Vector2(0,-14))
         world.set_meta("hashrace_whole_map_camera_zoom", Vector2.ONE * 2.1)
+        # The camera moves over first. Then the same step is taken again and
+        # held while it is drawn: a whole greeting lasts 0.3 s, and at 11 or 12
+        # frames a second every drawn frame fell between two steps.
+        await _frames(3)
+        actor = Motion.new()
+        world.set(key + "_motion", actor)
+        world.call("_update_campus_role_motion", 0.12)
+        if not _check(actor.walking, name + " did not repeat the greeting step for the camera"):
+            return false
+        world.set(key + "_frame_drawn", Vector2i(-1, -1))
+        world.set_process(false)
         for _i in range(14):
             world.queue_redraw()
             await _frames(1)
             if Vector2i(world.get(key + "_frame_drawn")).x > 0:
                 break
+        world.set_process(true)
         if not _check(Vector2i(world.get(key + "_frame_drawn")).x > 0, name + " walking frame was not rendered"):
             return false
         var shot := get_tree().root.get_texture().get_image()
