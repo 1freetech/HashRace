@@ -3,7 +3,8 @@ extends RefCounted
 # Open lots: the unclaimed land on each region map, and the businesses a
 # company can build on it.
 #
-# A lot is a staked plot of grass, desert or woods nobody has built on. It
+# A lot is a staked plot of grass, desert or woods nobody has built on. Some
+# lie between two offices on a main street: those were car parks once. It
 # belongs to the local land owner until the company BUYS it (acres x the
 # land market x the lot's location multiple). An owned lot takes one
 # business. Each business costs a fixed sum, takes days to build, then earns
@@ -30,33 +31,60 @@ const LOTS := {
         {"id": "E1", "name": "Lighthouse Hill", "rect": Rect2(240.0, 130.0, 460.0, 230.0), "owner": "Port of Meridian", "mult": 5.0},
         {"id": "E2", "name": "Gull Meadow", "rect": Rect2(860.0, 130.0, 460.0, 230.0), "owner": "Port of Meridian", "mult": 5.0},
         {"id": "E3", "name": "Pinecrest Rise", "rect": Rect2(1440.0, 130.0, 460.0, 230.0), "owner": "Port of Meridian", "mult": 5.0},
+        {"id": "E4", "name": "Market Corner", "rect": Rect2(592.0, 384.0, 198.0, 208.0), "owner": "Port of Meridian", "mult": 6.0},
     ],
     "north": [
         {"id": "N1", "name": "Campus Green", "rect": Rect2(380.0, 720.0, 290.0, 200.0), "owner": "Partner Ridge Development", "mult": 7.0},
         {"id": "N2", "name": "Lab Annex", "rect": Rect2(2330.0, 720.0, 320.0, 200.0), "owner": "Partner Ridge Development", "mult": 7.0},
         {"id": "N3", "name": "Lakeside Woods", "rect": Rect2(2440.0, 1720.0, 460.0, 300.0), "owner": "Ridge County Parks", "mult": 5.0},
+        {"id": "N4", "name": "Summit Corner", "rect": Rect2(776.0, 300.0, 288.0, 252.0), "owner": "Partner Ridge Development", "mult": 8.0},
+        {"id": "N5", "name": "Ring Plaza Corner", "rect": Rect2(1938.0, 300.0, 288.0, 252.0), "owner": "Partner Ridge Development", "mult": 8.0},
+        {"id": "N6", "name": "Avenue Corner", "rect": Rect2(1247.0, 1280.0, 198.0, 250.0), "owner": "Partner Ridge Development", "mult": 8.0},
     ],
     "south": [
         {"id": "S1", "name": "Capitol Green", "rect": Rect2(1040.0, 230.0, 380.0, 260.0), "owner": "Southgate Municipal", "mult": 5.0},
         {"id": "S2", "name": "Permit Row", "rect": Rect2(2740.0, 230.0, 230.0, 280.0), "owner": "Southgate Municipal", "mult": 5.0},
+        {"id": "S3", "name": "Mast Green", "rect": Rect2(44.0, 292.0, 276.0, 260.0), "owner": "Southgate Municipal", "mult": 6.0},
+        {"id": "S4", "name": "Contract Corner", "rect": Rect2(2151.0, 290.0, 226.0, 250.0), "owner": "Southgate Municipal", "mult": 6.0},
     ],
     "northwest": [
         {"id": "NW1", "name": "North Meadow", "rect": Rect2(100.0, 270.0, 480.0, 220.0), "owner": "Compute Park Trust", "mult": 6.0},
         {"id": "NW2", "name": "Firmware Field", "rect": Rect2(680.0, 300.0, 420.0, 260.0), "owner": "Compute Park Trust", "mult": 6.0},
         {"id": "NW3", "name": "Foundry Green", "rect": Rect2(1980.0, 280.0, 400.0, 300.0), "owner": "Compute Park Trust", "mult": 6.0},
+        {"id": "NW4", "name": "Innovation Corner", "rect": Rect2(859.0, 800.0, 226.0, 240.0), "owner": "Compute Park Trust", "mult": 7.0},
+        {"id": "NW5", "name": "Cloud Row", "rect": Rect2(2694.0, 838.0, 292.0, 202.0), "owner": "Compute Park Trust", "mult": 7.0},
+        {"id": "NW6", "name": "Fernwood Edge", "rect": Rect2(3222.0, 1320.0, 348.0, 280.0), "owner": "Compute Park Trust", "mult": 5.0},
     ],
     "northeast": [
         {"id": "NE1", "name": "Pylon Meadow", "rect": Rect2(80.0, 430.0, 480.0, 220.0), "owner": "Energy Tech Park Authority", "mult": 4.0},
         {"id": "NE2", "name": "Greenhouse Rise", "rect": Rect2(2820.0, 430.0, 560.0, 260.0), "owner": "Energy Tech Park Authority", "mult": 4.0},
+        {"id": "NE3", "name": "Gridstack Corner", "rect": Rect2(1384.0, 832.0, 192.0, 208.0), "owner": "Energy Tech Park Authority", "mult": 5.0},
     ],
     "southeast": [
         {"id": "SE1", "name": "Exchange Green", "rect": Rect2(60.0, 270.0, 420.0, 430.0), "owner": "Hosting Exchange Holdings", "mult": 6.0},
         {"id": "SE2", "name": "Broker's Meadow", "rect": Rect2(800.0, 280.0, 560.0, 330.0), "owner": "Hosting Exchange Holdings", "mult": 6.0},
         {"id": "SE3", "name": "Harbour View", "rect": Rect2(1940.0, 250.0, 560.0, 340.0), "owner": "Hosting Exchange Holdings", "mult": 6.0},
+        {"id": "SE4", "name": "Tenant Row", "rect": Rect2(708.0, 834.0, 226.0, 206.0), "owner": "Hosting Exchange Holdings", "mult": 7.0},
     ],
     "southwest": [
         {"id": "SW1", "name": "Windmill Flat", "rect": Rect2(1980.0, 260.0, 420.0, 300.0), "owner": "Sage County", "mult": 1.5},
         {"id": "SW2", "name": "Ranch Corner", "rect": Rect2(4960.0, 1720.0, 380.0, 260.0), "owner": "Sage County", "mult": 1.5},
+        {"id": "SW3", "name": "Registry Corner", "rect": Rect2(2944.0, 1236.0, 216.0, 208.0), "owner": "Sage County", "mult": 2.0},
+    ],
+    "polytech": [
+        {"id": "PT1", "name": "Campus Corner", "rect": Rect2(1326.0, 760.0, 340.0, 280.0), "owner": "Canyon Polytech", "mult": 4.0},
+    ],
+    "westgate": [
+        {"id": "WG1", "name": "Westgate Common", "rect": Rect2(1980.0, 1250.0, 440.0, 280.0), "owner": "City of Westgate", "mult": 6.0},
+        {"id": "WG2", "name": "Exchange Corner", "rect": Rect2(690.0, 800.0, 320.0, 240.0), "owner": "City of Westgate", "mult": 7.0},
+    ],
+    "neoncore": [
+        {"id": "NC1", "name": "Pump House Corner", "rect": Rect2(3162.0, 2010.0, 194.0, 260.0), "owner": "Neon Bay District", "mult": 10.0},
+    ],
+    "ironworks": [
+        {"id": "IW1", "name": "Motor Row West", "rect": Rect2(230.0, 1240.0, 500.0, 270.0), "owner": "Ironworks Freight", "mult": 3.0},
+        {"id": "IW2", "name": "Motor Row East", "rect": Rect2(1070.0, 1240.0, 460.0, 270.0), "owner": "Ironworks Freight", "mult": 3.0},
+        {"id": "IW3", "name": "Depot Yard", "rect": Rect2(622.0, 836.0, 376.0, 204.0), "owner": "Ironworks Freight", "mult": 3.5},
     ],
 }
 
@@ -65,16 +93,16 @@ const LOTS := {
 ## output sold; host_kw = client miners billed per kWh.
 const BUSINESSES: Array = [
     {"id": "diner", "name": "Diner & Fuel Stop", "short": "DINER", "cost": 240000.0, "days": 20.0, "rev": 38000.0, "upkeep": 24000.0, "kw": 40.0, "load": 0.7,
-        "ground": "asphalt", "fit": {"southwest": 1.5, "east": 1.2, "south": 1.1},
+        "ground": "asphalt", "fit": {"southwest": 1.5, "east": 1.2, "south": 1.1, "polytech": 1.2, "ironworks": 1.2},
         "blurb": "Coffee, burgers and diesel for site crews and truckers."},
     {"id": "repair", "name": "ASIC Repair Shop", "short": "REPAIR", "cost": 380000.0, "days": 25.0, "rev": 44000.0, "upkeep": 22000.0, "kw": 60.0, "load": 0.8,
-        "ground": "asphalt", "fit": {"east": 1.3, "southeast": 1.2, "northeast": 1.1},
+        "ground": "asphalt", "fit": {"east": 1.3, "southeast": 1.2, "northeast": 1.1, "ironworks": 1.2, "polytech": 1.1},
         "blurb": "Fixes hashboards and fans for the region, your fleet first: +0.1% uptime (up to three shops)."},
     {"id": "office", "name": "Co-working Offices", "short": "OFFICES", "cost": 950000.0, "days": 45.0, "rev": 78000.0, "upkeep": 30000.0, "kw": 120.0, "load": 0.6,
-        "ground": "concrete", "fit": {"north": 1.4, "northwest": 1.3, "southeast": 1.3, "south": 1.1},
+        "ground": "concrete", "fit": {"north": 1.4, "northwest": 1.3, "southeast": 1.3, "south": 1.1, "westgate": 1.4, "neoncore": 1.5},
         "blurb": "Desks and meeting rooms let by the month to start-ups and brokers."},
     {"id": "freight", "name": "Freight Depot", "short": "FREIGHT", "cost": 1100000.0, "days": 40.0, "rev": 90000.0, "upkeep": 36000.0, "kw": 90.0, "load": 0.7,
-        "ground": "asphalt", "fit": {"east": 1.5, "southeast": 1.2, "southwest": 1.1},
+        "ground": "asphalt", "fit": {"east": 1.5, "southeast": 1.2, "southwest": 1.1, "ironworks": 1.4},
         "blurb": "Cross-dock warehouse: containers in, trucks out."},
     {"id": "greenhouse", "name": "Heat-recovery Greenhouse", "short": "GREENS", "cost": 680000.0, "days": 35.0, "rev": 52000.0, "upkeep": 18000.0, "kw": 60.0, "load": 0.8,
         "ground": "gravel", "fit": {"northeast": 1.4, "north": 1.1, "southwest": 0.9},
@@ -86,7 +114,7 @@ const BUSINESSES: Array = [
         "ground": "gravel", "fit": {"south": 1.3, "northeast": 1.2},
         "blurb": "Paid by the grid operator to steady the frequency and cover the evening peak."},
     {"id": "ai", "name": "AI Inference Hall", "short": "AI", "cost": 4800000.0, "days": 90.0, "rev": 360000.0, "upkeep": 70000.0, "kw": 1400.0, "load": 0.85,
-        "ground": "concrete", "fit": {"northwest": 1.3, "northeast": 1.15, "north": 1.1, "southeast": 1.1},
+        "ground": "concrete", "fit": {"northwest": 1.3, "northeast": 1.15, "north": 1.1, "southeast": 1.1, "neoncore": 1.3, "westgate": 1.1},
         "blurb": "GPU racks rented by the hour to AI companies. Big, hungry, very profitable."},
     {"id": "hosting", "name": "Hosting Yard (1 MW)", "short": "HOSTING", "cost": 520000.0, "days": 35.0, "rev": 15000.0, "upkeep": 4000.0, "kw": 0.0, "load": 0.92,
         "host_kw": 1000.0, "ground": "gravel", "fit": {"southeast": 1.2, "northwest": 1.1},
@@ -399,7 +427,8 @@ static func _level_row(r: Rect2, biz_id: String, level: int, brand_name: String,
     return []
 
 ## Solar capacity factor by region (sunshine).
-const SUN := {"southwest": 0.29, "south": 0.24, "east": 0.21, "southeast": 0.22, "northeast": 0.2, "northwest": 0.19, "north": 0.19, "west": 0.22}
+const SUN := {"southwest": 0.29, "south": 0.24, "east": 0.21, "southeast": 0.22, "northeast": 0.2, "northwest": 0.19, "north": 0.19, "west": 0.22,
+    "polytech": 0.26, "westgate": 0.22, "neoncore": 0.2, "ironworks": 0.21}
 ## Solar sells at this multiple of the market price (contract + certificates).
 const SOLAR_PREMIUM := 2.0
 ## Hosting clients pay at least your power cost plus this, per kWh.
@@ -543,6 +572,9 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
     var sign_out := sign_keep_out(lot_def)
     var cars_x0 := sign_out.end.x + 8.0
     var front_y := yard.end.y - 8.0
+    # Between two offices: the street's own transformer serves solar and
+    # hosting, so the panels and containers get the whole lot.
+    var narrow := a.size.x < 200.0
     ground.append({"rect": a, "kind": String(b["ground"]), "yard": yard})
     match biz_id:
         "diner":
@@ -605,12 +637,17 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
             else:
                 var w := clampf(zone.size.x - 150.0, 60.0, 110.0)
                 decor.append({"kind": "greenhouse", "pos": Vector2(zone.position.x + w * 0.5 + 8.0, by), "w": w, "name": name, "sd": sd, "main": true, "frame": Vector2(w, 110.0)})
-                decor.append({"kind": "immersion", "pos": Vector2(zone.end.x - 76.0, by), "sd": sd})
+                # Between two offices there is only room for the glass.
+                if zone.end.x - 146.0 > zone.position.x + w + 8.0:
+                    decor.append({"kind": "immersion", "pos": Vector2(zone.end.x - 76.0, by), "sd": sd})
             if a.end.x - cars_x0 > 120.0:
                 decor.append({"kind": "laydown", "pos": Vector2(a.end.x - 60.0, front_y), "variant": "pallets"})
         "solar":
             var kva := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
-            decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva})
+            if narrow:
+                kva = Rect2()
+            else:
+                decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva})
             var y := a.position.y + 52.0
             while y <= a.end.y - 2.0:
                 var x0 := a.position.x + 8.0
@@ -618,7 +655,7 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
                 var row := Rect2(Vector2(x0, y - 50.0), Vector2(x1 - x0, 56.0))
                 if row.intersects(sign_out):
                     x0 = sign_out.end.x + 8.0
-                if row.intersects(kva):
+                if not narrow and row.intersects(kva):
                     x1 = kva.position.x - 8.0
                 # Only as many panels as this level has, from the back.
                 if x1 - x0 > fill:
@@ -659,7 +696,10 @@ static func compose(lot_def: Dictionary, biz_id: String, company: String, progre
             _training_campus(decor, r, zone, a, by, brand_name, clampi(level, 1, TRAINING.size() - 1), sd)
         "hosting":
             var kva2 := Rect2(Vector2(a.end.x - 84.0, a.position.y), Vector2(84.0, 80.0))
-            decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva2})
+            if narrow:
+                kva2 = Rect2()
+            else:
+                decor.append({"kind": "kva", "pos": Vector2(a.end.x - 46.0, a.position.y + 74.0), "w": 72.0, "idx": sd % 2, "area": kva2})
             var boxes := 0
             for p in _best_grid(a.grow(-4.0), 104.0, 73.0, Vector2(112.0, 80.0), sign_out, kva2):
                 if float(boxes) >= fill:

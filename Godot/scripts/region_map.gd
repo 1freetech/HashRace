@@ -273,7 +273,7 @@ func _build_set_dressing() -> void:
         avoid.append((r["rect"] as Rect2).grow(Scenery.WALK_W + 8.0))
     for p in layout.get("plazas", []):
         avoid.append((p as Rect2).grow(10.0))
-    for l in layout.get("lots", []):
+    for l in layout.get("gardens", []):
         avoid.append((l as Rect2).grow(14.0))
     # A long river of many thin bands gives one clearance rect instead.
     for w in layout.get("water_avoid", layout.get("water", [])):
@@ -415,7 +415,7 @@ func _build_set_dressing() -> void:
     # Small gardens between the offices: trees behind the path, and benches,
     # planters and shrubs in front of it, clear of the way down to the road.
     var lot_index := 0
-    for l in layout.get("lots", []):
+    for l in layout.get("gardens", []):
         var lot: Rect2 = l
         var way := Scenery.lot_way(lot).grow(18.0)
         # Planters on paved ground and in the desert, where no tree would grow.
@@ -506,7 +506,7 @@ func _build_set_dressing() -> void:
                 for c in crossings:
                     if (c as Rect2).grow(70.0).has_point(base):
                         clear = false
-                for l in layout.get("lots", []):
+                for l in layout.get("gardens", []):
                     if (l as Rect2).grow_individual(0.0, 0.0, 0.0, 70.0).has_point(base):
                         clear = false
                 for g in gates:

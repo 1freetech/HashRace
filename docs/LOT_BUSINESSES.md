@@ -59,6 +59,25 @@ The training facility's costs, upkeep and lot needs are in
 | SW1 | 3.15 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 2 | 3 | 4 |
 | SW2 | 2.47 | 2 | 2 | 3 | 2 | 2 | 2 | 2 | 1 | 3 | 3 |
 
+### Main-street lots
+
+These 19 lots lie where the region maps used to have car parks, most of them
+between two offices. They are small, so most businesses stay at Lv1 there,
+but they are cheap to buy. Four maps have lots for the first time: Canyon
+Polytech (PT), Westgate (WG), Neon Bay Core (NC) and Ironworks Junction (IW).
+
+| Lot | Acres | Diner | Repair | Offices | Freight | Greens | Solar | Storage | AI | Hosting | Training |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E4, NE3, SE4, SW3 | 1.0–1.2 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| N4, N5 | 1.81 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 2 |
+| N6, NC1, NW4, S3, S4 | 1.2–1.8 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 1 |
+| NW5 | 1.47 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 |
+| NW6, PT1 | 2.4 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 1 | 3 | 2 |
+| WG1 | 3.08 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 2 | 3 | 4 |
+| WG2 | 1.92 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 1 | 2 | 2 |
+| IW1, IW2 | 3.1–3.4 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 2 | 4 | 4 |
+| IW3 | 1.92 | 2 | 2 | 2 | 2 | 2 | 2 | 1 | 1 | 2 | 2 |
+
 ## Code
 
 | File | What |

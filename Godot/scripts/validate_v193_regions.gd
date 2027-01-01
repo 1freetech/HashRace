@@ -34,12 +34,32 @@ func _check_lots(world: Node) -> bool:
             if not modules.has(kind):
                 modules[kind] = mod
     var all_lots: Array = lot_catalog.all_lots()
-    if all_lots.size() < 16:
+    if all_lots.size() < 37:
         _fail("expected open lots on every map, found %d" % all_lots.size())
         return false
+    var lot_ids := {}
     for l in all_lots:
         var lr: Rect2 = l["rect"]
         var rid := String(l["region"])
+        if lot_ids.has(l["id"]):
+            _fail("two lots are called %s" % String(l["id"]))
+            return false
+        lot_ids[l["id"]] = true
+        if not Rect2(Vector2.ZERO, catalog.map_size(rid)).encloses(lr):
+            _fail("lot %s runs off the %s map" % [String(l["id"]), rid])
+            return false
+        for other_lot in all_lots:
+            if String(other_lot["region"]) == rid and String(other_lot["id"]) != String(l["id"]) and (other_lot["rect"] as Rect2).intersects(lr):
+                _fail("lots %s and %s overlap" % [String(l["id"]), String(other_lot["id"])])
+                return false
+        for road in catalog.layout(rid).get("roads", []):
+            if (road["rect"] as Rect2).intersects(lr):
+                _fail("lot %s lies on a road" % String(l["id"]))
+                return false
+        for garden in catalog.layout(rid).get("gardens", []):
+            if (garden as Rect2).intersects(lr):
+                _fail("lot %s covers a garden" % String(l["id"]))
+                return false
         for bd in catalog.buildings(rid):
             if (bd["rect"] as Rect2).intersects(lr):
                 _fail("lot %s overlaps %s on %s" % [String(l["id"]), String(bd.get("name", bd["kind"])), rid])

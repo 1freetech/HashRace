@@ -8060,7 +8060,11 @@ func franchise_facility_sites() -> Array:
         var st := rgn_lot_state(id)
         out.append({"id": id, "name": String(l["name"]), "region": String(l["region"]), "acres": rgn_lot_acres(id), "max": RGN_LOT_CATALOG.training_max_level(l),
             "owned": bool(st["owned"]), "biz": String(st["biz"]), "price": rgn_lot_price(id)})
-    out.sort_custom(func(a, b) -> bool: return int(a["max"]) > int(b["max"]) or (int(a["max"]) == int(b["max"]) and float(a["price"]) < float(b["price"])))
+    # Your own lots first: the panel has room for 15 of them.
+    out.sort_custom(func(a, b) -> bool:
+        if bool(a["owned"]) != bool(b["owned"]):
+            return bool(a["owned"])
+        return int(a["max"]) > int(b["max"]) or (int(a["max"]) == int(b["max"]) and float(a["price"]) < float(b["price"])))
     return out
 
 ## The franchise level is whatever has finished building on the lot. Old

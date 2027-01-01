@@ -641,7 +641,7 @@ static func _sage_layout() -> Dictionary:
     trails.append({"rect": wash, "kind": "wash"})
     # The town on Exchange Road.
     var station := Rect2(3176.0, 1300.0, 352.0, road_y - 1300.0)
-    var lot := Rect2(2516.0, 1262.0, 148.0, 140.0)
+    var garden := Rect2(2516.0, 1262.0, 148.0, 140.0)
     decor.append({"kind": "diner", "pos": Vector2(2046.0, 1410.0), "w": 196.0, "name": "MESA DINER"})
     decor.append({"kind": "gas_station", "pos": Vector2(3352.0, 1428.0), "w": 340.0, "name": "SAGE GAS"})
     decor.append({"kind": "auction_tent", "pos": Vector2(2580.0, 1112.0), "w": 290.0, "name": "LAND AUCTION  •  SATURDAY 10 AM"})
@@ -753,7 +753,7 @@ static func _sage_layout() -> Dictionary:
     for r in [Rect2(2000.0, -200.0, 1560.0, 900.0)]:
         _scatter(decor, r, 170.0, clear, 67, ["sage", "cactus", "rock"])
     keep.append(station.grow(16.0))
-    keep.append(lot.grow(10.0))
+    keep.append(garden.grow(10.0))
     keep.append(wash.grow(-30.0))
     for t in trails:
         keep.append((t["rect"] as Rect2).grow(10.0))
@@ -764,7 +764,7 @@ static func _sage_layout() -> Dictionary:
         "rural": true,
         "roads": [{"rect": Rect2(0.0, road_y, w, road), "dir": "h"},
             {"rect": Rect2(SAGE_MESA_X, -200.0, road, road_y + 200.0), "dir": "v"}],
-        "lots": [lot],
+        "gardens": [garden],
         "pavement": [{"rect": station, "kind": "concrete"}],
         "trails": trails,
         "fences": fences,
@@ -844,13 +844,11 @@ static func _compute_layout() -> Dictionary:
     for pd in PARCELS:
         if String(pd["region"]) == NORTHWEST:
             _stakes(decor, pd["rect"])
-    var lots: Array = [Rect2(862.0, 900.0, 220.0, 140.0), Rect2(2700.0, 900.0, 270.0, 140.0), Rect2(3300.0, 1480.0, 250.0, 140.0)]
     return {
         "seed": 71,
         "grass": Color("5f9a55"),
         "roads": [{"rect": Rect2(0.0, road_y, w, road), "dir": "h"},
             {"rect": Rect2(lane_x, road_y, road, HUB_SIZE.y - road_y + 10.0), "dir": "v"}],
-        "lots": lots,
         "plazas": [plaza],
         "pavement": [{"rect": mesh_yard, "kind": "concrete"}, {"rect": cold_yard, "kind": "concrete"}, {"rect": lumen_yard, "kind": "concrete"}],
         "forest": [Rect2(0.0, -112.0, w, 300.0), Rect2(0.0, 2236.0, lane_x - 40.0, 200.0), Rect2(lane_x + road + 40.0, 2236.0, w, 200.0),
@@ -956,7 +954,6 @@ static func _energy_layout() -> Dictionary:
         "grass": Color("729a4e"),
         "roads": [{"rect": Rect2(0.0, road_y, w, road), "dir": "h"},
             {"rect": Rect2(lane_x, road_y, road, HUB_SIZE.y - road_y + 10.0), "dir": "v"}],
-        "lots": [Rect2(1392.0, 900.0, 176.0, 140.0)],
         "plazas": [plaza],
         "pavement": [{"rect": grid_yard, "kind": "concrete"}, {"rect": tx_yard, "kind": "concrete"}],
         "gravel": [well_pad, Rect2(700.0, 560.0, 460.0, 250.0)],
@@ -1033,7 +1030,6 @@ static func _hosting_layout() -> Dictionary:
         "grass": Color("5c8f5a"),
         "roads": [{"rect": Rect2(0.0, road_y, w, road), "dir": "h"},
             {"rect": Rect2(lane_x, -200.0, road, road_y + 200.0), "dir": "v"}],
-        "lots": [Rect2(700.0, 900.0, 240.0, 140.0)],
         "plazas": [plaza],
         "pavement": [{"rect": apron, "kind": "concrete"}, {"rect": court, "kind": "asphalt"},
             {"rect": Rect2(2428.0, 812.0, 68.0, road_y - walk - 812.0), "kind": "asphalt"}],

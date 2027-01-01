@@ -204,7 +204,6 @@ static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionar
         "decor": [],
         "people": [],
         "props": [],
-        "lots": [],
         "plazas": [],
         "pavement": [],
         "trails": [],
@@ -435,7 +434,6 @@ static func _polytech() -> Dictionary:
     _stake_parcels(decor, POLYTECH)
     lay["plazas"] = [quad]
     lay["pavement"] = [{"rect": court.grow(14.0), "kind": "asphalt"}]
-    lay["lots"] = [Rect2(1220.0, 860.0, 260.0, 140.0)]
     lay["keep_clear"] = [quad.grow(20.0), court.grow(30.0), Rect2(300.0, 400.0, 700.0, 460.0), Rect2(1360.0, 420.0, 300.0, 320.0),
         Rect2(2420.0, 560.0, 1080.0, 260.0), Rect2(180.0, 1780.0, 300.0, 360.0), Rect2(1340.0, 1800.0, 260.0, 360.0)]
     lay["walkers"] = 14
@@ -457,7 +455,7 @@ static func _polytech() -> Dictionary:
 ## Westgate: the stock exchange, the HASHWIRE newsroom and its mast, the
 ## mining-pool HQ and the league tower along Market Street with the
 ## skyline behind; downtown south of the street (City Square, towers,
-## parking and the pool's server hall).
+## an open lot and the pool's server hall).
 static func _westgate() -> Dictionary:
     var lay := _base(WESTGATE, 113, Color("4f7f55"))
     var decor: Array = lay["decor"]
@@ -469,7 +467,6 @@ static func _westgate() -> Dictionary:
     _board(decor, 1980.0, 1000.0, "btc", "WESTGATE  •  MARKETS", Color("64ff8c"))
     # Downtown, south of Market Street.
     var square := Rect2(360.0, 1320.0, 1120.0, 560.0)
-    var parking := Rect2(2000.0, 1300.0, 360.0, 140.0)
     decor.append({"kind": "data_center", "pos": Vector2(2900.0, 1720.0), "w": 760.0, "name": "POOL SERVERS  •  STRATUM", "accent": Color("7fe3ff")})
     decor.append({"kind": "glass_tower", "pos": Vector2(2180.0, 2140.0), "w": 200.0, "h": 360.0, "style": "spire", "glass": "blue"})
     decor.append({"kind": "glass_tower", "pos": Vector2(3300.0, 2160.0), "w": 180.0, "h": 300.0, "style": "slant", "glass": "teal"})
@@ -477,7 +474,6 @@ static func _westgate() -> Dictionary:
     decor.append({"kind": "atm", "pos": Vector2(1540.0, 1360.0)})
     decor.append({"kind": "statue", "pos": Vector2(920.0, 1460.0), "flip": true})
     lay["plazas"] = [square]
-    lay["lots"] = [parking, Rect2(560.0, 860.0, 200.0, 140.0)]
     lay["pavement"] = [{"rect": Rect2(2460.0, 1500.0, 900.0, 260.0), "kind": "concrete"}]
     lay["keep_clear"] = [square.grow(20.0), Rect2(2440.0, 1300.0, 960.0, 480.0), Rect2(1980.0, 1760.0, 420.0, 420.0), Rect2(3140.0, 1800.0, 360.0, 380.0),
         Rect2(100.0, 380.0, 3480.0, 480.0), Rect2(1840.0, 900.0, 300.0, 140.0)]
@@ -572,7 +568,7 @@ static func _landfill() -> Dictionary:
 
 ## Ironworks Junction: the freight yard behind motor row (wagons on the
 ## sidings, the freight shed, containers and a truck loading), the field
-## service depot's vans; the Railside Lot and the dealer's forecourt south.
+## service depot's vans; the Railside Lot and Motor Row's open lots south.
 static func _ironworks() -> Dictionary:
     var lay := _base(IRONWORKS, 137, Color("5c8f5a"))
     var decor: Array = lay["decor"]
@@ -584,14 +580,11 @@ static func _ironworks() -> Dictionary:
     for spec: Array in [[3160.0, 2, 2, 51], [3380.0, 2, 3, 52]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), 860.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
     decor.append({"kind": "laydown", "pos": Vector2(2140.0, 980.0), "variant": "pallets"})
-    # The dealer's promenade and the garden beside the parts depot.
-    var forecourt := Rect2(220.0, 1300.0, 1300.0, 140.0)
     decor.append({"kind": "billboard", "pos": Vector2(900.0, 1680.0), "w": 300.0, "name": "MOTOR ROW", "line": "Trucks  •  vans  •  cars  •  press V", "accent": Color("ffb347")})
     _stake_parcels(decor, IRONWORKS)
-    lay["lots"] = [forecourt, Rect2(780.0, 860.0, 200.0, 140.0)]
     lay["gravel"] = [yard]
     lay["pavement"] = [{"rect": Rect2(2360.0, 820.0, 1120.0, 200.0), "kind": "concrete"}]
-    lay["keep_clear"] = [yard.grow(20.0), forecourt.grow(20.0), Rect2(2340.0, 560.0, 1160.0, 460.0), Rect2(2040.0, 780.0, 300.0, 120.0), Rect2(700.0, 1560.0, 420.0, 160.0)]
+    lay["keep_clear"] = [yard.grow(20.0), Rect2(2340.0, 560.0, 1160.0, 460.0), Rect2(2040.0, 780.0, 300.0, 120.0), Rect2(700.0, 1560.0, 420.0, 160.0)]
     lay["walkers"] = 6
     lay["traffic"] = Corner._traffic(ROAD_Y, ["truck", "van", "car", "truck"], ["van", "car", "truck"], 3) + _south_traffic()
     lay["people"] = [{"pos": Vector2(600.0, 1260.0), "facing": "down"}, {"pos": Vector2(2440.0, 1000.0), "facing": "up"}, {"pos": Vector2(1300.0, 1000.0), "facing": "left"}]

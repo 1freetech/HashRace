@@ -260,7 +260,6 @@ static func _base(region_id: String, seed_value: int, grass: Color) -> Dictionar
         "decor": decor,
         "people": [],
         "props": [],
-        "lots": [],
         "plazas": [],
         "pavement": [],
         "trails": [],
@@ -538,7 +537,6 @@ static func _core() -> Dictionary:
     var plaza := Rect2(2580.0, 1250.0, 780.0, 320.0)
     decor.append({"kind": "food_truck", "pos": Vector2(1640.0, 2100.0), "name": "SATOSHI'S SUBS"})
     lay["plazas"] = [plaza]
-    lay["lots"] = [Rect2(3110.0, 2170.0, 230.0, 120.0)]
     keep.append_array([plaza.grow(20.0)])
     lay["props"] = [
         {"kind": "fountain", "pos": Vector2(2800.0, 1440.0), "radius": 64.0},
