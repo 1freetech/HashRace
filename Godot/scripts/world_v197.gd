@@ -15,6 +15,8 @@ extends "res://scripts/world_v196.gd"
 
 const RGN_V197_REVISION := 1
 const RGN_LOT_CATALOG = preload("res://scripts/lot_catalog.gd")
+## What each region is good and bad at (building costs, wages, power...).
+const RGN_TRAITS = preload("res://scripts/region_traits.gd")
 ## A business sells for this share of what it cost to build.
 const RGN_BIZ_RESALE := 0.60
 ## Uptime from each running level of ASIC repair (a Lv2 center counts
@@ -61,7 +63,7 @@ func rgn_lot_state(id: String) -> Dictionary:
     var spec := RGN_LOT_CATALOG.level_spec(biz, level)
     var progress := 1.0
     if left > 0.0:
-        progress = clampf(1.0 - left / maxf(1.0, float(spec.get("days", 1.0))), 0.0, 0.999)
+        progress = clampf(1.0 - left / maxf(1.0, float(spec.get("days", 1.0)) * _rgn_build_days_mult(String(RGN_LOT_CATALOG.lot(id).get("region", "")), biz)), 0.0, 0.999)
     var running := rgn_lot_running_level(id)
     return {"owned": true, "biz": biz, "level": level, "levels": RGN_LOT_CATALOG.level_count(biz), "max_level": RGN_LOT_CATALOG.max_level(RGN_LOT_CATALOG.lot(id), biz),
         "running": running, "upgrading": left > 0.0 and level > 1, "days_left": left, "progress": progress, "open": running > 0}
@@ -77,6 +79,18 @@ func rgn_lot_running_level(id: String) -> int:
     var level := int(l.get("level", 1))
     return level - 1 if float(l.get("days_left", 0.0)) > 0.0 else level
 
+## What the region does to a business's price and build time. The training
+## facility has one price everywhere (franchise_staff.gd FACILITIES).
+func _rgn_build_cost_mult(region: String, biz_id: String) -> float:
+    return 1.0 if biz_id == "training" else RGN_TRAITS.value(region, "build")
+
+func _rgn_build_days_mult(region: String, biz_id: String) -> float:
+    return 1.0 if biz_id == "training" else RGN_TRAITS.value(region, "days")
+
+## Extra customers for your businesses in a region (landmarks bring them).
+func _rgn_footfall(_region: String) -> float:
+    return 1.0
+
 ## Money a business makes a month on lot id at `level` (0 = the level on
 ## the lot if it has this business, else Lv1): revenue, upkeep, energy, net,
 ## and "cost"/"days" to build that level (Lv1 new, or the upgrade to it).
@@ -91,20 +105,24 @@ func rgn_biz_quote(id: String, biz_id: String, level: int = 0) -> Dictionary:
         return {}
     var region := String(lot_def["region"])
     var fit := float((b.get("fit", {}) as Dictionary).get(region, 1.0))
-    var price := _rgn_market_power()
-    var revenue := float(b["rev"]) * fit
+    # Solar sells at the market price; what a business draws costs the local one.
+    var market := _rgn_market_power()
+    var price := market * RGN_TRAITS.value(region, "power")
+    var footfall := _rgn_footfall(region)
+    var revenue := float(b["rev"]) * fit * footfall
     var hours := RGN_LOT_CATALOG.MONTH_HOURS
     if b.has("sell_kw"):
-        revenue += float(b["sell_kw"]) * hours * float(RGN_LOT_CATALOG.SUN.get(region, 0.2)) * price * RGN_LOT_CATALOG.SOLAR_PREMIUM
+        revenue += float(b["sell_kw"]) * hours * float(RGN_LOT_CATALOG.SUN.get(region, 0.2)) * market * RGN_LOT_CATALOG.SOLAR_PREMIUM
     var energy := float(b.get("kw", 0.0)) * hours * float(b.get("load", 1.0)) * price
     if b.has("host_kw"):
         var kwh := float(b["host_kw"]) * hours * float(b.get("load", 0.92))
         revenue += kwh * maxf(rgn_host_rate(), price + RGN_LOT_CATALOG.HOST_MARGIN)
         energy += kwh * price
-    var upkeep := float(b["upkeep"])
+    var upkeep := float(b["upkeep"]) * RGN_TRAITS.value(region, "upkeep")
     var net := revenue - upkeep - energy
-    return {"cost": float(b["cost"]), "days": float(b["days"]), "revenue": revenue, "upkeep": upkeep, "energy": energy, "net": net,
-        "fit": fit, "payback": float(b["cost"]) / net if net > 0.0 else -1.0, "level": int(b["level"]), "levels": int(b["levels"]), "name": String(b["name"])}
+    var cost := roundf(float(b["cost"]) * _rgn_build_cost_mult(region, biz_id) / 1000.0) * 1000.0
+    return {"cost": cost, "days": float(b["days"]) * _rgn_build_days_mult(region, biz_id), "revenue": revenue, "upkeep": upkeep, "energy": energy, "net": net,
+        "fit": fit * footfall, "payback": cost / net if net > 0.0 else -1.0, "level": int(b["level"]), "levels": int(b["levels"]), "name": String(b["name"])}
 
 ## The business that pays itself back soonest on lot id.
 func rgn_lot_best(id: String) -> String:
@@ -360,6 +378,15 @@ func rgn_codex(ref: Dictionary) -> Dictionary:
         return _rgn_codex_lot(String(ref.get("id", "")))
     return super.rgn_codex(ref)
 
+## The region's strong and weak points on a hover card.
+func _rgn_trait_rows(card: Dictionary, region: String) -> void:
+    var good: Array = RGN_TRAITS.good(region, 4)
+    var bad: Array = RGN_TRAITS.bad(region, 4)
+    if not good.is_empty():
+        _rgn_row(card, "GOOD HERE", RGN_TRAITS.line(good), Color("64ff8c"))
+    if not bad.is_empty():
+        _rgn_row(card, "WATCH OUT", RGN_TRAITS.line(bad), Color("ff9f6b"))
+
 func _rgn_codex_lot(id: String) -> Dictionary:
     var lot_def := RGN_LOT_CATALOG.lot(id)
     if lot_def.is_empty():
@@ -376,6 +403,7 @@ func _rgn_codex_lot(id: String) -> Dictionary:
         var best := rgn_lot_best(id)
         var bq := rgn_biz_quote(id, best)
         _rgn_row(card, "BUILD", "diner, repair shop, offices, freight, greenhouse, solar, storage, AI hall or hosting", dim)
+        _rgn_trait_rows(card, String(lot_def["region"]))
         _rgn_row(card, "BEST HERE", "%s • %s a month, pays back in %d months" % [String(RGN_LOT_CATALOG.business(best)["name"]), _rgn_money(float(bq["net"])), int(ceil(float(bq["payback"])))], green)
         _rgn_row(card, "HOW", "walk onto the lot and press E to buy it", dim)
         return card
@@ -383,6 +411,7 @@ func _rgn_codex_lot(id: String) -> Dictionary:
         var card2 := _rgn_card(String(lot_def["name"]).to_upper(), "YOUR LOT  •  %.1f ACRES  •  EMPTY" % rgn_lot_acres(id), green)
         _rgn_row(card2, "OWNER", "%s (you) • bought from %s" % [_rgn_company(), String(lot_def["owner"])], green)
         _rgn_row(card2, "WORTH", _rgn_money(rgn_lot_sale_value(id)))
+        _rgn_trait_rows(card2, String(lot_def["region"]))
         _rgn_row(card2, "HOW", "press E on the lot to build a business on it", dim)
         return card2
     var b := RGN_LOT_CATALOG.level_spec(biz, int(s["level"]))

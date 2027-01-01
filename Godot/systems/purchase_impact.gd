@@ -92,7 +92,7 @@ const PARTNERS := {
 }
 ## Everything else you can pay for, one each.
 const OTHER := {
-    "site": {"construction": 1.0, "leadership": 0.4}, "lot": {"construction": 0.5}, "module": {"construction": 0.35, "mining_ops": 0.35},
+    "site": {"construction": 1.0, "leadership": 0.4}, "lot": {"construction": 0.5}, "landmark": {"leadership": 2.0, "finance": 1.2}, "module": {"construction": 0.35, "mining_ops": 0.35},
     "cooling": {"mechanical": 2.4}, "company": {"leadership": 2.4, "finance": 1.6}, "stake": {"finance": 0.8},
     "pool": {"network": 2.4, "cybersecurity": 0.8}, "chip_lab": {"semiconductor": 2.4}, "maker": {"finance": 1.2, "leadership": 1.0},
     "fleet_co": {"leadership": 1.0, "finance": 0.6}, "tech": {"semiconductor": 1.0, "network": 0.6},

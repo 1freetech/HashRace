@@ -1,4 +1,4 @@
-extends "res://scripts/world_v197.gd"
+extends "res://scripts/world_landmarks.gd"
 
 # v0.165: preserve the full proven gameplay inheritance chain while making the
 # existing validated diesel_generator atlas asset a deployable campus source.
@@ -3564,7 +3564,7 @@ const RUN_FIELDS := ["company_idx", "campaign_years", "campaign_complete", "turn
     "halvings_since_crash", "last_market_event", "turn_length_idx", "custom_days",
     "player_personality", "player_culture_days", "company_news", "rgn_sites", "rgn_orders",
     "rgn_dr_enrolled", "rgn_fixed_price", "rgn_fixed_until_day", "rgn_event_mode", "rgn_news",
-    "rgn_deals", "rgn_tech", "rgn_leased_miners", "rgn_lots", "rgn_order_seq",
+    "rgn_deals", "rgn_tech", "rgn_leased_miners", "rgn_lots", "rgn_landmarks", "rgn_order_seq",
     "v193_news", "v193_market", "v193_days", "rep_pos", "franchise"]
 var run_goal := "survive"
 var run_market := "bull"
@@ -5839,7 +5839,15 @@ func franchise_xp_mult(key: String = "player") -> float:
     var c := _fr_company(key)
     if c.is_empty():
         return 1.0
-    return float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects(key)["xp_mult"]) * _fr_trainer_mult(c)
+    return float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects(key)["xp_mult"]) * _fr_trainer_mult(c) * (training_place_mult() if key == "player" else 1.0)
+
+## Staff learn faster where good teachers are: the region your training
+## facility stands in (region_traits.gd "xp").
+func training_place_mult() -> float:
+    var at := franchise_facility_lot()
+    if at == "" or int(_fr_company("player").get("facility", 0)) <= 0:
+        return 1.0
+    return RGN_TRAITS.value(String(RGN_LOT_CATALOG.lot(at).get("region", "")), "xp")
 
 # -- the simulation hooks ---------------------------------------------------------
 
@@ -5997,7 +6005,7 @@ func _franchise_after_settle(days: float) -> void:
         var staff: Array = c["staff"]
         var fx := franchise_effects(key)
         var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"])
-        FStaff.daily_xp(staff, days, fac, float(fx["xp_mult"]) * _fr_trainer_mult(c))
+        FStaff.daily_xp(staff, days, fac, float(fx["xp_mult"]) * _fr_trainer_mult(c) * (training_place_mult() if key == "player" else 1.0))
         # Research: semiconductor staff push chip development toward patents.
         # v0.232 Your R&D building and its lead multiply them.
         var pts := float(fx["research_per_day"]) * days * fac * (research_points_mult() if key == "player" else 1.0)
@@ -6069,7 +6077,7 @@ func _fr_log(line: String) -> void:
 func _fr_player_events(days: float, p1: Dictionary) -> void:
     var c := _fr_company("player")
     var staff: Array = c["staff"]
-    var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects("player")["xp_mult"])
+    var fac := float(FStaff.facility(int(c.get("facility", 0)))["mult"]) * float(franchise_effects("player")["xp_mult"]) * training_place_mult()
     var repairs := int(player.get("equipment_faults_resolved", 0))
     for i in range(maxi(0, repairs - int(franchise.get("last_repairs", 0)))):
         var who := FStaff.event_xp(staff, ["diagnostics", "electrical", "mechanical"], 40.0, "repairs", fac)
@@ -9827,6 +9835,8 @@ func _shop_buy_now(key: String, op: String, arg: int = 1) -> String:
             msg = rgn_buy_land(int(id))
         "lot_buy":
             msg = rgn_buy_lot(id)
+        "landmark_buy":
+            msg = rgn_buy_landmark(id)
         "acq_buyout":
             msg = acq_buyout(int(id))
         "acq_merger":
@@ -10820,6 +10830,8 @@ func _shop_land_entries() -> Array:
             ["Owner", String(lot["owner"])],
             ["Location premium", "%.1f× land market" % float(lot.get("mult", 1.0))],
             ["Best business", "%s  (%s/mo net)" % [String(q.get("name", best)), _v193_short(float(q.get("net", 0.0)))]],
+            ["Good here", rgn_region_good(String(lot["region"]), 3)],
+            ["Watch out", rgn_region_bad(String(lot["region"]), 3)],
         ]
         var actions: Array = []
         var owned_text := "For sale."
@@ -10829,10 +10841,26 @@ func _shop_land_entries() -> Array:
         else:
             actions.append({"label": "BUY LOT  %s" % _v193_short(price), "op": "lot_buy", "arg": 0, "enabled": cash >= price})
         out.append({"key": "lot:" + id, "kind": "lot", "id": id, "cat": "LAND", "name": "%s  (lot %s)" % [String(lot["name"]), id],
-            "price": price, "art": "land_lot", "color": Color("5f9b4c"), "tag": "%s  •  %s" % [_shop_region_name(String(lot["region"])), UNITS.land(rgn_lot_acres(id))],
+            "price": price, "art": "land_lot", "color": Color("84796a") if RGN_METRO.has(String(lot["region"])) else Color("5f9b4c"), "tag": "%s  •  %s" % [_shop_region_name(String(lot["region"])), UNITS.land(rgn_lot_acres(id))],
             "specs": specs, "desc": "Open land for one business: a diner, repair shop, offices, freight depot, greenhouse, solar farm, batteries, AI hall or hosting yard. It earns every day once built.",
             "lock": "", "needs": "", "next": "Build a business on it from the region map.",
             "owned": owned_text, "owned_count": 1 if owned else 0, "actions": actions})
+    for raw in RGN_LANDMARKS.LANDMARKS:
+        var mark: Dictionary = raw
+        var id := String(mark["id"])
+        var owned := rgn_landmark_owned(id)
+        var mq := rgn_landmark_quote(id)
+        var price := float(mq["price"])
+        var actions: Array = []
+        if not owned:
+            actions.append({"label": "BUY  %s" % _v193_short(price), "op": "landmark_buy", "arg": 0, "enabled": cash >= price})
+        out.append({"key": "landmark:" + id, "kind": "landmark", "id": id, "cat": "LAND", "name": "%s  (landmark)" % String(mark["name"]),
+            "price": price, "art": "landmark", "mark": String(mark["kind"]), "color": Color("8fd3ff"), "tag": "%s  •  landmark" % _shop_region_name(String(mark["region"])),
+            "specs": [["Region", _shop_region_name(String(mark["region"]))], ["Owner", "You" if owned else String(mark["owner"])], ["Benefit", String(mark["gain"])],
+                ["Earns", "%s/mo net" % _v193_short(float(mq["net"]))], ["Pays back in", "%d months" % int(ceil(float(mq["payback"])))]],
+            "desc": String(mark["blurb"]) + " It carries your name once it is yours.",
+            "lock": "", "needs": "", "next": "Walk up to it in Neon Bay to see your name on it, or to sell it.",
+            "owned": "Yours." if owned else "For sale.", "owned_count": 1 if owned else 0, "actions": actions})
     return out
 
 func _shop_slots_221() -> int:
@@ -15271,6 +15299,8 @@ func purchase_ledger() -> Dictionary:
         var level := rgn_lot_running_level(String(id))
         if level > 0:
             out["biz:%s@%s" % [String((rgn_lots[id] as Dictionary)["biz"]), id]] = float(level)
+    for id in rgn_landmarks:
+        out["landmark:%s" % id] = 1.0
     if int(player.get("machines", 0)) > 0:
         out["fleet"] = float(player["machines"])
     var best := 999.0
@@ -15318,6 +15348,8 @@ func impact_name(key: String) -> String:
             return "the %s site" % String(RGN_REGIONS.site_def(int(id))["name"]).capitalize()
         "lot":
             return String(RGN_LOT_CATALOG.lot(id).get("name", id))
+        "landmark":
+            return String(RGN_LANDMARKS.landmark(id).get("name", id))
         "partner":
             for p in PARTNERS:
                 if String((p as Dictionary)["id"]) == id:
@@ -15500,6 +15532,8 @@ func _impact_entry_keys(e: Dictionary) -> Array:
             return [["site:" + id, 1.0]]
         "lot":
             return [["lot:" + id, 1.0]]
+        "landmark":
+            return [["landmark:" + id, 1.0]]
         "company":
             return [["company:" + id, 1.0]]
     return []
@@ -15511,7 +15545,7 @@ func _impact_annotate(entries: Array) -> void:
     for raw in entries:
         var e: Dictionary = raw
         var keys := _impact_entry_keys(e)
-        if keys.is_empty() or (String(e["kind"]) in ["land", "lot", "company"] and int(e.get("owned_count", 0)) > 0):
+        if keys.is_empty() or (String(e["kind"]) in ["land", "lot", "landmark", "company"] and int(e.get("owned_count", 0)) > 0):
             continue
         var next := led.duplicate()
         for k in keys:
@@ -15574,7 +15608,13 @@ func _research_lead_skill() -> float:
     return RESEARCH.lead_skill(research_lead())
 
 func research_points_mult() -> float:
-    return RESEARCH.points_mult(rnd_lab_level(), _research_lead_skill())
+    return RESEARCH.points_mult(rnd_lab_level(), _research_lead_skill()) * research_place_mult()
+
+## The region your R&D building works in (region_traits.gd "research") and
+## the Heights Spire.
+func research_place_mult() -> float:
+    var here := RGN_TRAITS.value(String(RGN_LOT_CATALOG.lot(rnd_lab_lot()).get("region", "")), "research") if rnd_lab_level() > 0 else 1.0
+    return here * rgn_landmark_perk("research", 1.0)
 
 func research_design_speed() -> float:
     return RESEARCH.design_speed(rnd_lab_level(), _research_lead_skill())

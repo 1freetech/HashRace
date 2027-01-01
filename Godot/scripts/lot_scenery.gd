@@ -56,6 +56,9 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 static func draw_ground(canvas: CanvasItem, g: Dictionary) -> void:
 	var r: Rect2 = g["rect"]
 	var kind := String(g.get("kind", "gravel"))
+	if kind == "vacant":
+		_draw_vacant(canvas, r)
+		return
 	var col := Color("8d8e86")
 	match kind:
 		"asphalt":
@@ -85,6 +88,54 @@ static func draw_ground(canvas: CanvasItem, g: Dictionary) -> void:
 		while x < yard.end.x - 8.0:
 			canvas.draw_rect(Rect2(Vector2(roundf(x), yard.position.y + 10.0), Vector2(2.0, yard.size.y - 18.0)), Color("e8e6dc"), true)
 			x += 106.0
+
+## A city lot nobody has built on: packed earth where a building came down,
+## what is left of its floor slab, rubble, and weeds along the edges.
+static func _draw_vacant(canvas: CanvasItem, r: Rect2) -> void:
+	canvas.draw_rect(r.grow(3.0), Color("5d5c55"), true)
+	canvas.draw_rect(r, Color("84796a"), true)
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 3.0)), Color("6b6256"), true)
+	var sd := int(r.position.x * 7.0 + r.position.y * 3.0)
+	# The old floor slab: square at the back, its front corner broken away.
+	var slab := Rect2((r.position + r.size * Vector2(0.30, 0.12)).round(), (r.size * Vector2(0.60, 0.46)).round())
+	var y := slab.position.y
+	while y < slab.end.y:
+		var h := absi((sd + int(y) * 7919) * 2654435761 % 1000003)
+		var gone := maxf(0.0, (y - slab.position.y) / slab.size.y - 0.35) * slab.size.x * 0.8 + float(h % 3) * 4.0
+		var cut := Rect2(Vector2(slab.position.x, y), Vector2(roundf(slab.size.x - gone), minf(8.0, slab.end.y - y)))
+		canvas.draw_rect(Rect2(cut.position + Vector2(2.0, 3.0), cut.size), Color("655c50"), true)
+		canvas.draw_rect(cut, Color("9a968b"), true)
+		if y > slab.position.y and int((y - slab.position.y) / 8.0) % 5 == 0:
+			canvas.draw_rect(Rect2(cut.position, Vector2(cut.size.x, 1.0)), Color("817d72"), true)
+		y += 8.0
+	canvas.draw_rect(Rect2(slab.position, Vector2(slab.size.x - 8.0, 2.0)), Color("b3afa3"), true)
+	for k in range(1, 3):
+		canvas.draw_rect(Rect2(Vector2(roundf(slab.position.x + slab.size.x * float(k) / 4.0), slab.position.y + 2.0), Vector2(1.0, slab.size.y * 0.8)), Color("817d72"), true)
+	for k in range(int(r.size.x * r.size.y / 700.0)):
+		var h := absi((sd + k * 7919) * 2654435761 % 1000003)
+		var q := Vector2(r.position.x + 2.0 + float(h % int(maxf(1.0, r.size.x - 6.0))), r.position.y + 4.0 + float((h >> 4) % int(maxf(1.0, r.size.y - 8.0)))).round()
+		if slab.grow(2.0).has_point(q) and k % 4 != 0:
+			continue
+		if k % 9 == 0:
+			# A lump of rubble and its shadow.
+			canvas.draw_rect(Rect2(q + Vector2(1.0, 2.0), Vector2(7.0, 4.0)), Color(0.0, 0.0, 0.0, 0.2), true)
+			canvas.draw_rect(Rect2(q, Vector2(6.0, 4.0)), Color("a5a298") if k % 2 == 0 else Color("a8624a"), true)
+			canvas.draw_rect(Rect2(q, Vector2(6.0, 1.0)), Color("c2bfb4") if k % 2 == 0 else Color("c47c60"), true)
+		else:
+			canvas.draw_rect(Rect2(q, Vector2(2.0, 2.0)), Color("978b79") if k % 3 != 0 else Color("6f6558"), true)
+	# Weeds, thicker toward the edges.
+	for k in range(int((r.size.x + r.size.y) / 11.0)):
+		var h := absi((sd + 401 + k * 104729) * 2654435761 % 1000003)
+		var side := h % 4
+		var along := float((h >> 3) % 1000) / 1000.0
+		var inset := 5.0 + float((h >> 7) % 24)
+		var q := Vector2(r.position.x + 6.0 + along * (r.size.x - 14.0), r.position.y + inset + 6.0 if side % 2 == 0 else r.end.y - inset + 4.0)
+		if side >= 2:
+			q = Vector2(r.position.x + inset if side == 2 else r.end.x - inset - 4.0, r.position.y + 10.0 + along * (r.size.y - 16.0))
+		q = q.round()
+		var green := Color("5f8a45") if h % 3 != 0 else Color("7fa052")
+		for blade in [[-3.0, 4.0], [-1.0, 7.0], [1.0, 6.0], [3.0, 3.0]]:
+			canvas.draw_rect(Rect2(q + Vector2(blade[0], -float(blade[1])), Vector2(1.0, blade[1])), green if float(blade[0]) < 0.0 else green.darkened(0.2), true)
 
 # ---------------------------------------------------------------------------
 # Building sites
@@ -150,6 +201,22 @@ static func draw_frame(canvas: CanvasItem, base: Vector2, w: float, h: float, pr
 static func sign_rect(font: Font, base: Vector2, title: String, line: String) -> Rect2:
 	var w := maxf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x) + 20.0
 	return Rect2(Vector2(roundf(base.x - w * 0.5), roundf(base.y - SIGN_POST - SIGN_BOARD)), Vector2(roundf(w), SIGN_BOARD))
+
+## A banner hung on a tower's facade, its bottom edge centred on `at`: the same
+## two lines as a lot's sign, on cloth, with its cords up the glass.
+static func draw_banner(canvas: CanvasItem, font: Font, at: Vector2, title: String, line: String, accent: Color, highlighted: bool) -> void:
+	var w := roundf(maxf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 28.0)
+	var cloth := Rect2(Vector2(roundf(at.x - w * 0.5), roundf(at.y - 46.0)), Vector2(w, 46.0))
+	for px in [cloth.position.x + 5.0, cloth.end.x - 6.0]:
+		canvas.draw_rect(Rect2(Vector2(px, cloth.position.y - 12.0), Vector2(1.0, 12.0)), Color(0.85, 0.88, 0.9, 0.7), true)
+	canvas.draw_rect(Rect2(cloth.position + Vector2(4.0, 5.0), cloth.size), Color(0.0, 0.0, 0.0, 0.3), true)
+	canvas.draw_rect(cloth, Color("12181d"), true)
+	canvas.draw_rect(Rect2(cloth.position, Vector2(w, 4.0)), accent, true)
+	canvas.draw_rect(Rect2(Vector2(cloth.position.x, cloth.end.y - 4.0), Vector2(w, 4.0)), accent, true)
+	if highlighted:
+		canvas.draw_rect(cloth.grow(2.0), accent, false, 2.0)
+	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 20.0), title, HORIZONTAL_ALIGNMENT_CENTER, w, 14, accent.lightened(0.2) if highlighted else Color("f2f0e6"))
+	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 36.0), line, HORIZONTAL_ALIGNMENT_CENTER, w, 12, Color("c9d2d6"))
 
 static func draw_sign(canvas: CanvasItem, font: Font, base: Vector2, title: String, line: String, accent: Color, highlighted: bool) -> void:
 	var board := sign_rect(font, base, title, line)

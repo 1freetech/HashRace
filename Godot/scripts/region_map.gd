@@ -28,6 +28,7 @@ const Corner = preload("res://scripts/corner_catalog.gd")
 const CodexCard = preload("res://scripts/codex_card.gd")
 const PortCargo = preload("res://scripts/port_cargo.gd")
 const LotCatalog = preload("res://scripts/lot_catalog.gd")
+const Landmarks = preload("res://scripts/landmark_catalog.gd")
 const LotScenery = preload("res://scripts/lot_scenery.gd")
 const Vehicles = preload("res://systems/vehicles.gd")
 const VehicleArt = preload("res://scripts/vehicle_art.gd")
@@ -121,6 +122,8 @@ var lot_props: Array = []
 var lot_ground: Array = []
 var lot_solids: Array[Rect2] = []
 var lot_tree_solids: Array = []
+## Neon Bay landmarks you can buy on this map (landmark_catalog.gd).
+var landmarks: Array = []
 
 var ui: CanvasLayer
 var top_label: Label
@@ -156,6 +159,10 @@ func _ready() -> void:
     for k in range(lots.size()):
         var ld: Dictionary = lots[k]
         buildings.append({"kind": "lot", "lot_idx": k, "id": "lot_%s" % String(ld["id"]), "name": String(ld["name"]).to_upper(), "rect": ld["rect"]})
+    landmarks = Landmarks.in_region(region_id)
+    for k in range(landmarks.size()):
+        var mark: Dictionary = landmarks[k]
+        buildings.append({"kind": "landmark", "landmark_idx": k, "id": "landmark_%s" % String(mark["id"]), "name": String(mark["name"]).to_upper(), "rect": mark["rect"]})
     layout = Catalog.layout(region_id)
     facility_base = Catalog.site_count()
     facility_ids = Corner.facilities_in(region_id)
@@ -283,7 +290,7 @@ func _build_set_dressing() -> void:
     plot_solids.clear()
     for b in buildings:
         var bd: Dictionary = b
-        if String(bd["kind"]) in ["site", "facility", "lot"]:
+        if String(bd["kind"]) in ["site", "facility", "lot", "landmark"]:
             # Open land: scenery stands on it until a compound or a business
             # is built (a facility's compound is there from the start).
             continue
@@ -411,6 +418,11 @@ func _build_set_dressing() -> void:
         d["plot"] = _plot_index(base)
         d["lot"] = _lot_index(base)
         props.append(d)
+    # The landmarks you can buy are pieces standing here already.
+    for p in props:
+        for mark in landmarks:
+            if String(p["kind"]) == String(mark["piece"][0]) and Vector2(p["base"]).is_equal_approx(mark["piece"][1]):
+                p["landmark"] = String(mark["id"])
 
     # Small gardens between the offices: trees behind the path, and benches,
     # planters and shrubs in front of it, clear of the way down to the road.
@@ -1207,6 +1219,8 @@ func _open(b: Dictionary) -> void:
             _open_site(int(b["site_idx"]), actions, money)
         "lot":
             _open_lot(int(b["lot_idx"]), actions, money)
+        "landmark":
+            _open_landmark(int(b["landmark_idx"]), actions, money)
         "facility":
             _open_facility(int(b["facility_idx"]), actions, money)
         "land_office":
@@ -1348,7 +1362,8 @@ func _open(b: Dictionary) -> void:
     _set_actions(actions)
     if world.has_method("runs_place_note") and panel_msg.text == "":
         panel_msg.text = String(world.call("runs_place_note", String(b["kind"]), int(b.get("site_idx", -1)) if String(b["kind"]) == "site" else -1))
-    if String(b["kind"]) == "tech_hub":
+    # More room for the words where there are only a few buttons.
+    if String(b["kind"]) in ["tech_hub", "landmark"] or (String(b["kind"]) == "lot" and actions.size() <= 5):
         panel_body.size.y = 120.0
         panel_grid.position.y = 166.0
     else:
@@ -1403,11 +1418,13 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
         var price := float(_w("rgn_lot_price", [id]))
         panel_body.text = "Unclaimed land owned by %s: nobody has built here. BUY it for %s (%s at %s a %s, x%.1f for the location), then build one business on it. Once open it earns every day: its revenue less upkeep and the power it draws. Hover the lot to see what would pay best here." % [
             String(ld["owner"]), money.call(price), Units.land(acres), money.call(Units.per_land(float(world.get("land_price_per_acre")))), Units.land_unit(), float(ld.get("mult", 1.0))]
+        panel_body.text += _region_edges()
         actions.append({"label": "BUY THE LOT\n%s" % money.call(price), "call": _wa("rgn_buy_lot", [id]), "disabled": cash < price})
         return
     var biz := String(s["biz"])
     if biz == "":
-        panel_body.text = "Your lot, empty. Pick a business to build: COST • DAYS TO BUILD • NET A MONTH once it is open (revenue less upkeep and power at today's price). Every business starts at Lv1 and grows in place, one level at a time, as far as this lot has room (UP TO). Where it stands matters: freight pays best by the port, offices on Partner Ridge, solar in the desert, an AI hall in the compute parks."
+        panel_body.text = "Your lot, empty. Pick a business to build: COST • DAYS TO BUILD • NET A MONTH once it is open (revenue less upkeep and power at today's price). Every business starts at Lv1 and grows in place, one level at a time, as far as this lot has room (UP TO)."
+        panel_body.text += _region_edges()
         for bid in LotCatalog.ids():
             var q: Dictionary = _w("rgn_biz_quote", [id, String(bid), 1])
             var top := LotCatalog.max_level(ld, String(bid))
@@ -1442,6 +1459,36 @@ func _open_lot(k: int, actions: Array, money: Callable) -> void:
     var armed := String(world.get("rgn_demolish_armed")) == id
     actions.append({"label": ("CONFIRM: DEMOLISH\nno money back" if armed else "DEMOLISH\n%s" % String(b["name"]).to_upper()), "call": _wa("rgn_demolish_business", [id])})
     actions.append({"label": "SELL LOT AND BUSINESS\n%s" % money.call(float(_w("rgn_lot_sale_value", [id]))), "call": _wa("rgn_sell_lot", [id])})
+
+## A landmark: buy it, or see what it earns and sell it.
+func _open_landmark(k: int, actions: Array, money: Callable) -> void:
+    var mark: Dictionary = landmarks[k]
+    var id := String(mark["id"])
+    var q: Dictionary = _w("rgn_landmark_quote", [id])
+    var owned := bool(_w("rgn_landmark_owned", [id]))
+    panel_title.text = "%s  //  %s" % [String(mark["name"]).to_upper(), "YOURS" if owned else "FOR SALE"]
+    var earns := "Rent %s a month • upkeep %s • power %s • NET %s a month. Price and rent follow the land market." % [
+        money.call(float(q["rent"])), money.call(float(q["upkeep"])), money.call(float(q["energy"])), money.call(float(q["net"]))]
+    if owned:
+        panel_body.text = "%s\nBENEFIT: %s\n%s" % [String(mark["blurb"]), String(mark["gain"]), earns]
+        var armed := String(world.get("rgn_demolish_armed")) == id
+        actions.append({"label": ("CONFIRM: SELL IT\n%s" if armed else "SELL\n%s") % money.call(float(_w("rgn_landmark_sale_value", [id]))), "call": _wa("rgn_sell_landmark", [id])})
+        return
+    panel_body.text = "%s Owner: %s.\nBENEFIT, for as long as it is yours: %s\n%s It pays back in about %d months, and it will carry your name." % [
+        String(mark["blurb"]), String(mark["owner"]), String(mark["gain"]), earns, int(ceil(float(q["payback"])))]
+    var cash := float((world.get("player") as Dictionary).get("cash", 0.0))
+    actions.append({"label": "BUY %s\n%s" % [String(mark["name"]).to_upper(), money.call(float(q["price"]))], "call": _wa("rgn_buy_landmark", [id]), "disabled": cash < float(q["price"])})
+
+## The region's strong and weak points, for a lot's menu.
+func _region_edges() -> String:
+    var good := String(_w("rgn_region_good", [region_id, 5]))
+    var bad := String(_w("rgn_region_bad", [region_id, 5]))
+    var out := ""
+    if good != "":
+        out += "\nGOOD HERE: %s." % good
+    if bad != "":
+        out += "\nWATCH OUT: %s." % bad
+    return out
 
 ## What stands on the lot can grow: the next level if the lot has room for
 ## it, or the lots that do.
@@ -1603,7 +1650,7 @@ func world_is_walkable(pos: Vector2) -> bool:
 func _blocked(pos: Vector2) -> bool:
     for b in buildings:
         var bd: Dictionary = b
-        if String(bd["kind"]) in ["site", "facility", "lot"]:
+        if String(bd["kind"]) in ["site", "facility", "lot", "landmark"]:
             continue
         var r: Rect2 = bd["rect"]
         if (r if bd.has("foot") else r.grow(-8.0)).has_point(pos):
@@ -1745,6 +1792,9 @@ func _hover_target(p: Vector2) -> Dictionary:
     for k in range(lots.size()):
         if (lots[k]["rect"] as Rect2).has_point(p):
             return {"ref": {"type": "lot", "id": String(lots[k]["id"])}, "rect": lots[k]["rect"]}
+    for mark in landmarks:
+        if (mark["area"] as Rect2).has_point(p):
+            return {"ref": {"type": "landmark", "id": String(mark["id"])}, "rect": mark["area"]}
     for b in buildings:
         var bd: Dictionary = b
         if (bd["rect"] as Rect2).has_point(p):
@@ -1979,6 +2029,11 @@ func _draw() -> void:
         var pd: Dictionary = plan
         if bool(pd.get("claimed", false)) and view.intersects((pd["dev"] as Rect2).grow(140.0)):
             SiteCampus.draw_ground(self, pd)
+    # In the city an open lot is bare ground between the buildings.
+    if bool(layout.get("paved", false)):
+        for k in range(lots.size()):
+            if not _lot_cleared(k) and view.intersects(lots[k]["rect"]):
+                LotScenery.draw_ground(self, {"rect": (lots[k]["rect"] as Rect2).grow(-5.0), "kind": "vacant"})
     # Business pads and building sites on open lots.
     for g in lot_ground:
         if view.intersects((g["rect"] as Rect2).grow(10.0)):
@@ -2025,6 +2080,11 @@ func _draw() -> void:
         var bd: Dictionary = buildings[i]
         if String(bd["kind"]) == "lot":
             items.append([LotCatalog.sign_base(lots[int(bd["lot_idx"])]).y, 12, int(bd["lot_idx"])])
+            continue
+        if String(bd["kind"]) == "landmark":
+            # A banner hangs just in front of its tower; a sign has its own foot.
+            var mark: Dictionary = landmarks[int(bd["landmark_idx"])]
+            items.append([Vector2(mark["sign"]).y if mark.has("sign") else Vector2(mark["piece"][1]).y + 0.5, 13, int(bd["landmark_idx"])])
             continue
         if String(bd["kind"]) == "site":
             items.append([_site_sign_base(int(bd["site_idx"])).y, 8, i])
@@ -2154,6 +2214,8 @@ func _draw() -> void:
                 _draw_prop(lot_props[int(it[2])])
             12:
                 _draw_lot_sign(int(it[2]), font)
+            13:
+                _draw_landmark_sign(int(it[2]), font)
     # 5. Overhead lines hang above everything on the ground.
     for line in layout.get("lines", []):
         GridScenery.draw_wires(self, line, view)
@@ -2367,6 +2429,32 @@ func _draw_lot_sign(k: int, font: Font) -> void:
     var near := (ld["rect"] as Rect2).grow(INTERACT_PAD).has_point(rep_pos)
     LotScenery.draw_sign(self, font, base, String(info["title"]), String(info["line"]), accent, near)
 
+## A landmark's price or what it earns: a banner on a tower, a sign by
+## everything else.
+func _draw_landmark_sign(k: int, font: Font) -> void:
+    var mark: Dictionary = landmarks[k]
+    if world == null or not world.has_method("rgn_landmark_sign") or not _view_rect().intersects((mark["area"] as Rect2).grow(80.0)):
+        return
+    var info: Dictionary = world.call("rgn_landmark_sign", String(mark["id"]))
+    var accent := Color("64ff8c") if String(info["state"]) == "open" else Color("ffcf72")
+    var near := (mark["rect"] as Rect2).grow(INTERACT_PAD).has_point(rep_pos)
+    if mark.has("sign"):
+        LotScenery.draw_sign(self, font, mark["sign"], String(info["title"]), String(info["line"]), accent, near)
+    else:
+        LotScenery.draw_banner(self, font, Vector2(mark["piece"][1]) + Vector2(0.0, -96.0), String(info["title"]), String(info["line"]), accent, near)
+
+## The name on a landmark: its own, or your company's once you own it.
+func _landmark_named(p: Dictionary) -> Dictionary:
+    if world == null or not world.has_method("rgn_landmark_owned"):
+        return p
+    var id := String(p["landmark"])
+    var title := Landmarks.display_name(id, String(world.call("_rgn_company")), bool(world.call("rgn_landmark_owned", id)))
+    if title == "":
+        return p
+    var out := p.duplicate()
+    out["text" if String(p["kind"]) == "monument" else "name"] = title
+    return out
+
 func _draw_facility_sign(b: Dictionary, font: Font) -> void:
     var fi := int(b["facility_idx"])
     var f: Dictionary = Corner.FACILITIES[fi]
@@ -2381,7 +2469,8 @@ func _draw_facility_sign(b: Dictionary, font: Font) -> void:
     var line := "%s  •  %s" % [String(f["operator"]), ("%d pods open  •  press E" % open) if open > 0 else "fully let"]
     SiteCampus.draw_site_sign(self, font, base, String(f["name"]), line, Color("ff7ab8"), (b["rect"] as Rect2).grow(INTERACT_PAD).has_point(rep_pos))
 
-func _draw_prop(p: Dictionary) -> void:
+func _draw_prop(piece: Dictionary) -> void:
+    var p := _landmark_named(piece) if piece.has("landmark") else piece
     match String(p["kind"]):
         "turbine":
             Scenery.draw_turbine(self, p["base"], float(p.get("phase", 0.0)))

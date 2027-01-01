@@ -268,7 +268,11 @@ func _draw_foot(font: Font) -> void:
     draw_string(font, pad + Vector2(0.0, 24.0), String(region["name"]), HORIZONTAL_ALIGNMENT_LEFT, width, 18, ORANGE)
     draw_string(font, pad + Vector2(0.0, 46.0), String(region["subtitle"]), HORIZONTAL_ALIGNMENT_LEFT, width, 14, GREEN)
     draw_multiline_string(font, pad + Vector2(0.0, 70.0), String(region.get("blurb", "")), HORIZONTAL_ALIGNMENT_LEFT, width, 13, 3, SOFT_GREEN)
-    draw_string(font, pad + Vector2(0.0, height - 12.0), String(_world_call("rgn_region_status", [id], "")), HORIZONTAL_ALIGNMENT_LEFT, width, 13, GREEN)
+    # What the region is good and bad at, and what is going on there.
+    for i in range(2):
+        var row := _edge_line(font, "rgn_region_good" if i == 0 else "rgn_region_bad", id, "GOOD: " if i == 0 else "WATCH OUT: ", width)
+        draw_string(font, pad + Vector2(0.0, height - 48.0 + 18.0 * float(i)), row, HORIZONTAL_ALIGNMENT_LEFT, width, 12, GREEN if i == 0 else ORANGE)
+    draw_string(font, pad + Vector2(0.0, height - 12.0), String(_world_call("rgn_region_status", [id], "")), HORIZONTAL_ALIGNMENT_LEFT, width, 12, SOFT_GREEN)
 
     var at := news_box.position + Vector2(14.0, 24.0)
     width = news_box.size.x - 28.0
@@ -279,6 +283,16 @@ func _draw_foot(font: Font) -> void:
         draw_string(font, at + Vector2(0.0, 26.0 + 23.0 * float(i)), String(news[i]), HORIZONTAL_ALIGNMENT_LEFT, width, 12, SOFT_GREEN)
     if news.is_empty():
         draw_multiline_string(font, at + Vector2(0.0, 26.0), "No news yet. Claim a Frontier site, order miners at the Supply Port, or sign partners on Partner Ridge.", HORIZONTAL_ALIGNMENT_LEFT, width, 12, 3, SOFT_GREEN)
+
+## A region's strong or weak points: as many as fit on one line.
+func _edge_line(font: Font, method: String, id: String, head: String, width: float) -> String:
+    var row := ""
+    for most in range(1, 8):
+        var longer := head + String(_world_call(method, [id, most], ""))
+        if longer == row or _width(font, longer, 12) > width:
+            break
+        row = longer
+    return "" if row == head else row
 
 # --- What moves on the map ------------------------------------------------------
 
