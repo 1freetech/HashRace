@@ -66,8 +66,44 @@ FREE AGENTS, which the talent center opens over the map.
 Code: `scripts/metro_catalog.gd` (cells, gates, buildings, layouts, talent),
 `metro_*` in `scripts/world_v165.gd` (job fair, yearly class), the
 `talent_center` panel and `open_franchise_desk` in `scripts/region_map.gd`.
-Two streets per map (Main Street and Neon Avenue), buildings on the north
-side of both.
+Two through streets per map (Main Street and Neon Avenue), buildings on the
+north side of both.
+
+### City blocks (street detail)
+
+The three districts are laid out as real city blocks, the way top-down
+town RPGs and city games build a downtown:
+
+- **Street hierarchy.** Main Street and Neon Avenue carry the traffic. Tower
+  Row runs behind Main Street, and the towers face it. Cross streets cut the
+  strips into blocks: x 2500 and 3410 run all the way through, x 1020 runs
+  only north of Main Street and x 740 only south of it, so they meet Main
+  Street at T junctions the way an old grid does. Every crossing gets
+  zebra stripes, and the Main Street and Neon Avenue crossings get signals.
+- **Street wall.** Mid-rises (`city_scenery.gd`, kind `midrise`) stand
+  shoulder to shoulder between the partner offices. Each has a shop or cafe
+  on the ground floor (sign band, window display, awning), floors above and
+  a roof seen from above. There are rows in the middle of the blocks and
+  south of the avenue too. Glass and stucco in Neon Heights, stone in the
+  Core, brick lofts with fire escapes and water tanks in the Foundry.
+- **Paved ground** (`city_ground` in the layout) everywhere, with one
+  pocket park (`parks`) per district behind the metro, plus the plaza.
+- **Street furniture.** Trees in grates along the south side of both
+  streets, bus stops where the buses run, a metro entrance at the lane and
+  Main Street, a news kiosk, hydrants, lamps on every street.
+- **Night-city detail.** Some mid-rises carry a glowing neon blade sign
+  on their corner (it flickers now and then) or a lit billboard on the
+  roof. Flats get balconies with plants, and cafes and delis put tables
+  and parasols out front. Every crossing has green street-name blades
+  (Main St, Neon Ave, Tower Row, Harbor St, Ledger St, Neon Ln, Bay St and
+  Relay St), and stop lines are painted before the signals. Manhole
+  covers and curb drains are painted on the roads.
+- **Calmer traffic.** Four vehicles per lane on Main Street and three on
+  Neon Avenue (there were nine and eight), about 60% fewer. There are more
+  people on the sidewalks (54 walkers).
+- The walls leave gaps for every cross street, the lane, the gate signs and
+  the partners board. `metro_catalog.gd` `_fabric()` and `_wall()` place
+  them. `scripts/capture_neon_streets.gd` takes street-level pictures.
 
 ## South Road (more sites)
 

@@ -57,6 +57,11 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
 	var ctx := {"img": img, "origin": world_rect.position}
 	_bake_grass(ctx, layout, world_rect)
+	# A city (Neon Bay): paving slabs over everything, then its parks' lawns.
+	for cg in layout.get("city_ground", []):
+		_bake_city_paving(ctx, cg)
+	for pk in layout.get("parks", []):
+		_bake_park(ctx, layout, pk)
 	for fd in layout.get("fields", []):
 		_bake_field(ctx, fd["rect"], String(fd.get("kind", "wheat")))
 	_bake_ice(ctx, layout.get("ice", []))
@@ -96,6 +101,40 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 	for pt in layout.get("paint", []):
 		_fill(ctx, pt["rect"], pt["color"])
 	return {"texture": ImageTexture.create_from_image(img), "rect": world_rect}
+
+## Downtown paving: square slabs a little darker than the sidewalks, some
+## newer (lighter) and some stained, with dark joints.
+static func _bake_city_paving(ctx: Dictionary, rect: Rect2) -> void:
+	var base := Color("878982")
+	_fill(ctx, rect, base)
+	var y := rect.position.y
+	var row := 0
+	while y < rect.end.y:
+		var x := rect.position.x
+		var col := 0
+		while x < rect.end.x:
+			var h := _hash(col, row, 41)
+			if h % 7 == 0:
+				_fill(ctx, Rect2(Vector2(x + 2.0, y + 2.0), Vector2(22.0, 22.0)), base.lightened(0.06))
+			elif h % 11 == 0:
+				_fill(ctx, Rect2(Vector2(x + 2.0, y + 2.0), Vector2(22.0, 22.0)), base.darkened(0.05))
+			elif h % 53 == 0:
+				_fill(ctx, Rect2(Vector2(x + 6.0, y + 8.0), Vector2(10.0, 6.0)), base.darkened(0.14))
+			x += 24.0
+			col += 1
+		_fill(ctx, Rect2(Vector2(rect.position.x, y), Vector2(rect.size.x, 2.0)), base.darkened(0.12))
+		y += 24.0
+		row += 1
+	var jx := rect.position.x
+	while jx < rect.end.x:
+		_fill(ctx, Rect2(Vector2(jx, rect.position.y), Vector2(2.0, rect.size.y)), base.darkened(0.12))
+		jx += 24.0
+
+## A city park: lawn inside a stone kerb.
+static func _bake_park(ctx: Dictionary, layout: Dictionary, rect: Rect2) -> void:
+	_fill(ctx, rect.grow(6.0), Color("b9b6aa"))
+	_fill(ctx, rect.grow(2.0), CURB)
+	_bake_grass(ctx, layout, rect)
 
 ## Industrial paving: concrete slabs with joints and oil stains, asphalt, or
 ## timber boards (a pier).
