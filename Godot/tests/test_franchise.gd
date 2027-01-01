@@ -98,6 +98,15 @@ func _run() -> void:
 	if float(world.call("franchise_xp_mult", "player")) <= 0.9:
 		_fail("facility should lift the XP multiplier")
 		return
+	# The panel has room for 15 lots, so yours lead the list: even the smallest
+	# one, and ahead of bigger ones that are for sale.
+	world.call("rgn_buy_lot", "SW3")
+	var first := []
+	for site in (world.call("franchise_facility_sites") as Array).slice(0, 2):
+		first.append(String(site["id"]))
+	if not (first.has("N2") and first.has("SW3")):
+		_fail("your own lots should lead the facility list: %s" % str(first))
+		return
 
 	# Bounded effects: an elite electrical + mechanical team cuts faults, an
 	# elite ops team lifts uptime, never past the caps.
@@ -177,6 +186,9 @@ func _run() -> void:
 	var saved := RunSave.read(RunSave.slot(self))
 	if not saved.has("franchise") or ((saved["franchise"] as Dictionary)["history"] as Array).size() != 1:
 		_fail("save should include the franchise history")
+		return
+	if not (saved["rgn_lots"] as Dictionary).has("SW3"):
+		_fail("save should keep every lot you bought")
 		return
 
 	# The hub: every tab builds; it holds the clock; Esc closes it.

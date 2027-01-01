@@ -82,7 +82,7 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 			_bake_shoulders(ctx, r)
 		else:
 			_bake_sidewalks(ctx, r)
-	for lot in layout.get("lots", []):
+	for lot in layout.get("gardens", []):
 		_bake_lot(ctx, lot, roads, lot_paved(layout, lot))
 	for r in roads:
 		_fill(ctx, r["rect"], ASPHALT)
@@ -584,7 +584,7 @@ static func _bake_crosswalks(ctx: Dictionary, c: Rect2, roads: Array) -> void:
 
 ## Parking lot: asphalt, painted stalls along the top and bottom rows, and a
 ## driveway across the sidewalk to the nearest road.
-## A small garden between two offices (a layout's "lots"): a paved path through
+## A small garden between two offices (a layout's "gardens"): a paved path through
 ## the middle and down to the road, and the map's own ground on both sides of
 ## it. region_map.gd plants it.
 static func _bake_lot(ctx: Dictionary, lot: Rect2, roads: Array, paved: bool) -> void:
