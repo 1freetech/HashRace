@@ -368,6 +368,7 @@ static func _cascade() -> Dictionary:
     _stake_parcels(decor, CASCADE)
     lay["water"] = [lake, river]
     lay["water_flow"] = [Vector2.ZERO, Vector2(28.0, 0.0)]
+    lay["water_fish"] = ["reservoir", "river"]
     lay["water_avoid"] = [lake.grow(30.0), river.grow(30.0)]
     lay["lines"] = [line]
     lay["forest"] = (lay["forest"] as Array) + [Rect2(2300.0, 420.0, 1300.0, 160.0), Rect2(3400.0, 1240.0, 200.0, 1000.0)]

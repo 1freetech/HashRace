@@ -10,6 +10,7 @@ extends RefCounted
 
 const EnergyVisuals = preload("res://systems/energy_visual_catalog.gd")
 const Hall = preload("res://scripts/modular_mining_hall.gd")
+const FishingArt = preload("res://scripts/fishing_art.gd")
 
 const DESIGN := Vector2(240.0, 170.0)
 
@@ -77,6 +78,8 @@ static func texture_for(art: String) -> Array:
         var tex := EnergyVisuals.master_texture()
         if tex != null:
             out = [tex, EnergyVisuals.source_region(String(ENERGY_ART[art]), "down")]
+    elif art.begins_with("rod_"):
+        out = [FishingArt.TACKLE_TEX, FishingArt.tackle_region(art.trim_prefix("rod_"))]
     elif art == "modular_dc":
         var tex := Hall.atlas()
         if tex != null:

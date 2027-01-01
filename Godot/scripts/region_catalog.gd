@@ -1172,7 +1172,9 @@ static func _ridge_layout() -> Dictionary:
     for k in range(3):
         var pad: Vector2 = [Vector2(330.0, 1960.0), Vector2(960.0, 1840.0), Vector2(500.0, 1730.0)][k]
         decor.append({"kind": "lily", "pos": pad, "sd": k})
-    decor.append({"kind": "telescope", "pos": Vector2(580.0, 1880.0)})
+    # At the inner corner of the pier, clear of whoever sits fishing at its end.
+    decor.append({"kind": "telescope", "pos": Vector2(672.0, 1846.0)})
+    decor.append({"kind": "trail_sign", "pos": Vector2(740.0, 1668.0), "name": "RIDGE LAKE", "line": "Fishing welcome"})
     decor.append({"kind": "trail_sign", "pos": Vector2(2346.0, 1868.0), "name": "RIDGE WOODS", "line": "Loop trail  •  1.2 mi"})
     for spec: Array in [[1700.0, 1760.0, Color("f7d154")], [1960.0, 1740.0, Color(0.0, 0.0, 0.0, 0.0)], [2170.0, 1770.0, Color("2f7fd0")],
             [1990.0, 1970.0, Color("e8563a")], [2210.0, 1990.0, Color(0.0, 0.0, 0.0, 0.0)]]:
