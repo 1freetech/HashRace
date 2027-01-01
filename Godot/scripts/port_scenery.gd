@@ -1,7 +1,7 @@
 extends RefCounted
 
 # v0.194 Supply Port set pieces, drawn on HQ City's scale (a person is 80x120,
-# a storefront 243 wide, a parked car 30x46). Each piece stands on its base
+# a storefront 243 wide). Each piece stands on its base
 # point, its ground line, so region_map.gd depth-sorts it with the player.
 # footprint() gives a piece's collision, the area kept free of trees, its
 # shadow and the screen rect used for culling; draw() paints it.

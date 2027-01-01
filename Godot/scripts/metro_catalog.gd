@@ -583,7 +583,7 @@ static func _foundry() -> Dictionary:
     decor.append({"kind": "semi", "pos": Vector2(2700.0, 2080.0), "color": Color("2e6ac8"), "len": 92.0})
     for spec: Array in [[2900.0, 2, 3, 61], [3180.0, 2, 2, 62]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), 2300.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
-    # Between the streets: the workers' square, canteen truck, parked vans.
+    # Between the streets: the workers' square and the canteen truck.
     var square := Rect2(2580.0, 1250.0, 760.0, 290.0)
     decor.append({"kind": "food_truck", "pos": Vector2(3190.0, 1400.0), "name": "FLUX CAPACITOR COFFEE"})
     decor.append({"kind": "laydown", "pos": Vector2(1480.0, 2080.0), "variant": "pallets"})

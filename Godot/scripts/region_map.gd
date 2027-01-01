@@ -258,7 +258,7 @@ func _in_any(p: Vector2, rects: Array) -> bool:
             return true
     return false
 
-## Trees, lamps, parked cars, plaza furniture and people from the layout.
+## Trees, lamps, small gardens, plaza furniture and people from the layout.
 ## Deterministic, so a region looks the same every visit.
 func _build_set_dressing() -> void:
     props.clear()
@@ -412,22 +412,35 @@ func _build_set_dressing() -> void:
         d["lot"] = _lot_index(base)
         props.append(d)
 
-    # Parked cars: about two stalls in three taken.
+    # Small gardens between the offices: trees behind the path, and benches,
+    # planters and shrubs in front of it, clear of the way down to the road.
     var lot_index := 0
     for l in layout.get("lots", []):
         var lot: Rect2 = l
-        var x := lot.position.x + 8.0 + 18.0
-        var stall := 0
+        var way := Scenery.lot_way(lot).grow(18.0)
+        # Planters on paved ground and in the desert, where no tree would grow.
+        var potted: bool = Scenery.lot_paved(layout, lot) or not (layout.get("scatter_kinds", [0]) as Array).has(0)
+        var x := lot.position.x + 26.0
+        var spot := 0
         while x < lot.end.x - 12.0:
-            for top_row in [true, false]:
-                var h := Scenery._hash(lot_index, stall, 3 if top_row else 9)
-                if h % 3 == 0:
+            for behind in [true, false]:
+                var h := Scenery._hash(lot_index, spot, 3 if behind else 9)
+                var base := Vector2(x + 1.0, lot.position.y + 44.0 if behind else lot.end.y - 10.0)
+                if h % 5 == 0 or (not behind and way.has_point(base)):
                     continue
-                var base := Vector2(x + 1.0, lot.position.y + 4.0 + 50.0 - 2.0) if top_row else Vector2(x + 1.0, lot.end.y - 6.0)
-                props.append({"kind": "car", "base": base, "color": Scenery.CAR_COLORS[h % Scenery.CAR_COLORS.size()], "up": top_row})
-                solids.append(Rect2(base - Vector2(16.0, 46.0), Vector2(32.0, 46.0)))
-            x += 36.0
-            stall += 1
+                if potted or (not behind and spot % 3 == 2):
+                    props.append({"kind": "planter", "base": base, "texture": Scenery.scenery_texture(3, h % 3)})
+                    solids.append(Rect2(base - Vector2(16.0, 14.0), Vector2(32.0, 14.0)))
+                elif not behind and spot % 3 == 0:
+                    props.append({"kind": "bench", "base": base})
+                    solids.append(Rect2(base - Vector2(16.0, 12.0), Vector2(32.0, 12.0)))
+                else:
+                    var grows: int = [0, 2, 0][h % 3] if behind else 3
+                    props.append({"kind": "tree", "base": base, "tree_kind": grows, "texture": Scenery.scenery_texture(grows, (h / 7) % 3), "plot": -1, "lot": -1})
+                    if behind:
+                        solids.append(Rect2(base - Vector2(10.0, 14.0), Vector2(20.0, 14.0)))
+            x += 72.0
+            spot += 1
         lot_index += 1
 
     # Trees, shrubs and rocks on a 48 px lattice, dense in forest zones.
@@ -2388,8 +2401,6 @@ func _draw_prop(p: Dictionary) -> void:
             Scenery.draw_bench(self, p["base"])
         "planter":
             Scenery.draw_planter(self, p["base"], p.get("texture"))
-        "car":
-            Scenery.draw_car(self, p["base"], Color(p["color"]), bool(p["up"]))
         "monument":
             Scenery.draw_monument(self, ThemeDB.fallback_font, p["base"], String(p.get("text", "")), Color(p.get("color", Color.WHITE)))
         _:

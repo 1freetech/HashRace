@@ -40,7 +40,6 @@ const WATER_EDGE := Color("6b7a5c")
 ## Height of the quay wall seen above the water.
 const QUAY_FACE := 12.0
 
-const CAR_COLORS: Array = [Color("c8ccd0"), Color("2b2f33"), Color("8c1f28"), Color("2a4e7a"), Color("e6e6e2"), Color("5d6a72"), Color("b9893a"), Color("3d5d45")]
 
 static var _scenery_cache: Dictionary = {}
 static var _lamp_texture: Texture2D
@@ -84,7 +83,7 @@ static func bake_ground(layout: Dictionary, map_size: Vector2, top_pad: float) -
 		else:
 			_bake_sidewalks(ctx, r)
 	for lot in layout.get("lots", []):
-		_bake_lot(ctx, lot, roads)
+		_bake_lot(ctx, lot, roads, lot_paved(layout, lot))
 	for r in roads:
 		_fill(ctx, r["rect"], ASPHALT)
 		_bake_asphalt_grain(ctx, r["rect"])
@@ -585,25 +584,39 @@ static func _bake_crosswalks(ctx: Dictionary, c: Rect2, roads: Array) -> void:
 
 ## Parking lot: asphalt, painted stalls along the top and bottom rows, and a
 ## driveway across the sidewalk to the nearest road.
-static func _bake_lot(ctx: Dictionary, lot: Rect2, roads: Array) -> void:
-	_fill(ctx, lot.grow(2.0), CURB)
-	_fill(ctx, lot, ASPHALT)
-	_bake_asphalt_grain(ctx, lot)
-	var stall := 36.0
-	var depth := 50.0
-	var x := lot.position.x + 8.0
-	while x <= lot.end.x - 8.0:
-		_fill(ctx, Rect2(Vector2(x, lot.position.y + 4.0), Vector2(2.0, depth)), PAINT)
-		_fill(ctx, Rect2(Vector2(x, lot.end.y - 4.0 - depth), Vector2(2.0, depth)), PAINT)
-		x += stall
-	# Driveway down to the road below the lot.
+## A small garden between two offices (a layout's "lots"): a paved path through
+## the middle and down to the road, and the map's own ground on both sides of
+## it. region_map.gd plants it.
+static func _bake_lot(ctx: Dictionary, lot: Rect2, roads: Array, paved: bool) -> void:
+	if paved:
+		return
 	for road in roads:
 		var r: Rect2 = road["rect"]
 		if String(road["dir"]) != "h":
 			continue
 		if r.position.y >= lot.end.y and r.position.y - lot.end.y <= 64.0 and r.position.x <= lot.get_center().x and r.end.x >= lot.get_center().x:
-			_fill(ctx, Rect2(Vector2(lot.get_center().x - 28.0, lot.end.y), Vector2(56.0, r.position.y - lot.end.y)), ASPHALT)
+			var way := lot_way(lot)
+			_bake_plaza(ctx, Rect2(Vector2(way.position.x, lot.get_center().y), Vector2(way.size.x, r.position.y - lot.get_center().y)))
 			break
+	_bake_plaza(ctx, lot_path(lot))
+
+## Does this garden lie on paved ground? Then it has no path of its own, and
+## everything in it grows in planters.
+static func lot_paved(layout: Dictionary, lot: Rect2) -> bool:
+	for rect in layout.get("city_ground", []):
+		if (rect as Rect2).has_point(lot.get_center()):
+			return true
+	for pv in layout.get("pavement", []):
+		if (pv["rect"] as Rect2).has_point(lot.get_center()):
+			return true
+	return false
+
+## The path along a garden, and the way from it to the road below.
+static func lot_path(lot: Rect2) -> Rect2:
+	return Rect2(Vector2(lot.position.x + 4.0, roundf(lot.get_center().y) - 16.0), Vector2(lot.size.x - 8.0, 34.0))
+
+static func lot_way(lot: Rect2) -> Rect2:
+	return Rect2(Vector2(roundf(lot.get_center().x) - 20.0, lot.position.y), Vector2(40.0, lot.size.y))
 
 # ---------------------------------------------------------------------------
 # Scenery textures (CampusScenery, cached)
@@ -835,29 +848,6 @@ static func draw_flag(canvas: CanvasItem, base: Vector2, color: Color, height: f
 		poly.append(bottom[i])
 	canvas.draw_colored_polygon(poly, color)
 	canvas.draw_polyline(pts, color.lightened(0.3), 2.0)
-
-## Parked car seen from the 3/4 top view. base = front-bottom centre.
-static func draw_car(canvas: CanvasItem, base: Vector2, color: Color, facing_up: bool) -> void:
-	var p := base.round()
-	var w := 30.0
-	var l := 46.0
-	var body := Rect2(p + Vector2(-w * 0.5, -l), Vector2(w, l))
-	canvas.draw_rect(Rect2(body.position + Vector2(4.0, 5.0), body.size), Color(0.03, 0.05, 0.05, 0.32), true)
-	for wy in [body.position.y + 6.0, body.end.y - 14.0]:
-		canvas.draw_rect(Rect2(Vector2(body.position.x - 2.0, wy), Vector2(4.0, 9.0)), Color("15181a"), true)
-		canvas.draw_rect(Rect2(Vector2(body.end.x - 2.0, wy), Vector2(4.0, 9.0)), Color("15181a"), true)
-	canvas.draw_rect(body, color.darkened(0.25), true)
-	canvas.draw_rect(body.grow(-2.0), color, true)
-	var glass := Color("27384a")
-	var front_y := body.position.y + 6.0 if facing_up else body.end.y - 18.0
-	var back_y := body.end.y - 13.0 if facing_up else body.position.y + 5.0
-	canvas.draw_rect(Rect2(Vector2(body.position.x + 4.0, front_y), Vector2(w - 8.0, 12.0)), glass, true)
-	canvas.draw_rect(Rect2(Vector2(body.position.x + 4.0, front_y), Vector2(w - 8.0, 3.0)), Color("6d8aa3"), true)
-	canvas.draw_rect(Rect2(Vector2(body.position.x + 5.0, back_y), Vector2(w - 10.0, 8.0)), glass.darkened(0.1), true)
-	canvas.draw_rect(Rect2(Vector2(body.position.x + 4.0, front_y + 12.0 if facing_up else back_y + 8.0), Vector2(w - 8.0, 14.0)), color.lightened(0.12), true)
-	var lamp_y := body.position.y + 1.0 if facing_up else body.end.y - 3.0
-	canvas.draw_rect(Rect2(Vector2(body.position.x + 3.0, lamp_y), Vector2(5.0, 2.0)), Color("fff1b8"), true)
-	canvas.draw_rect(Rect2(Vector2(body.end.x - 8.0, lamp_y), Vector2(5.0, 2.0)), Color("fff1b8"), true)
 
 ## Stone planter with a shrub. base = front edge.
 static func draw_planter(canvas: CanvasItem, base: Vector2, shrub: Texture2D) -> void:
