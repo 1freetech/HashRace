@@ -47,7 +47,7 @@ const RobotArt = preload("res://scripts/robot_art.gd")
 const DRAWN := ["asic_air", "asic_hydro", "asic_immersion", "microturbine", "immersion_tank", "pump_skid",
     "transformer_1mw", "transformer_5mw", "fire_system", "warehouse", "core_switch", "fiber", "monitoring",
     "repair_lab", "spares", "thermal_camera", "semi_deal", "security", "wind_farm", "pdu",
-    "land_site", "land_lot", "company", "pool", "robot"]
+    "land_site", "land_lot", "landmark", "company", "pool", "robot"]
 
 ## Chassis colours by maker: [body, accent].
 const MAKER_COLORS := {
@@ -124,6 +124,7 @@ static func draw_item(c: CanvasItem, rect: Rect2, entry: Dictionary, t: float = 
         "pdu": _pdu(c, t)
         "land_site": _land_site(c, entry, t)
         "land_lot": _land_lot(c, entry, t)
+        "landmark": _landmark(c, entry, t)
         "company": _company(c, entry, t)
         "pool": _pool(c, entry, t)
         "robot": RobotArt.draw_shop(c, String(entry.get("model", "")), t)
@@ -1018,6 +1019,48 @@ static func _land_lot(c: CanvasItem, entry: Dictionary, t: float) -> void:
         _stake(c, p + Vector2(0.0, -1.0), t)
     var owned := int(entry.get("owned_count", 0)) > 0
     _sale_sign(c, Vector2(70.0, 134.0), "LOT %s" % String(entry.get("id", "")), "YOURS" if owned else "FOR SALE", Color("64ff8c") if owned else Color("2f7fd8"))
+
+## A Neon Bay landmark: a tower, a square with its fountain, or a works.
+static func _landmark(c: CanvasItem, entry: Dictionary, t: float) -> void:
+    c.draw_rect(Rect2(0.0, 0.0, 240.0, 150.0), Color("17212c"))
+    var heights := [46.0, 78.0, 58.0, 96.0, 64.0, 84.0, 52.0, 70.0]
+    for i in range(heights.size()):
+        var h: float = heights[i]
+        c.draw_rect(Rect2(i * 30.0, 150.0 - h, 27.0, h), Color("223040"))
+        for wy in range(int(h / 11.0)):
+            if (i * 7 + wy * 5) % 4 != 0:
+                c.draw_rect(Rect2(i * 30.0 + 4.0 + float((i + wy) % 3) * 7.0, 155.0 - h + wy * 11.0, 5.0, 4.0), Color("ffd37a", 0.55))
+    c.draw_rect(Rect2(0.0, 150.0, 240.0, 20.0), Color("7d8287"))
+    c.draw_rect(Rect2(0.0, 150.0, 240.0, 2.0), Color("a9aeb2"))
+    _shadow(c, 120.0, 154.0, 70.0)
+    match String(entry.get("mark", "tower")):
+        "plaza":
+            for ring in [[62.0, 17.0, Color("b9b2a2")], [54.0, 13.0, Color("3f8fc4")], [20.0, 6.0, Color("cfc9bb")]]:
+                _ellipse(c, Vector2(120.0, 140.0), float(ring[0]), float(ring[1]), ring[2])
+            c.draw_rect(Rect2(115.0, 96.0, 10.0, 42.0), Color("cfc9bb"))
+            _ellipse(c, Vector2(120.0, 96.0), 26.0, 6.0, Color("cfc9bb"))
+            for k in range(9):
+                var u := fmod(t * 0.7 + float(k) / 9.0, 1.0)
+                var side := -1.0 if k % 2 == 0 else 1.0
+                c.draw_circle(Vector2(120.0 + side * u * 34.0, 84.0 - sin(u * PI) * 26.0 + u * 50.0), 2.4, Color("d8f1ff"))
+        "works":
+            var hull := PackedVector2Array([Vector2(76.0, 150.0), Vector2(90.0, 88.0), Vector2(88.0, 48.0), Vector2(152.0, 48.0), Vector2(150.0, 88.0), Vector2(164.0, 150.0)])
+            c.draw_colored_polygon(hull, Color("d8d3c6"))
+            c.draw_colored_polygon(PackedVector2Array([Vector2(134.0, 48.0), Vector2(152.0, 48.0), Vector2(150.0, 88.0), Vector2(164.0, 150.0), Vector2(142.0, 150.0), Vector2(132.0, 88.0)]), Color("b4ad9e"))
+            _ellipse(c, Vector2(120.0, 48.0), 32.0, 6.0, Color("6f6b62"))
+            for k in range(4):
+                var u := fmod(t * 0.16 + float(k) * 0.25, 1.0)
+                c.draw_circle(Vector2(120.0 + sin(u * 5.0 + k) * 8.0, 44.0 - u * 40.0), 9.0 + u * 10.0, Color(0.92, 0.95, 0.97, 0.45 * (1.0 - u)))
+        _:
+            _block(c, 84.0, 16.0, 66.0, 134.0, Vector2(18.0, -8.0), Color("2b6f8a"))
+            for row in range(15):
+                for col in range(5):
+                    var lit := (row * 5 + col * 3) % 7 < 2
+                    c.draw_rect(Rect2(88.0 + col * 12.4, 22.0 + row * 7.6, 9.0, 4.6), Color("ffe2a0") if lit else Color("6fc3d8"))
+            c.draw_rect(Rect2(78.0, 136.0, 78.0, 14.0), Color("cfc9bb"))
+            c.draw_rect(Rect2(108.0, 139.0, 18.0, 11.0), Color("2b3a46"))
+    var owned := int(entry.get("owned_count", 0)) > 0
+    _sale_sign(c, Vector2(52.0, 134.0), "LANDMARK", "YOURS" if owned else "FOR SALE", Color("64ff8c") if owned else Color("d6a21c"))
 
 static func _company(c: CanvasItem, entry: Dictionary, t: float) -> void:
     var col: Color = entry.get("color", Color("5ab0ff"))

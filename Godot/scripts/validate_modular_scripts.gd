@@ -1,6 +1,9 @@
 extends SceneTree
 
 const SCRIPTS: Array[String] = [
+    "res://scripts/region_traits.gd",
+    "res://scripts/landmark_catalog.gd",
+    "res://scripts/world_landmarks.gd",
     "res://data/item_resource.gd",
     "res://data/item_library.gd",
     "res://components/building/placement_feedback.gd",

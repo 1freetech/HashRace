@@ -489,14 +489,14 @@ static func _heights() -> Dictionary:
     # South of Neon Avenue: the fab, the GPU hall, new towers going up.
     decor.append({"kind": "fab_hall", "pos": Vector2(1240.0, 2300.0), "w": 520.0, "wall": 110.0, "roof": 90.0, "name": "NANOWAFER FAB  •  3 NM"})
     _tower(decor, 2300.0, 2340.0, 200.0, 360.0, "spire", "teal")
-    decor.append({"kind": "data_center", "pos": Vector2(2950.0, 2300.0), "w": 520.0, "name": "MODEL GARDEN  •  GPU HALL", "accent": Color("c6f26b")})
+    decor.append({"kind": "data_center", "pos": Vector2(3080.0, 2300.0), "w": 520.0, "name": "MODEL GARDEN  •  GPU HALL", "accent": Color("c6f26b")})
     decor.append({"kind": "lot_crane", "pos": Vector2(3530.0, 2300.0), "h": 230.0, "jib": 120.0})
     # Between the streets: the Heights plaza, food trucks, bikes.
     var plaza := Rect2(2580.0, 1250.0, 760.0, 300.0)
     decor.append({"kind": "food_truck", "pos": Vector2(3190.0, 1400.0), "name": "TENSOR TACOS"})
-    decor.append({"kind": "food_truck", "pos": Vector2(1640.0, 2100.0), "name": "NEURAL NOODLES"})
+    decor.append({"kind": "food_truck", "pos": Vector2(1180.0, 2030.0), "name": "NEURAL NOODLES"})
     decor.append({"kind": "bike_rack", "pos": Vector2(820.0, 1250.0), "n": 5, "sd": 3})
-    decor.append({"kind": "bike_rack", "pos": Vector2(2620.0, 2000.0), "n": 4, "sd": 6})
+    decor.append({"kind": "bike_rack", "pos": Vector2(2960.0, 2000.0), "n": 4, "sd": 6})
     decor.append({"kind": "statue", "pos": Vector2(2960.0, 1360.0), "flip": false})
     lay["plazas"] = [plaza]
     keep.append_array([plaza.grow(20.0)])
@@ -507,7 +507,7 @@ static func _heights() -> Dictionary:
         {"kind": "planter", "pos": Vector2(2640.0, 1290.0)}, {"kind": "planter", "pos": Vector2(3240.0, 1520.0)},
         {"kind": "flag", "pos": Vector2(2600.0, 1540.0), "color": Color("b48cff")}, {"kind": "flag", "pos": Vector2(3320.0, 1540.0), "color": Color("7fe3ff")},
     ]
-    _fabric(lay, HEIGHTS, [Vector2(40.0, 680.0), Vector2(800.0, 1720.0)],
+    _fabric(lay, HEIGHTS, [Vector2(40.0, 680.0), Vector2(800.0, 1370.0)],
         [Vector2(40.0, 680.0), Vector2(800.0, 960.0)], [], [])
     var people: Array = lay["people"]
     _crowd(people, [[2860.0, 1420.0, "right"], [3060.0, 1420.0, "left"], [2780.0, 1520.0, "up"], [3140.0, 1380.0, "left"],
@@ -545,10 +545,10 @@ static func _core() -> Dictionary:
         {"kind": "lamp", "pos": Vector2(2620.0, 1290.0)}, {"kind": "lamp", "pos": Vector2(3320.0, 1290.0)},
         {"kind": "flag", "pos": Vector2(2600.0, 1560.0), "color": Color("64ff8c")}, {"kind": "flag", "pos": Vector2(3340.0, 1560.0), "color": Color("ffd84d")},
     ]
-    _fabric(lay, CORE, [Vector2(40.0, 680.0), Vector2(800.0, 1500.0)],
-        [Vector2(40.0, 680.0), Vector2(800.0, 920.0), Vector2(3460.0, 3560.0)], [], [Vector2(1846.0, 2190.0)])
+    _fabric(lay, CORE, [Vector2(40.0, 680.0), Vector2(800.0, 1210.0)],
+        [Vector2(40.0, 322.0), Vector2(800.0, 920.0), Vector2(3460.0, 3560.0)], [], [Vector2(1846.0, 2190.0)])
     var people: Array = lay["people"]
-    _crowd(people, [[2700.0, 1400.0, "right"], [2900.0, 1400.0, "left"], [3140.0, 1460.0, "up"], [3240.0, 1380.0, "left"],
+    _crowd(people, [[2716.0, 1498.0, "up"], [2900.0, 1400.0, "left"], [3140.0, 1460.0, "up"], [3240.0, 1380.0, "left"],
         [1560.0, 1350.0, "up"], [1660.0, 1370.0, "up"], [440.0, 1230.0, "right"], [900.0, 1230.0, "left"], [2160.0, 1230.0, "up"],
         [2200.0, 1960.0, "left"], [1500.0, 1960.0, "right"], [3360.0, 1420.0, "left"]])
     return lay
@@ -578,8 +578,8 @@ static func _foundry() -> Dictionary:
         decor.append({"kind": "transformer", "pos": Vector2(920.0 + float(k) * 240.0, 2220.0), "level": 2})
     decor.append({"kind": "control_house", "pos": Vector2(1580.0, 2240.0), "w": 160.0, "h": 80.0, "name": "COPPERLINE TEST BAY"})
     decor.append({"kind": "warehouse", "pos": Vector2(2180.0, 2320.0), "w": 460.0, "wall": 100.0, "roof": 90.0, "name": "BOARDWORKS REFURB", "accent": Color("ff9f6b"), "sd": 5})
-    decor.append({"kind": "semi", "pos": Vector2(2700.0, 2080.0), "color": Color("2e6ac8"), "len": 92.0})
-    for spec: Array in [[2900.0, 2, 3, 61], [3180.0, 2, 2, 62]]:
+    decor.append({"kind": "semi", "pos": Vector2(3060.0, 2080.0), "color": Color("2e6ac8"), "len": 92.0})
+    for spec: Array in [[2950.0, 2, 3, 61], [3210.0, 2, 2, 62]]:
         decor.append({"kind": "stack", "pos": Vector2(float(spec[0]), 2300.0), "cols": int(spec[1]), "tiers": int(spec[2]), "sd": int(spec[3])})
     # Between the streets: the workers' square and the canteen truck.
     var square := Rect2(2580.0, 1250.0, 760.0, 290.0)
@@ -597,8 +597,8 @@ static func _foundry() -> Dictionary:
         {"kind": "planter", "pos": Vector2(2640.0, 1290.0)}, {"kind": "planter", "pos": Vector2(3280.0, 1520.0)},
         {"kind": "flag", "pos": Vector2(2620.0, 1520.0), "color": Color("ffb347")},
     ]
-    _fabric(lay, FOUNDRY, [Vector2(40.0, 680.0), Vector2(800.0, 1720.0)],
-        [Vector2(40.0, 680.0), Vector2(1880.0, 1940.0), Vector2(3460.0, 3560.0)], [], [])
+    _fabric(lay, FOUNDRY, [Vector2(40.0, 680.0), Vector2(800.0, 1390.0)],
+        [Vector2(40.0, 370.0), Vector2(1880.0, 1940.0), Vector2(3460.0, 3560.0)], [], [])
     var people: Array = lay["people"]
     _crowd(people, [[2860.0, 1380.0, "right"], [2980.0, 1380.0, "left"], [3200.0, 1400.0, "up"], [2000.0, 1300.0, "up"],
         [1000.0, 1230.0, "left"], [2160.0, 1230.0, "down"], [2600.0, 1960.0, "up"], [1900.0, 1960.0, "left"]])

@@ -34,7 +34,7 @@ func _check_lots(world: Node) -> bool:
             if not modules.has(kind):
                 modules[kind] = mod
     var all_lots: Array = lot_catalog.all_lots()
-    if all_lots.size() < 37:
+    if all_lots.size() < 45:
         _fail("expected open lots on every map, found %d" % all_lots.size())
         return false
     var lot_ids := {}

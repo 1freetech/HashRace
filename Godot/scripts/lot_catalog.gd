@@ -79,7 +79,19 @@ const LOTS := {
         {"id": "WG2", "name": "Exchange Corner", "rect": Rect2(690.0, 800.0, 320.0, 240.0), "owner": "City of Westgate", "mult": 7.0},
     ],
     "neoncore": [
-        {"id": "NC1", "name": "Pump House Corner", "rect": Rect2(3162.0, 2010.0, 194.0, 260.0), "owner": "Neon Bay District", "mult": 10.0},
+        {"id": "NC1", "name": "Pump House Corner", "rect": Rect2(3162.0, 2010.0, 194.0, 260.0), "owner": "Neon Bay District", "mult": 15.0},
+        {"id": "NC2", "name": "Ledger Street", "rect": Rect2(1232.0, 1276.0, 290.0, 256.0), "owner": "Neon Bay District", "mult": 20.0},
+        {"id": "NC3", "name": "Harbor Street", "rect": Rect2(344.0, 2010.0, 330.0, 316.0), "owner": "Neon Bay District", "mult": 16.0},
+    ],
+    "neonheights": [
+        {"id": "NH1", "name": "Model Garden Corner", "rect": Rect2(2572.0, 2030.0, 226.0, 270.0), "owner": "Neon Heights District", "mult": 14.0},
+        {"id": "NH2", "name": "Nanowafer Yard", "rect": Rect2(1522.0, 2040.0, 214.0, 264.0), "owner": "Neon Heights District", "mult": 14.0},
+        {"id": "NH3", "name": "Neural Block", "rect": Rect2(1392.0, 1276.0, 336.0, 256.0), "owner": "Neon Heights District", "mult": 18.0},
+    ],
+    "neonfoundry": [
+        {"id": "NF1", "name": "Container Yard", "rect": Rect2(2572.0, 1996.0, 226.0, 320.0), "owner": "Neon Foundry District", "mult": 11.0},
+        {"id": "NF2", "name": "Rivet Lot", "rect": Rect2(392.0, 2010.0, 282.0, 316.0), "owner": "Neon Foundry District", "mult": 11.0},
+        {"id": "NF3", "name": "Pallet Block", "rect": Rect2(1412.0, 1276.0, 316.0, 256.0), "owner": "Neon Foundry District", "mult": 13.0},
     ],
     "ironworks": [
         {"id": "IW1", "name": "Motor Row West", "rect": Rect2(230.0, 1240.0, 500.0, 270.0), "owner": "Ironworks Freight", "mult": 3.0},
@@ -93,28 +105,32 @@ const LOTS := {
 ## output sold; host_kw = client miners billed per kWh.
 const BUSINESSES: Array = [
     {"id": "diner", "name": "Diner & Fuel Stop", "short": "DINER", "cost": 240000.0, "days": 20.0, "rev": 38000.0, "upkeep": 24000.0, "kw": 40.0, "load": 0.7,
-        "ground": "asphalt", "fit": {"southwest": 1.5, "east": 1.2, "south": 1.1, "polytech": 1.2, "ironworks": 1.2},
+        "ground": "asphalt", "fit": {"southwest": 1.5, "east": 1.2, "south": 1.1, "polytech": 1.2, "ironworks": 1.2, "westgate": 1.2, "northwest": 0.9, "northeast": 0.8,
+            "neonheights": 1.8, "neoncore": 1.9, "neonfoundry": 1.7},
         "blurb": "Coffee, burgers and diesel for site crews and truckers."},
     {"id": "repair", "name": "ASIC Repair Shop", "short": "REPAIR", "cost": 380000.0, "days": 25.0, "rev": 44000.0, "upkeep": 22000.0, "kw": 60.0, "load": 0.8,
-        "ground": "asphalt", "fit": {"east": 1.3, "southeast": 1.2, "northeast": 1.1, "ironworks": 1.2, "polytech": 1.1},
+        "ground": "asphalt", "fit": {"east": 1.3, "southeast": 1.2, "northeast": 1.1, "ironworks": 1.2, "polytech": 1.1, "north": 0.9, "neonheights": 1.2, "neonfoundry": 1.7},
         "blurb": "Fixes hashboards and fans for the region, your fleet first: +0.1% uptime (up to three shops)."},
     {"id": "office", "name": "Co-working Offices", "short": "OFFICES", "cost": 950000.0, "days": 45.0, "rev": 78000.0, "upkeep": 30000.0, "kw": 120.0, "load": 0.6,
-        "ground": "concrete", "fit": {"north": 1.4, "northwest": 1.3, "southeast": 1.3, "south": 1.1, "westgate": 1.4, "neoncore": 1.5},
+        "ground": "concrete", "fit": {"north": 1.4, "northwest": 1.3, "southeast": 1.3, "south": 1.1, "westgate": 1.4, "southwest": 0.6, "ironworks": 0.7, "northeast": 0.8,
+            "neonheights": 1.8, "neoncore": 2.0, "neonfoundry": 1.4},
         "blurb": "Desks and meeting rooms let by the month to start-ups and brokers."},
     {"id": "freight", "name": "Freight Depot", "short": "FREIGHT", "cost": 1100000.0, "days": 40.0, "rev": 90000.0, "upkeep": 36000.0, "kw": 90.0, "load": 0.7,
-        "ground": "asphalt", "fit": {"east": 1.5, "southeast": 1.2, "southwest": 1.1, "ironworks": 1.4},
+        "ground": "asphalt", "fit": {"east": 1.5, "southeast": 1.2, "southwest": 1.1, "ironworks": 1.4, "north": 0.8, "polytech": 0.8, "westgate": 0.9,
+            "neonheights": 0.7, "neoncore": 0.7, "neonfoundry": 1.3},
         "blurb": "Cross-dock warehouse: containers in, trucks out."},
     {"id": "greenhouse", "name": "Heat-recovery Greenhouse", "short": "GREENS", "cost": 680000.0, "days": 35.0, "rev": 52000.0, "upkeep": 18000.0, "kw": 60.0, "load": 0.8,
-        "ground": "gravel", "fit": {"northeast": 1.4, "north": 1.1, "southwest": 0.9},
+        "ground": "gravel", "fit": {"northeast": 1.4, "north": 1.1, "southwest": 0.9, "neonheights": 0.9, "neoncore": 0.9},
         "blurb": "An immersion tank of miners heats the glass: tomatoes and herbs all winter."},
     {"id": "solar", "name": "Solar Farm (1.5 MW)", "short": "SOLAR", "cost": 650000.0, "days": 50.0, "rev": 0.0, "upkeep": 4000.0, "kw": 0.0, "load": 0.0,
         "sell_kw": 1500.0, "ground": "gravel", "fit": {},
         "blurb": "Sells its power under a long-term contract at about twice the market price. Best in the desert sun."},
     {"id": "battery", "name": "Battery Storage (4 MWh)", "short": "STORAGE", "cost": 1300000.0, "days": 45.0, "rev": 60000.0, "upkeep": 8000.0, "kw": 20.0, "load": 1.0,
-        "ground": "gravel", "fit": {"south": 1.3, "northeast": 1.2},
+        "ground": "gravel", "fit": {"south": 1.3, "northeast": 1.2, "neoncore": 1.4},
         "blurb": "Paid by the grid operator to steady the frequency and cover the evening peak."},
     {"id": "ai", "name": "AI Inference Hall", "short": "AI", "cost": 4800000.0, "days": 90.0, "rev": 360000.0, "upkeep": 70000.0, "kw": 1400.0, "load": 0.85,
-        "ground": "concrete", "fit": {"northwest": 1.3, "northeast": 1.15, "north": 1.1, "southeast": 1.1, "neoncore": 1.3, "westgate": 1.1},
+        "ground": "concrete", "fit": {"northwest": 1.3, "northeast": 1.15, "north": 1.1, "southeast": 1.1, "westgate": 1.1, "southwest": 0.75, "east": 0.9, "ironworks": 0.9,
+            "neonheights": 1.6, "neoncore": 1.45, "neonfoundry": 1.2},
         "blurb": "GPU racks rented by the hour to AI companies. Big, hungry, very profitable."},
     {"id": "hosting", "name": "Hosting Yard (1 MW)", "short": "HOSTING", "cost": 520000.0, "days": 35.0, "rev": 15000.0, "upkeep": 4000.0, "kw": 0.0, "load": 0.92,
         "host_kw": 1000.0, "ground": "gravel", "fit": {"southeast": 1.2, "northwest": 1.1},
@@ -428,7 +444,7 @@ static func _level_row(r: Rect2, biz_id: String, level: int, brand_name: String,
 
 ## Solar capacity factor by region (sunshine).
 const SUN := {"southwest": 0.29, "south": 0.24, "east": 0.21, "southeast": 0.22, "northeast": 0.2, "northwest": 0.19, "north": 0.19, "west": 0.22,
-    "polytech": 0.26, "westgate": 0.22, "neoncore": 0.2, "ironworks": 0.21}
+    "polytech": 0.26, "westgate": 0.22, "ironworks": 0.21, "neonheights": 0.13, "neoncore": 0.13, "neonfoundry": 0.16}
 ## Solar sells at this multiple of the market price (contract + certificates).
 const SOLAR_PREMIUM := 2.0
 ## Hosting clients pay at least your power cost plus this, per kWh.
