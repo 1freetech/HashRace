@@ -129,6 +129,7 @@ const ImaniArt = preload("res://scripts/imani_vale_art.gd")
 const RookArt = preload("res://scripts/rook_calder_art.gd")
 const JunoArt = preload("res://scripts/juno_kade_art.gd")
 const CampusTerrainLayer = preload("res://scripts/campus_terrain_layer.gd")
+const CityGrounds = preload("res://scripts/city_grounds.gd")
 const NightLights = preload("res://scripts/night_lights.gd")
 const FacilityNight = preload("res://scripts/facility_night.gd")
 const TutorialBot = preload("res://scripts/tutorial_bot.gd")
@@ -142,6 +143,7 @@ const CampusAtmosphere = preload("res://scripts/campus_atmosphere.gd")
 var campus_atmosphere: CanvasLayer
 const SCENERY_CAMPUS_CLEARANCE := 700.0
 var campus_terrain_layer: Node2D
+var city_grounds: Node2D
 var campus_scenery_built := false
 # Each item: {"kind": int, "base": Vector2, "texture": Texture2D}
 var campus_trees: Array[Dictionary] = []
@@ -220,6 +222,11 @@ func _build_campus_terrain_layer() -> void:
         add_child(campus_terrain_layer)
         move_child(campus_terrain_layer, 0)
     campus_terrain_layer.call("setup", art_cells, art_columns, art_rows, ART_TILE_SIZE)
+    if city_grounds == null or not is_instance_valid(city_grounds):
+        city_grounds = CityGrounds.new()
+        add_child(city_grounds)
+    move_child(city_grounds, campus_terrain_layer.get_index() + 1)
+    city_grounds.call("setup", entities)
     if (campus_atmosphere == null or not is_instance_valid(campus_atmosphere)) and is_instance_valid(camera):
         campus_atmosphere = CampusAtmosphere.new()
         campus_atmosphere.name = "CampusAtmosphere"
@@ -5445,6 +5452,8 @@ func _night_refresh(t: float) -> void:
     if is_instance_valid(franchise_hq):
         franchise_hq.queue_redraw()
     queue_redraw()
+    if is_instance_valid(city_grounds):
+        city_grounds.call("set_lamps", night_bright(Color(1.0, 1.0, 1.0, level)))
     night_lights.call("set_lights", night_light_points(t) if level > 0.0 else [], level)
     set_meta("hashrace_night_level", level)
     set_meta("hashrace_night_light_count", (night_lights.get("lights") as Array).size())

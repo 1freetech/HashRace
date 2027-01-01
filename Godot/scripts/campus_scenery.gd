@@ -245,23 +245,29 @@ static func draw_tree_shadow(canvas: CanvasItem, texture: Texture2D, base: Vecto
 	canvas.draw_colored_polygon(pts, Color(0.04, 0.10, 0.05, 0.30))
 
 static func draw_equipment_yard(canvas: CanvasItem, yard: Rect2, seed_value: int) -> void:
-	# Gravel pad with a concrete edge and a chain-link fence along the back and
-	# sides; the front stays open as the service side facing the road.
+	# Grass pavers (the ground of city_grounds.gd) with a mossy edge and a
+	# chain-link fence along the back and sides; the front stays open as the
+	# service side facing the road.
 	var pad := Rect2(yard.position.round(), yard.size.round())
 	canvas.draw_rect(Rect2(pad.position + Vector2(4.0, 4.0), pad.size), Color(0.04, 0.08, 0.05, 0.25), true)
-	canvas.draw_rect(pad, Color("5b5f58"), true)
-	canvas.draw_rect(pad.grow(-2.0), Color("8d8e86"), true)
+	canvas.draw_rect(pad, Color("90ab83"), true)
+	canvas.draw_rect(pad.grow(-2.0), Color("548547"), true)
+	var grid := Color("82a076")
+	var gx := pad.position.x + 8.0
+	while gx < pad.end.x - 2.0:
+		canvas.draw_rect(Rect2(Vector2(gx, pad.position.y + 2.0), Vector2(2.0, pad.size.y - 4.0)), grid, true)
+		gx += 8.0
+	var gy := pad.position.y + 8.0
+	while gy < pad.end.y - 2.0:
+		canvas.draw_rect(Rect2(Vector2(pad.position.x + 2.0, gy), Vector2(pad.size.x - 4.0, 2.0)), grid, true)
+		gy += 8.0
+	# Here and there the grass stands a little higher.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var count := int(pad.size.x * pad.size.y / 90.0)
-	for i in range(count):
-		var p := Vector2(
-			floorf(rng.randf_range(pad.position.x + 3.0, pad.end.x - 5.0) / 2.0) * 2.0,
-			floorf(rng.randf_range(pad.position.y + 3.0, pad.end.y - 5.0) / 2.0) * 2.0
-		)
-		var c := Color("777870") if rng.randf() < 0.6 else Color("a9aaa1")
-		canvas.draw_rect(Rect2(p, Vector2(2.0, 2.0)), c, true)
-	canvas.draw_rect(Rect2(pad.position + Vector2(2.0, 2.0), Vector2(pad.size.x - 4.0, 2.0)), Color("6f7069"), true)
+	for i in range(int(pad.size.x * pad.size.y / 420.0)):
+		var cell := Vector2(float(rng.randi_range(0, int(pad.size.x / 8.0) - 2)), float(rng.randi_range(0, maxi(0, int(pad.size.y / 8.0) - 2))))
+		canvas.draw_rect(Rect2(pad.position + Vector2(2.0, 2.0) + cell * 8.0 + Vector2(float(rng.randi_range(0, 1)) * 2.0, 2.0), Vector2(2.0, 2.0)),
+			Color("6ba058") if rng.randf() < 0.6 else Color("48773e"), true)
 	# fence: back rail + posts, side rails
 	var post := Color("5d6468")
 	var wire := Color(0.70, 0.74, 0.76, 0.55)
