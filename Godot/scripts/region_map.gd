@@ -30,8 +30,14 @@ const PortCargo = preload("res://scripts/port_cargo.gd")
 const LotCatalog = preload("res://scripts/lot_catalog.gd")
 const Landmarks = preload("res://scripts/landmark_catalog.gd")
 const LotScenery = preload("res://scripts/lot_scenery.gd")
+const Night = preload("res://scripts/region_night.gd")
+const NightLights = preload("res://scripts/night_lights.gd")
+const FacilityNight = preload("res://scripts/facility_night.gd")
+const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
+const GameClock = preload("res://systems/game_clock.gd")
 const Vehicles = preload("res://systems/vehicles.gd")
 const VehicleArt = preload("res://scripts/vehicle_art.gd")
+const CarModels = preload("res://scripts/car_models.gd")
 const VehicleShop = preload("res://scripts/vehicle_shop.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const REGION_SCENE := "res://scenes/region.tscn"
@@ -124,6 +130,12 @@ var lot_solids: Array[Rect2] = []
 var lot_tree_solids: Array = []
 ## Neon Bay landmarks you can buy on this map (landmark_catalog.gd).
 var landmarks: Array = []
+## The light of the hour you arrived at (see _build_sky).
+var sky_hour := 12.0
+var sky_night := 0.0
+var sky: CanvasModulate
+var sky_rooms: RefCounted
+var night_lights: Node2D
 
 var ui: CanvasLayer
 var top_label: Label
@@ -207,6 +219,7 @@ func _ready() -> void:
     camera.position = rep_pos
     if not picture_only:
         _build_player_texture()
+        _build_sky()
     _build_ui()
     _refresh_hud()
 
@@ -218,6 +231,53 @@ func _build_floor() -> void:
     region_floor.show_behind_parent = true
     add_child(region_floor)
     region_floor.setup(ground_texture, ground_rect, layout, not picture_only)
+
+# -- after dark ----------------------------------------------------------------
+# The company's clock stands still while you are out in a region, so a region
+# keeps the light of the hour you left HQ City at: drive out in the evening and
+# the lamps are on. END TURN moves the date by whole days, not the hour, and the
+# hour comes along when you drive on to the next region. What shines is in
+# region_night.gd. The pictures in the all-maps view are daylight.
+
+func _build_sky() -> void:
+    var tree := get_tree()
+    var pace := GameClock.LIVE
+    if world != null:
+        if world.has_method("clock_now"):
+            sky_hour = GameClock.hour_of(float(world.call("clock_now")))
+        var speed: Variant = world.get("clock_speed")
+        if speed != null:
+            pace = int(speed) if int(speed) != GameClock.PAUSE else int(world.get("clock_resume_speed"))
+    if tree.has_meta("hashrace_region_hour"):
+        sky_hour = float(tree.get_meta("hashrace_region_hour"))
+        tree.remove_meta("hashrace_region_hour")
+    sky_night = GameClock.night(sky_hour / 24.0, pace)
+    var light := GameClock.light(sky_hour / 24.0, pace)
+    if light == Color(1, 1, 1):
+        return
+    sky = CanvasModulate.new()
+    sky.name = "DayNight"
+    sky.color = light
+    add_child(sky)
+    if sky_night <= 0.0:
+        return
+    night_lights = NightLights.new()
+    add_child(night_lights)
+    var rooms: Array = []
+    for i in range(buildings.size()):
+        var b: Dictionary = buildings[i]
+        if b.has("foot") and not b.has("custom_h"):
+            var foot: Vector2 = b["foot"]
+            rooms.append({"idx": i, "frame": _night_frame(b), "share": 0.7 if sky_hour >= 17.0 and sky_hour < 22.0 else 0.3,
+                "seed": int(foot.x * 7.0 + foot.y * 13.0), "racks": true})
+    sky_rooms = FacilityNight.new()
+    sky_rooms.rebuild(rooms, int(sky_hour) / 3)
+
+static func _night_frame(b: Dictionary) -> int:
+    var variant := int(b.get("variant", 0))
+    if variant > 0 and FacilitySheet.rival_variant_texture() != null:
+        return FacilitySheet.COLUMNS * FacilitySheet.ROWS + variant - 1
+    return int(b.get("frame", FacilitySheet.FRAME_PARTNER_OFFICE))
 
 func apply_scene_spawn(_spawn_name: String, _payload: Dictionary) -> void:
     gate_cooldown = 1.0
@@ -2003,6 +2063,7 @@ func travel_to(target: String) -> void:
         return
     get_tree().set_meta("hashrace_region_id", target)
     get_tree().set_meta("hashrace_region_from", region_id)
+    get_tree().set_meta("hashrace_region_hour", sky_hour)
     SceneManager.transition_to(REGION_SCENE, "", false, {"region": target})
 
 # ---------------------------------------------------------------------------
@@ -2020,6 +2081,8 @@ func _draw() -> void:
     var region: Dictionary = Catalog.region(region_id)
     var accent: Color = region["accent"]
     var view := _view_rect()
+    if sky_night > 0.0:
+        Night.begin(sky_night, sky.color, int(sky_hour), region_id)
     # 1. The flat ground (grass, sidewalks, roads, plazas, lots) and the water
     # are already there: see _build_floor.
     _draw_region_decor()
@@ -2161,7 +2224,10 @@ func _draw() -> void:
                 if String(bd.get("custom", "")) == "county_hall":
                     GridScenery.draw_county_hall(self, Scenery.facility_parts(bd)["dest"], t, font)
                 elif bd.has("foot"):
+                    Night.hide((Scenery.facility_parts(bd)["dest"] as Rect2).grow_individual(-16.0, -30.0, -16.0, 0.0))
                     Scenery.draw_facility(self, bd, Color(bd.get("accent", accent)))
+                    if Night.on():
+                        Night.facility(self, sky_rooms, int(it[2]), _night_frame(bd), Scenery.facility_parts(bd)["dest"], Color(bd.get("accent", accent)))
                 else:
                     _draw_building(bd, font, accent)
             1:
@@ -2204,12 +2270,17 @@ func _draw() -> void:
             10:
                 var v: Dictionary = traffic[int(it[2])]
                 var vpos := Vector2(float(v["x"]), float(v["y"]))
+                if Night.on():
+                    Night.hide(Night.vehicle_body(vpos, String(v.get("kind", "truck")), float(v.get("len", PortScenery.TRUCK_LEN))))
                 if String(v.get("kind", "truck")) == "truck":
                     PortScenery.draw_road_truck(self, vpos, float(v["dir"]) > 0.0, v["cab"], v["box"], t, bool(v["moving"]))
                 elif String(v["kind"]) == "tanker":
                     FrontierScenery.draw_tanker(self, vpos, float(v["dir"]) > 0.0, v["cab"], t, bool(v["moving"]))
                 else:
                     GridScenery.draw_road_vehicle(self, vpos, float(v["dir"]) > 0.0, String(v["kind"]), v["color"], t, bool(v["moving"]))
+                if Night.on():
+                    var vkind := String(v.get("kind", "truck"))
+                    Night.vehicle(vpos, float(v["dir"]) > 0.0, vkind, float(v.get("len", PortScenery.TRUCK_LEN)), CarModels.SIDE.get(vkind, {}) if vkind != "van" else {})
             11:
                 _draw_prop(lot_props[int(it[2])])
             12:
@@ -2236,6 +2307,9 @@ func _draw() -> void:
         var ss: Array = layout["span_signal"]
         if view.grow(200.0).has_point((Vector2(ss[0]) + Vector2(ss[1])) * 0.5):
             FrontierScenery.draw_span_signal(self, ss[0], ss[1], t)
+            if Night.on():
+                var flash := (Vector2(ss[0]) + Vector2(ss[1])) * 0.5 + Vector2(0.0, -204.0 if fmod(t, 1.2) < 0.6 else -182.0)
+                Night.glow(flash, 30.0, Color(1.0, 0.68, 0.10) if fmod(t, 1.2) < 0.6 else Night.RED, 0.9)
     # 6. Name plates stay readable on top.
     _draw_name_plates(font, accent)
     # 7. Whatever the mouse is over glows, so the codex card is easy to tie
@@ -2245,6 +2319,8 @@ func _draw() -> void:
         var hc: Color = (codex.get("card") as Dictionary).get("accent", accent) if is_instance_valid(codex) else accent
         draw_rect(hover_rect.grow(4.0), Color(hc.r, hc.g, hc.b, 0.18 * glow), true)
         draw_rect(hover_rect.grow(4.0), Color(hc.r, hc.g, hc.b, 0.85 * glow), false, 2.0 / camera.zoom.x)
+    if Night.on():
+        night_lights.set_lights(Night.finish(), sky_night)
 
 ## Direction off the map toward HQ City (the main gate).
 func _exit_dir() -> Vector2:
@@ -2295,7 +2371,7 @@ func _draw_exit_chevrons() -> void:
             var phase := fmod(t * 1.2 + float(k) / 3.0, 1.0)
             var c: Vector2 = Vector2(g["pos"]) - dir * 40.0 + dir * (phase * 60.0)
             var alpha := sin(phase * PI) * 0.85
-            draw_colored_polygon(PackedVector2Array([c + dir * 12.0, c - dir * 8.0 + side * 22.0, c - dir * 18.0 + side * 22.0, c + dir * 2.0, c - dir * 18.0 - side * 22.0, c - dir * 8.0 - side * 22.0]), Color(0.39, 1.0, 0.55, alpha))
+            draw_colored_polygon(PackedVector2Array([c + dir * 12.0, c - dir * 8.0 + side * 22.0, c - dir * 18.0 + side * 22.0, c + dir * 2.0, c - dir * 18.0 - side * 22.0, c - dir * 8.0 - side * 22.0]), Night.lit(Color(0.39, 1.0, 0.55, alpha)))
 
 func _draw_gate_sign(k: int, font: Font) -> void:
     var g: Dictionary = gates[k]
@@ -2326,12 +2402,13 @@ func _draw_gate_sign(k: int, font: Font) -> void:
             draw_line(Vector2(x, y + 2.0), Vector2(minf(x + 14.0, x1), y + 15.0), Color("6d7478"), 2.0)
             x += 14.0
     draw_rect(Rect2(r.position + Vector2(4.0, 5.0), r.size), Color(0.0, 0.0, 0.0, 0.3), true)
-    draw_rect(r, Color("1d6b3a"), true)
-    draw_rect(r.grow(-3.0), Color("f2f5f0"), false, 2.0)
-    draw_string(font, Vector2(r.position.x + 54.0, r.position.y + 32.0), label, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 60.0, 24, Color("f2f5f0"))
-    draw_string(font, Vector2(r.position.x + 54.0, r.position.y + 54.0), "walk on to travel", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 60.0, 15, Color("cfe8d6"))
+    draw_rect(r, Night.lit(Color("1d6b3a"), 0.8), true)
+    draw_rect(r.grow(-3.0), Night.lit(Color("f2f5f0")), false, 2.0)
+    Night.sign_glow(r, Color(0.45, 1.0, 0.62), 0.24)
+    draw_string(font, Vector2(r.position.x + 54.0, r.position.y + 32.0), label, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 60.0, 24, Night.lit(Color("f2f5f0")))
+    draw_string(font, Vector2(r.position.x + 54.0, r.position.y + 54.0), "walk on to travel", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 60.0, 15, Night.lit(Color("cfe8d6")))
     var a := r.position + Vector2(28.0, 33.0)
-    draw_colored_polygon(PackedVector2Array([a + dir * 16.0, a - dir * 2.0 + side * 14.0, a - dir * 2.0 + side * 5.0, a - dir * 16.0 + side * 5.0, a - dir * 16.0 - side * 5.0, a - dir * 2.0 - side * 5.0, a - dir * 2.0 - side * 14.0]), Color("f2f5f0"))
+    draw_colored_polygon(PackedVector2Array([a + dir * 16.0, a - dir * 2.0 + side * 14.0, a - dir * 2.0 + side * 5.0, a - dir * 16.0 + side * 5.0, a - dir * 16.0 - side * 5.0, a - dir * 2.0 - side * 5.0, a - dir * 2.0 - side * 14.0]), Night.lit(Color("f2f5f0")))
 
 ## World rect the camera can currently see, with a margin for tall sprites.
 func _view_rect() -> Rect2:
@@ -2419,7 +2496,7 @@ func _draw_lot_sign(k: int, font: Font) -> void:
         return
     var info: Dictionary = {"title": String(ld["name"]).to_upper(), "line": String(ld["owner"]), "state": "sale"}
     if world != null and world.has_method("rgn_lot_sign"):
-        info = world.call("rgn_lot_sign", String(ld["id"]))
+        info = _said("lot " + String(ld["id"]), Callable(world, "rgn_lot_sign").bind(String(ld["id"])))
     var accent := Color("ffcf72")
     match String(info["state"]):
         "empty", "open":
@@ -2470,6 +2547,17 @@ func _draw_facility_sign(b: Dictionary, font: Font) -> void:
     SiteCampus.draw_site_sign(self, font, base, String(f["name"]), line, Color("ff7ab8"), (b["rect"] as Rect2).grow(INTERACT_PAD).has_point(rep_pos))
 
 func _draw_prop(piece: Dictionary) -> void:
+    if Night.on() and piece.has("shadow") and (piece["shadow"] as Rect2).size.x > 60.0:
+        Night.hide((piece["shadow"] as Rect2).grow(-8.0))
+    _draw_prop_day(piece)
+    if Night.on():
+        var lit := piece
+        if not port_state.is_empty() and String(piece["kind"]) == "crane":
+            lit = piece.duplicate()
+            lit["cargo"] = (port_state["cranes"] as Array)[int(piece.get("crane", 0))]
+        Night.dress(self, lit, float(port_state["t"]) if not port_state.is_empty() and String(piece["kind"]) in ["crane", "ship"] else float(Time.get_ticks_msec()) / 1000.0)
+
+func _draw_prop_day(piece: Dictionary) -> void:
     var p := _landmark_named(piece) if piece.has("landmark") else piece
     match String(p["kind"]):
         "turbine":
@@ -2521,7 +2609,10 @@ func _draw_prop(piece: Dictionary) -> void:
                 else:
                     PortScenery.draw(self, p, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font)
             elif GridScenery.KINDS.has(String(p["kind"])):
-                var lines: Array = _board_lines(String(p.get("feed", ""))) if String(p["kind"]) == "board" else []
+                var lines: Array = []
+                if String(p["kind"]) == "board":
+                    var feed := String(p.get("feed", ""))
+                    lines = _said("board " + feed, _board_lines.bind(feed))
                 GridScenery.draw(self, p, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font, lines)
             elif RidgeScenery.KINDS.has(String(p["kind"])):
                 var d := p
@@ -2535,6 +2626,19 @@ func _draw_prop(piece: Dictionary) -> void:
                 RidgeScenery.draw(self, d, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font)
             elif CityScenery.KINDS.has(String(p["kind"])):
                 CityScenery.draw(self, p, float(Time.get_ticks_msec()) / 1000.0, ThemeDB.fallback_font)
+
+## What a board or a lot's sign says. The company's books take a while to work
+## it out, so it is asked a few times a second and not for every frame, and not
+## for all signs in the same frame.
+var said := {}
+
+func _said(key: String, ask: Callable) -> Variant:
+    var now := Time.get_ticks_msec()
+    var last: Variant = said.get(key)
+    if last == null or now >= int(last[0]):
+        last = [now + 400 + absi(key.hash()) % 200, ask.call()]
+        said[key] = last
+    return last[1]
 
 ## Live text for the Grid & Government boards. "market": the power price
 ## now, cycling through what each frontier biome pays, and the player's
@@ -2717,6 +2821,7 @@ func _draw_cast(person: int, cast_facing: String, pose: int, foot_pos: Vector2) 
     if cast_texture == null:
         return
     var foot := foot_pos.round()
+    Night.hide(Rect2(foot + Vector2(-20.0, -96.0), Vector2(40.0, 92.0)))
     Scenery.draw_person(self, cast_texture, Variants.cast_region(person, cast_facing, pose), Variants.world_rect(foot), foot)
 
 ## Name plate over the nearest building (bright) and the rest (dim), like
@@ -2767,12 +2872,15 @@ func _draw_player() -> void:
     var t := float(Time.get_ticks_msec()) / 1000.0
     var riding := String(world.call("vehicle_riding")) if world != null else ""
     if riding != "":
+        Night.hide(Rect2(rep_pos + Vector2(-70.0, -96.0), Vector2(140.0, 86.0)) if facing in ["left", "right"] else Rect2(rep_pos + Vector2(-50.0, -110.0), Vector2(100.0, 100.0)))
         VehicleArt.draw_ride(self, rep_pos.round(), riding, facing, world.call("vehicle_color", riding), t, moving, player_texture, world.call("vehicle_driver_look"))
+        Night.ride(rep_pos.round(), facing, riding, CarModels.SIDE.get(riding, {}), CarModels.ENDS.get(riding, {}))
         return
     # Identical to HQ City's _draw_player_figure: distance-synced walk frame,
     # eight-pose cycle with the passing bob, on-screen-size atlas, pixel-snapped feet.
     var pose := current_pose()
     var foot := rep_pos.round()
+    Night.hide(Rect2(foot + Vector2(-20.0, -96.0), Vector2(40.0, 92.0)))
     var shadow := PackedVector2Array()
     for i in range(20):
         var a := TAU * float(i) / 20.0

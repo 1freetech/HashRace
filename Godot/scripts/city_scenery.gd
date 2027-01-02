@@ -22,6 +22,7 @@ extends RefCounted
 # is Neon Bay), a lit billboard on the roof, and balconies on flats.
 
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 
 const KINDS: Array = ["midrise", "street_tree", "bus_stop", "traffic_light", "hydrant", "kiosk", "metro", "cafe_tables", "street_sign"]
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
@@ -214,7 +215,9 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 				PackedColorArray([GLASS_SKY, GLASS_DARK, GLASS_DARK.darkened(0.2), GLASS_SKY.darkened(0.25)]))
 			for b in range(bays + 1):
 				canvas.draw_rect(Rect2(Vector2(roundf(x0 + 4.0 + float(b) * (w - 8.0) / float(bays)), band.position.y), Vector2(1.0, band.size.y)), trim.darkened(0.15), true)
-			for b in range(bays):
+			for b in range(bays if Night.on() else 0):
+				Night.room(canvas, Rect2(Vector2(roundf(x0 + 5.0 + float(b) * (w - 8.0) / float(bays)), band.position.y + 1.0), Vector2(roundf((w - 8.0) / float(bays)) - 2.0, band.size.y - 2.0)), sd + f * 131 + b * 7, -1.0, 1 + _hash(sd, f, 21) % 2, false)
+			for b in range(0 if Night.on() else bays):
 				if _hash(sd, f * 13 + b, 3) % 7 == 0:
 					canvas.draw_rect(Rect2(Vector2(roundf(x0 + 6.0 + float(b) * (w - 8.0) / float(bays)), band.position.y + 2.0), Vector2(roundf((w - 8.0) / float(bays)) - 4.0, band.size.y - 4.0)), LIT, true)
 			var sx := x0 + fmod(t * 6.0 + float(f) * 17.0 + float(sd % 97), w * 1.6) - w * 0.3
@@ -228,8 +231,10 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 			var win := Rect2(Vector2(roundf(cx - ww * 0.5), fy + 6.0), Vector2(ww, 17.0))
 			canvas.draw_rect(win.grow(1.0), trim.darkened(0.1), true)
 			var hb := _hash(sd, f * 31 + b, 5)
-			if hb % 9 == 0:
+			if hb % 9 == 0 and not Night.on():
 				canvas.draw_rect(win, LIT, true)
+			elif Night.on():
+				Night.room(canvas, win, sd + f * 131 + b * 7, -1.0, -1, false, GLASS_DARK)
 			else:
 				canvas.draw_rect(win, GLASS_DARK, true)
 				canvas.draw_rect(Rect2(win.position, Vector2(win.size.x, 5.0)), GLASS_SKY.darkened(0.15), true)
@@ -259,7 +264,7 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 	canvas.draw_rect(Rect2(Vector2(x0, ground_top), Vector2(x1 - x0, band_h)), accent.darkened(0.45), true)
 	canvas.draw_rect(Rect2(Vector2(x0, ground_top), Vector2(x1 - x0, 2.0)), trim.darkened(0.15), true)
 	if shop != "":
-		canvas.draw_string(font, Vector2(x0, ground_top + 10.0), shop, HORIZONTAL_ALIGNMENT_CENTER, x1 - x0, 10, accent.lightened(0.6))
+		canvas.draw_string(font, Vector2(x0, ground_top + 10.0), shop, HORIZONTAL_ALIGNMENT_CENTER, x1 - x0, 10, Night.lit(accent.lightened(0.6)))
 	var shop_top := ground_top + band_h
 	var door_w := 16.0
 	var door_x := roundf(x0 + 10.0 + float(sd % int(maxf(1.0, w - 36.0))))
@@ -276,6 +281,12 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 		canvas.draw_rect(Rect2(Vector2(gx, glass.end.y - gh - 1.0), Vector2(5.0, gh)), gc.darkened(0.15), true)
 		gx += 7.0 + float(hg % 4)
 		gi += 1
+	var open_late := Night.on() and Night.pick(sd, 17) % 100 < (86 if Night.hour >= 17 and Night.hour < 22 else 34)
+	if open_late:
+		canvas.draw_rect(glass, Night.over(Color("ffd48a"), 0.50), true)
+		canvas.draw_rect(Rect2(glass.position, Vector2(glass.size.x, 3.0)), Night.over(Color("fff6d8")), true)
+	elif Night.on():
+		canvas.draw_rect(glass, Color(Night.DARK_PANE, 0.45 * Night.level), true)
 	# Reflection.
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(glass.position.x + 10.0, glass.position.y), Vector2(glass.position.x + 22.0, glass.position.y),
 		Vector2(glass.position.x + 12.0, glass.end.y), Vector2(glass.position.x, glass.end.y)]).duplicate(), Color(1.0, 1.0, 1.0, 0.10))
@@ -310,6 +321,11 @@ static func draw_midrise(canvas: CanvasItem, p: Vector2, w: float, floors: int, 
 	canvas.draw_rect(Rect2(Vector2(x0, top), Vector2(2.0, p.y - top)), Color(1.0, 1.0, 1.0, 0.14), true)
 	canvas.draw_rect(Rect2(Vector2(x1 - 6.0, top), Vector2(6.0, p.y - top)), Color(0.0, 0.0, 0.0, 0.16), true)
 	BuildingParts.contact_shadow(canvas, x0, x1, p.y - 1.0, 6.0)
+	if Night.on():
+		# The shop's light on the pavement and its sign in its own colour.
+		if open_late:
+			Night.pool(Vector2(p.x, p.y + 6.0), Vector2(w * 1.15, 76.0), Night.WARM, 0.66)
+			Night.halo(Vector2(p.x, ground_top + 6.0), Vector2(w * 1.05, 40.0), accent.lightened(0.2), 0.34)
 
 ## A street tree in an iron grate.
 static func draw_street_tree(canvas: CanvasItem, p: Vector2, sd: int, t: float) -> void:
@@ -411,7 +427,7 @@ static func draw_kiosk(canvas: CanvasItem, p: Vector2, title: String, accent: Co
 		var sx := x0 + 2.0 + float(k) * 16.0
 		canvas.draw_colored_polygon(PackedVector2Array([Vector2(sx, p.y - 76.0), Vector2(sx + 8.0, p.y - 76.0), Vector2(sx + 6.0, p.y - 58.0), Vector2(sx - 2.0, p.y - 58.0)]), Color("f1ece1"))
 	canvas.draw_rect(Rect2(Vector2(x0 + 8.0, p.y - 90.0), Vector2(56.0, 14.0)), Color("1e2a26"), true)
-	canvas.draw_string(font, Vector2(x0 + 8.0, p.y - 79.0), title, HORIZONTAL_ALIGNMENT_CENTER, 56.0, 9, Color("f2d064"))
+	canvas.draw_string(font, Vector2(x0 + 8.0, p.y - 79.0), title, HORIZONTAL_ALIGNMENT_CENTER, 56.0, 9, Night.lit(Color("f2d064"), 0.8))
 	BuildingParts.contact_shadow(canvas, x0, x0 + 72.0, p.y - 1.0, 5.0)
 
 ## A metro entrance: stairs going down between railings under a glass
@@ -442,9 +458,9 @@ static func draw_metro(canvas: CanvasItem, p: Vector2, title: String, accent: Co
 	var tx := well.position.x - 22.0
 	canvas.draw_rect(Rect2(Vector2(tx - 2.0, p.y - 104.0), Vector2(4.0, 100.0)), Color("3a4148"), true)
 	var glow := BuildingParts.lamp_glow(t, p.x)
-	canvas.draw_rect(Rect2(Vector2(tx - 14.0, p.y - 120.0), Vector2(28.0, 28.0)), accent.lightened(0.1 * glow), true)
+	canvas.draw_rect(Rect2(Vector2(tx - 14.0, p.y - 120.0), Vector2(28.0, 28.0)), Night.lit(accent.lightened(0.1 * glow)), true)
 	canvas.draw_rect(Rect2(Vector2(tx - 14.0, p.y - 120.0), Vector2(28.0, 3.0)), accent.lightened(0.45), true)
-	canvas.draw_string(font, Vector2(tx - 14.0, p.y - 99.0), "M", HORIZONTAL_ALIGNMENT_CENTER, 28.0, 20, Color.WHITE)
+	canvas.draw_string(font, Vector2(tx - 14.0, p.y - 99.0), "M", HORIZONTAL_ALIGNMENT_CENTER, 28.0, 20, Night.lit(Color.WHITE))
 
 ## A lit billboard on a steel frame, standing on the roof.
 static func draw_roof_sign(canvas: CanvasItem, roof: Vector2, w: float, text: String, accent: Color, t: float, font: Font) -> void:
@@ -457,13 +473,15 @@ static func draw_roof_sign(canvas: CanvasItem, roof: Vector2, w: float, text: St
 	canvas.draw_line(Vector2(x0 + w - 8.0, board.end.y + 2.0), Vector2(x0 + w * 0.5, roof.y), IRON, 1.0)
 	canvas.draw_rect(board.grow(2.0), Color("1c2126"), true)
 	var glow := BuildingParts.lamp_glow(t, roof.x)
-	canvas.draw_rect(board, accent.darkened(0.55), true)
-	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 3.0)), accent.lightened(0.2 * glow), true)
-	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 24.0), text, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 14, accent.lightened(0.35 + 0.15 * glow))
+	canvas.draw_rect(board, Night.lit(accent.darkened(0.55)), true)
+	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 3.0)), Night.lit(accent.lightened(0.2 * glow)), true)
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 24.0), text, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 14, Night.lit(accent.lightened(0.35 + 0.15 * glow)))
 	# The lamps on the catwalk shining up.
 	for k in range(3):
 		var lx := board.position.x + 10.0 + float(k) * (board.size.x - 20.0) * 0.5
-		canvas.draw_rect(Rect2(Vector2(lx - 3.0, board.end.y + 2.0), Vector2(6.0, 3.0)), Color("d8dcda"), true)
+		canvas.draw_rect(Rect2(Vector2(lx - 3.0, board.end.y + 2.0), Vector2(6.0, 3.0)), Night.lit(Color("d8dcda")), true)
+		Night.glow(Vector2(lx, board.end.y), 16.0, Night.LAMP, 0.7)
+	Night.sign_glow(board, accent.lightened(0.2), 0.50)
 
 ## A neon blade sign hung off the corner of a building: letters stacked
 ## top to bottom in a glowing tube frame. It buzzes now and then.
@@ -477,7 +495,10 @@ static func draw_neon_blade(canvas: CanvasItem, top: Vector2, h: float, text: St
 	# Flicker: mostly on, a short stutter every few seconds.
 	var ph := fmod(t * 1.7 + float(sd % 13), 9.0)
 	var on := not (ph > 8.2 and fmod(t * 20.0, 2.0) < 1.0)
-	var c := col if on else col.darkened(0.6)
+	var c := Night.lit(col) if on else col.darkened(0.6)
+	if on and Night.on():
+		Night.halo(r.get_center(), r.size + Vector2(70.0, 60.0), col, 0.62)
+		Night.pool(Vector2(r.get_center().x, r.end.y + GROUND_H + 18.0), Vector2(150.0, 56.0), col, 0.42)
 	canvas.draw_rect(r.grow(3.0), Color(c.r, c.g, c.b, 0.16 if on else 0.04), true)
 	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 2.0)), c, true)
 	canvas.draw_rect(Rect2(Vector2(r.position.x, r.end.y - 2.0), Vector2(r.size.x, 2.0)), c, true)
@@ -485,7 +506,7 @@ static func draw_neon_blade(canvas: CanvasItem, top: Vector2, h: float, text: St
 	canvas.draw_rect(Rect2(Vector2(r.end.x - 2.0, r.position.y), Vector2(2.0, r.size.y)), c, true)
 	var step := (r.size.y - 8.0) / float(maxi(1, n))
 	for i in range(n):
-		canvas.draw_string(font, Vector2(r.position.x, r.position.y + 4.0 + step * (float(i) + 0.8)), text.substr(i, 1), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, c.lightened(0.45) if on else c)
+		canvas.draw_string(font, Vector2(r.position.x, r.position.y + 4.0 + step * (float(i) + 0.8)), text.substr(i, 1), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Night.lit(col.lightened(0.45)) if on else c)
 
 ## Tables and parasols outside a cafe, a chair either side of each.
 static func draw_cafe_tables(canvas: CanvasItem, p: Vector2, n: int, accent: Color, sd: int) -> void:
@@ -514,9 +535,9 @@ static func draw_street_sign(canvas: CanvasItem, p: Vector2, a: String, b: Strin
 	var ra := Rect2(p + Vector2(-52.0, -96.0), Vector2(104.0, 14.0))
 	canvas.draw_rect(ra.grow(1.0), Color("e9ecef"), true)
 	canvas.draw_rect(ra, green, true)
-	canvas.draw_string(font, Vector2(ra.position.x, ra.position.y + 11.0), a, HORIZONTAL_ALIGNMENT_CENTER, ra.size.x, 10, Color.WHITE)
+	canvas.draw_string(font, Vector2(ra.position.x, ra.position.y + 11.0), a, HORIZONTAL_ALIGNMENT_CENTER, ra.size.x, 10, Night.lit(Color.WHITE, 0.8))
 	if b != "":
 		var rb := Rect2(p + Vector2(-26.0, -80.0), Vector2(52.0, 12.0))
 		canvas.draw_rect(rb.grow(1.0), Color("e9ecef"), true)
 		canvas.draw_rect(rb, green.darkened(0.15), true)
-		canvas.draw_string(font, Vector2(rb.position.x, rb.position.y + 10.0), b, HORIZONTAL_ALIGNMENT_CENTER, rb.size.x, 8, Color.WHITE)
+		canvas.draw_string(font, Vector2(rb.position.x, rb.position.y + 10.0), b, HORIZONTAL_ALIGNMENT_CENTER, rb.size.x, 8, Night.lit(Color.WHITE, 0.8))

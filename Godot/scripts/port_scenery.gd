@@ -8,6 +8,7 @@ extends RefCounted
 
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 const WaterArt = preload("res://scripts/water_art.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const SiteCampus = preload("res://scripts/site_campus.gd")
@@ -725,7 +726,7 @@ static func draw_semi_docked(canvas: CanvasItem, base: Vector2, cab_col: Color, 
 		canvas.draw_rect(Rect2(Vector2(sx2, cab.position.y - 4.0), Vector2(4.0, 6.0)), Color("c9ced1"), true)
 		canvas.draw_rect(Rect2(Vector2(sx2 + 1.0, cab.position.y - 4.0), Vector2(2.0, 2.0)), Color("2b2f33"), true)
 	var screen := Rect2(cab.position + Vector2(4.0, 18.0), Vector2(36.0, 11.0))
-	BuildingParts.pane(canvas, screen, 0.0, Color("8fb3c6"), Color("1f2d3a"))
+	BuildingParts.pane(canvas, screen, 0.0, Color("8fb3c6"), Color("1f2d3a"), false)
 	canvas.draw_rect(Rect2(Vector2(p.x - 0.5, screen.position.y), Vector2(1.0, screen.size.y)), cab_col.darkened(0.4), true)
 	# Mirrors on their arms.
 	for side: float in [-1.0, 1.0]:
@@ -1055,7 +1056,8 @@ static func draw_lighthouse(canvas: CanvasItem, base: Vector2, t: float) -> void
 	var spread := Vector2(-dir.y, dir.x) * 34.0
 	var beam := PackedVector2Array([lamp, lamp + dir * 300.0 + spread, lamp + dir * 300.0 - spread])
 	var beam_col := Color(1.0, 0.95, 0.7, 0.10 + 0.08 * absf(cos(a)))
-	if sin(a) < 0.0:
+	# After dark region_night.gd throws real beams over the water instead.
+	if sin(a) < 0.0 and not Night.on():
 		canvas.draw_colored_polygon(beam, beam_col)
 	# The tower mirrored in the harbour on this side of the breakwater.
 	WaterArt.reflect(canvas, p.x - 19.0, p.x + 19.0, p.y + 14.0,
@@ -1082,7 +1084,7 @@ static func draw_lighthouse(canvas: CanvasItem, base: Vector2, t: float) -> void
 		canvas.draw_rect(Rect2(Vector2(mx, lantern.position.y), Vector2(2.0, lantern.size.y)), Color("2b2f33"), true)
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(p.x - 16.0, lantern.position.y), Vector2(p.x + 16.0, lantern.position.y), Vector2(p.x, lantern.position.y - 16.0)]), Color("c8402e"))
 	canvas.draw_rect(Rect2(Vector2(p.x - 1.0, lantern.position.y - 24.0), Vector2(2.0, 9.0)), Color("2b2f33"), true)
-	if sin(a) >= 0.0:
+	if sin(a) >= 0.0 and not Night.on():
 		canvas.draw_colored_polygon(beam, beam_col)
 
 ## Flat wagons with boxes on the quay rail. base = ground centre of the first.

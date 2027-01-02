@@ -10,6 +10,7 @@ extends RefCounted
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const GridScenery = preload("res://scripts/grid_scenery.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 
 const KINDS: Array = ["glass_tower", "fab_hall", "water_tower", "mech_tower", "bull", "loop", "gazebo", "ducks",
 	"reeds", "lily", "bike_rack", "food_truck", "logo_sign", "atm", "court", "hoop", "picnic", "parked",
@@ -202,6 +203,75 @@ static func draw(canvas: CanvasItem, d: Dictionary, t: float, font: Font) -> voi
 # Ridge Center: glass towers
 # ---------------------------------------------------------------------------
 
+## The glass front of a tower, floor by floor. A tower has hundreds of offices
+## and stands still, so this is worked out once for each and kept:
+##   runs     [[the glass of one floor, its row, colours of its corners], ...]
+##   points, indices, colors   all of it as one mesh
+##   blinds, offices, sills    what is drawn over it by day
+static var _fronts := {}
+
+static func _tower_front(p: Vector2, w: float, h: float, style: String, glass: String, tops: Array) -> Dictionary:
+	var key := "%d %d %d %d %s %s" % [int(p.x), int(p.y), int(w), int(h), style, glass]
+	if _fronts.has(key):
+		return _fronts[key]
+	var pal: Array = GLASS.get(glass, GLASS["blue"])
+	var deep: Color = pal[0]
+	var sky: Color = pal[1]
+	var ncols := tops.size()
+	var cw := w / float(ncols)
+	var x0 := roundf(p.x - w * 0.5)
+	var bottom := p.y - 46.0
+	var top := p.y - h
+	var floor_h := 14.0
+	var runs: Array = []
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var night := PackedColorArray()
+	var indices := PackedInt32Array()
+	var blinds: Array = []
+	var offices: Array = []
+	var sills: Array = []
+	# Floors, row by row, in runs of columns that reach that high.
+	var y := top
+	var row := 0
+	while y < bottom - 1.0:
+		var f := clampf((y - top) / maxf(1.0, bottom - top), 0.0, 1.0)
+		var glass_col := sky.lerp(deep, clampf(f * 1.15, 0.0, 1.0))
+		var hh := minf(floor_h, bottom - y)
+		var c := 0
+		while c < ncols:
+			if float(tops[c]) > y + 0.5:
+				c += 1
+				continue
+			var c1 := c
+			while c1 < ncols and float(tops[c1]) <= y + 0.5:
+				c1 += 1
+			var run := Rect2(Vector2(roundf(x0 + float(c) * cw), y), Vector2(roundf(float(c1 - c) * cw), hh))
+			# Each run of glass catches more sky at the lit (left) end.
+			var i := points.size()
+			points.append_array([run.position, Vector2(run.end.x, run.position.y), run.end, Vector2(run.position.x, run.end.y)])
+			colors.append_array([glass_col.lightened(0.10), glass_col.darkened(0.10), glass_col.darkened(0.16), glass_col.lightened(0.04)])
+			# After dark there is no sky to reflect.
+			var dark := glass_col.lerp(deep.darkened(0.45), 0.72)
+			night.append_array([dark.lightened(0.04), dark.darkened(0.08), dark.darkened(0.14), dark])
+			indices.append_array([i, i + 1, i + 3, i + 1, i + 2, i + 3])
+			runs.append([run, row])
+			# Blinds drawn part way down in some offices.
+			for b in range(c, c1):
+				var hb := _hash(b, row, int(p.x) + 7)
+				if hb % 7 == 0 and hh > 8.0:
+					blinds.append(Rect2(Vector2(roundf(x0 + float(b) * cw) + 1.0, y + 1.0), Vector2(roundf(cw) - 2.0, float(3 + hb % 5))))
+			sills.append(Rect2(Vector2(run.position.x, y + hh - 3.0), Vector2(run.size.x, 3.0)))
+			c = c1
+		# A few offices with the lights on.
+		for k in range(ncols):
+			if float(tops[k]) <= y + 0.5 and _hash(k, row, int(p.x)) % 19 == 0:
+				offices.append(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, maxf(0.0, hh - 6.0))))
+		y += floor_h
+		row += 1
+	_fronts[key] = {"runs": runs, "points": points, "colors": colors, "night": night, "indices": indices, "blinds": blinds, "offices": offices, "sills": sills}
+	return _fronts[key]
+
 ## A glass office tower: a stone podium with a lobby, then a curtain wall of
 ## floors that darkens toward the street and reflects sky near the top, with
 ## a few lit offices and sliding reflections. style shapes the crown:
@@ -235,57 +305,59 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 				if xf < 0.22 or xf > 0.78:
 					off = floor_h * 4.0
 		tops.append(top + off)
-	# Floors, row by row, in runs of columns that reach that high.
-	var y := top
-	var row := 0
-	while y < bottom - 1.0:
-		var f := clampf((y - top) / maxf(1.0, bottom - top), 0.0, 1.0)
-		var glass_col := sky.lerp(deep, clampf(f * 1.15, 0.0, 1.0))
-		var hh := minf(floor_h, bottom - y)
-		var c := 0
-		while c < ncols:
-			if float(tops[c]) > y + 0.5:
-				c += 1
-				continue
-			var c1 := c
-			while c1 < ncols and float(tops[c1]) <= y + 0.5:
-				c1 += 1
-			var run := Rect2(Vector2(roundf(x0 + float(c) * cw), y), Vector2(roundf(float(c1 - c) * cw), hh))
-			# Each run of glass catches more sky at the lit (left) end.
-			var rp := PackedVector2Array([run.position, Vector2(run.end.x, run.position.y), run.end, Vector2(run.position.x, run.end.y)])
-			canvas.draw_polygon(rp, PackedColorArray([glass_col.lightened(0.10), glass_col.darkened(0.10), glass_col.darkened(0.16), glass_col.lightened(0.04)]))
-			# Blinds drawn part way down in some offices.
-			for b in range(c, c1):
-				var hb := _hash(b, row, int(p.x) + 7)
-				if hb % 7 == 0 and hh > 8.0:
-					canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(b) * cw) + 1.0, y + 1.0), Vector2(roundf(cw) - 2.0, float(3 + hb % 5))), Color(0.86, 0.88, 0.86, 0.35), true)
-			# Two reflections sliding across the glass, one floor at a time.
-			for k in range(2):
-				var sx := x0 - w * 0.4 + fmod(float(row) * 6.0 + float(k) * w * 0.9 + t * 4.0 + p.x, w * 1.8)
-				# A sliver of a last floor gets no streak (no negative height).
-				var streak := Rect2(Vector2(roundf(sx), y), Vector2(14.0 + float(k) * 8.0, maxf(0.0, hh - 3.0))).intersection(run)
-				if streak.size.x > 0.0:
-					canvas.draw_rect(streak, Color(1.0, 1.0, 1.0, 0.13), true)
-			canvas.draw_rect(Rect2(Vector2(run.position.x, y + hh - 3.0), Vector2(run.size.x, 3.0)), deep.darkened(0.45), true)
-			c = c1
-		# A few offices with the lights on.
-		for k in range(ncols):
-			if float(tops[k]) <= y + 0.5 and _hash(k, row, int(p.x)) % 19 == 0:
-				canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(k) * cw) + 2.0, y + 2.0), Vector2(roundf(cw) - 4.0, maxf(0.0, hh - 6.0))), Color(1.0, 0.9, 0.62, 0.45), true)
-		y += floor_h
-		row += 1
+	var front := _tower_front(p, w, h, style, glass, tops)
+	var tint: PackedColorArray = front["colors"]
+	if Night.on():
+		tint = front["night"]
+		if Night.level < 1.0:
+			var day: PackedColorArray = front["colors"]
+			tint = tint.duplicate()
+			for i in range(tint.size()):
+				tint[i] = day[i].lerp(tint[i], Night.level)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), front["indices"], front["points"], tint)
+	if not Night.on():
+		for blind: Rect2 in front["blinds"]:
+			canvas.draw_rect(blind, Color(0.86, 0.88, 0.86, 0.35), true)
+	# Two reflections sliding across the glass, one floor at a time.
+	for floor_run: Array in (front["runs"] if Night.level < 0.5 else []):
+		var run: Rect2 = floor_run[0]
+		for k in range(2):
+			var sx := x0 - w * 0.4 + fmod(float(floor_run[1]) * 6.0 + float(k) * w * 0.9 + t * 4.0 + p.x, w * 1.8)
+			# A sliver of a last floor gets no streak (no negative height).
+			var streak := Rect2(Vector2(roundf(sx), run.position.y), Vector2(14.0 + float(k) * 8.0, maxf(0.0, run.size.y - 3.0))).intersection(run)
+			if streak.size.x > 0.0:
+				canvas.draw_rect(streak, Color(1.0, 1.0, 1.0, 0.13), true)
+	for sill: Rect2 in front["sills"]:
+		canvas.draw_rect(sill, deep.darkened(0.45), true)
+	# A few offices with the lights on; after dark, far more of them.
+	if Night.on():
+		var last := -1
+		for floor_run: Array in front["runs"]:
+			var run: Rect2 = floor_run[0]
+			if int(floor_run[1]) != last:
+				last = int(floor_run[1])
+				Night.tower_floor(canvas, x0, cw, run.position.y, run.size.y, tops, last, int(p.x))
+	else:
+		for office: Rect2 in front["offices"]:
+			canvas.draw_rect(office, Color(1.0, 0.9, 0.62, 0.45), true)
 	# Mullions, the shaded far edge, and the roof caps.
 	for c in range(ncols + 1):
 		var mx := roundf(x0 + float(c) * cw)
 		var mt: float = tops[mini(c, ncols - 1)]
 		if c > 0:
 			mt = minf(mt, float(tops[c - 1])) if c < ncols else float(tops[c - 1])
+		if Night.on():
+			# Dark against the lit offices.
+			canvas.draw_rect(Rect2(Vector2(mx - 1.0, mt), Vector2(2.0, bottom - mt)), deep.darkened(0.6), true)
+			continue
 		canvas.draw_rect(Rect2(Vector2(mx, mt), Vector2(1.0, bottom - mt)), Color(sky.r, sky.g, sky.b, 0.35), true)
 	canvas.draw_rect(Rect2(Vector2(x0 + w - 8.0, top), Vector2(8.0, bottom - top)), Color(0.0, 0.0, 0.0, 0.16), true)
 	canvas.draw_rect(Rect2(Vector2(x0, top), Vector2(2.0, bottom - top)), Color(1.0, 1.0, 1.0, 0.18), true)
 	for c in range(ncols):
 		var ct: float = tops[c]
 		canvas.draw_rect(Rect2(Vector2(roundf(x0 + float(c) * cw), ct - 4.0), Vector2(ceilf(cw), 4.0)), Color("d7dbdc"), true)
+	if Night.on():
+		Night.tower_crown(canvas, x0, cw, tops, bottom, int(p.x))
 	# v0.206 A window-cleaning cradle that creeps down the facade on its
 	# cables, from the roof davit.
 	var gcol := mini(1, ncols - 1)
@@ -323,7 +395,8 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		var band_w := minf(w - 24.0, font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
 		var band := Rect2(Vector2(roundf(p.x - band_w * 0.5), peak + floor_h * 2.0 + 2.0), Vector2(roundf(band_w), 18.0))
 		canvas.draw_rect(band, Color(0.04, 0.08, 0.12, 0.85), true)
-		canvas.draw_string(font, Vector2(band.position.x, band.position.y + 13.0), title, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, 12, sky.lightened(0.25))
+		canvas.draw_string(font, Vector2(band.position.x, band.position.y + 13.0), title, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, 12, Night.lit(sky.lightened(0.25)))
+		Night.sign_glow(band, sky, 0.30)
 	# Podium: stone, a lit lobby behind glass doors, a canopy, planters.
 	var pod := Rect2(Vector2(x0 - 18.0, bottom), Vector2(w + 36.0, pod_h))
 	canvas.draw_rect(pod, Color("cfc9bb"), true)
@@ -367,6 +440,11 @@ static func draw_glass_tower(canvas: CanvasItem, base: Vector2, w: float, h: flo
 		var vx := roundf(rv.position.x + 2.0 + (rv.size.x - 4.0) * (0.5 - 0.5 * cos(fx * PI)))
 		canvas.draw_rect(Rect2(Vector2(vx, rv.position.y + 3.0), Vector2(1.0, rv.size.y - 3.0)), Color(0.86, 0.9, 0.92, 0.7), true)
 	canvas.draw_rect(Rect2(Vector2(rv.position.x + 4.0, rv.position.y + 6.0), Vector2(rv.size.x - 8.0, 8.0)), Color(1.0, 0.88, 0.6, 0.18), true)
+	if Night.on():
+		Night.shop(canvas, Rect2(lobby.position, Vector2(doors.position.x - lobby.position.x, lobby.size.y)), Color("ffd890"), 0.48)
+		Night.shop(canvas, Rect2(Vector2(doors.end.x, lobby.position.y), Vector2(lobby.end.x - doors.end.x, lobby.size.y)), Color("ffd890"), 0.48)
+		canvas.draw_rect(rv.grow(-3.0), Night.over(Color("ffe9b8"), 0.55), true)
+		Night.pool(Vector2(p.x, p.y + 10.0), Vector2(w * 1.25, 96.0), Night.WARM, 0.60)
 	BuildingParts.wall_lamp(canvas, Vector2(p.x - 30.0, p.y - 30.0), t, 26.0, 0.0)
 	BuildingParts.wall_lamp(canvas, Vector2(p.x + 30.0, p.y - 30.0), t, 26.0, 1.0)
 	BuildingParts.contact_shadow(canvas, pod.position.x, pod.end.x, p.y, 8.0)
@@ -666,11 +744,14 @@ static func draw_logo_sign(canvas: CanvasItem, base: Vector2, title: String, sec
 	canvas.draw_rect(Rect2(slab.position, Vector2(slab.size.x, 2.0)), Color("f2eee4"), true)
 	canvas.draw_rect(Rect2(Vector2(slab.end.x - 4.0, slab.position.y), Vector2(4.0, slab.size.y)), Color("c4bfb2"), true)
 	canvas.draw_rect(Rect2(slab.position, Vector2(6.0, slab.size.y)), accent, true)
+	if Night.on():
+		canvas.draw_rect(Rect2(slab.position + Vector2(6.0, 2.0), slab.size - Vector2(10.0, 2.0)), Night.over(Color("fff0d0"), 0.55), true)
 	canvas.draw_string(font, slab.position + Vector2(11.0, 13.0), title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, slab.size.x - 24.0, 9, Color("27313a"))
 	canvas.draw_string(font, slab.position + Vector2(11.0, 25.0), "DEAL SIGNED" if signed else sector, HORIZONTAL_ALIGNMENT_LEFT, slab.size.x - 24.0, 8, Color("2f9a52") if signed else Color("6a6f72"))
 	var lamp := slab.position + Vector2(slab.size.x - 10.0, 9.0)
 	canvas.draw_circle(lamp, 4.0, Color("3a3f44"))
-	canvas.draw_circle(lamp, 2.5, Color("64ff8c") if signed else Color("ffb347"))
+	canvas.draw_circle(lamp, 2.5, Night.lit(Color("64ff8c") if signed else Color("ffb347")))
+	Night.glow(lamp, 9.0, Color("64ff8c") if signed else Color("ffb347"), 0.8)
 	canvas.draw_circle(p + Vector2(-66.0, -6.0), 8.0, Color("4f8a3a"))
 	canvas.draw_circle(p + Vector2(-68.0, -10.0), 4.0, Color("6aa84f"))
 

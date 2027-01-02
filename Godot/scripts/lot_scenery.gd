@@ -6,6 +6,7 @@ extends RefCounted
 # (lot_catalog.gd composes them).
 
 const SiteCampus = preload("res://scripts/site_campus.gd")
+const Night = preload("res://scripts/region_night.gd")
 
 const KINDS: Array = ["lot_frame", "lot_crane", "miner_box"]
 const SHADOW := Color(0.04, 0.07, 0.08, 0.26)
@@ -211,12 +212,13 @@ static func draw_banner(canvas: CanvasItem, font: Font, at: Vector2, title: Stri
 		canvas.draw_rect(Rect2(Vector2(px, cloth.position.y - 12.0), Vector2(1.0, 12.0)), Color(0.85, 0.88, 0.9, 0.7), true)
 	canvas.draw_rect(Rect2(cloth.position + Vector2(4.0, 5.0), cloth.size), Color(0.0, 0.0, 0.0, 0.3), true)
 	canvas.draw_rect(cloth, Color("12181d"), true)
-	canvas.draw_rect(Rect2(cloth.position, Vector2(w, 4.0)), accent, true)
-	canvas.draw_rect(Rect2(Vector2(cloth.position.x, cloth.end.y - 4.0), Vector2(w, 4.0)), accent, true)
+	canvas.draw_rect(Rect2(cloth.position, Vector2(w, 4.0)), Night.lit(accent, 0.9), true)
+	canvas.draw_rect(Rect2(Vector2(cloth.position.x, cloth.end.y - 4.0), Vector2(w, 4.0)), Night.lit(accent, 0.9), true)
+	Night.sign_glow(cloth, accent, 0.20)
 	if highlighted:
 		canvas.draw_rect(cloth.grow(2.0), accent, false, 2.0)
-	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 20.0), title, HORIZONTAL_ALIGNMENT_CENTER, w, 14, accent.lightened(0.2) if highlighted else Color("f2f0e6"))
-	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 36.0), line, HORIZONTAL_ALIGNMENT_CENTER, w, 12, Color("c9d2d6"))
+	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 20.0), title, HORIZONTAL_ALIGNMENT_CENTER, w, 14, Night.lit(accent.lightened(0.2) if highlighted else Color("f2f0e6"), 0.9))
+	canvas.draw_string(font, Vector2(cloth.position.x, cloth.position.y + 36.0), line, HORIZONTAL_ALIGNMENT_CENTER, w, 12, Night.lit(Color("c9d2d6"), 0.9))
 
 static func draw_sign(canvas: CanvasItem, font: Font, base: Vector2, title: String, line: String, accent: Color, highlighted: bool) -> void:
 	var board := sign_rect(font, base, title, line)
@@ -225,7 +227,8 @@ static func draw_sign(canvas: CanvasItem, font: Font, base: Vector2, title: Stri
 		canvas.draw_rect(Rect2(Vector2(px, board.end.y), Vector2(4.0, base.y - board.end.y)), Color("6b4f36"), true)
 	canvas.draw_rect(Rect2(board.position + Vector2(4.0, 4.0), board.size), Color(0.0, 0.0, 0.0, 0.3), true)
 	canvas.draw_rect(board, Color("1b2328"), true)
-	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 3.0)), accent, true)
+	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 3.0)), Night.lit(accent, 0.9), true)
+	Night.sign_glow(board, Night.LAMP, 0.16)
 	canvas.draw_rect(board, accent if highlighted else accent.darkened(0.4), false, 2.0)
-	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 16.0), title, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 13, accent.lightened(0.2) if highlighted else Color("f2f0e6"))
-	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 29.0), line, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 10, Color("c9d2d6"))
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 16.0), title, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 13, Night.lit(accent.lightened(0.2) if highlighted else Color("f2f0e6"), 0.9))
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 29.0), line, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 10, Night.lit(Color("c9d2d6"), 0.9))

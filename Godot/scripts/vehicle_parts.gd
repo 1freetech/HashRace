@@ -11,6 +11,8 @@ extends RefCounted
 # reflection, wheels have tyres, rims, hubs and arches, and each vehicle has
 # its lamps, bumpers, mirrors, seams and handles.
 
+const Night = preload("res://scripts/region_night.gd")
+
 const TYRE := Color("17191c")
 const SIDEWALL := Color("2b2f34")
 const RIM := Color("b9c0c6")
@@ -220,6 +222,10 @@ static func bus_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t:
 	while wx < 76.0:
 		var w := minf(22.0, 76.0 - wx)
 		glass(canvas, pt(p, s, wx, -54), pt(p, s, wx + w, -54), pt(p, s, wx + w, -34), pt(p, s, wx, -34))
+		if Night.on():
+			# The lights are on inside.
+			canvas.draw_rect(rc(p, s, wx, -54.0, w, 20.0), Night.over(Color("ffe6b0"), 0.52), true)
+			canvas.draw_rect(rc(p, s, wx, -54.0, w, 2.0), Night.over(Color("fffbe8")), true)
 		canvas.draw_rect(rc(p, s, wx + w - 0.5, -54.0, 2.0, 20.0), TRIM, true)
 		# Passengers in some of the seats.
 		if moving and int(absf(wx) + absf(col.r * 31.0)) % 3 != 0:
@@ -238,7 +244,7 @@ static func bus_side(canvas: CanvasItem, p: Vector2, right: bool, col: Color, t:
 	if moving:
 		silhouette(canvas, pt(p, s, 93.5, -44.0), p.y - 33.0)
 	canvas.draw_rect(rc(p, s, 52.0, -60.5, 44.0, 5.0), Color("101418"), true)
-	canvas.draw_rect(rc(p, s, 54.0, -59.5, 40.0, 3.0), Color("ffb347"), true)
+	canvas.draw_rect(rc(p, s, 54.0, -59.5, 40.0, 3.0), Night.lit(Color("ffb347")), true)
 	for k in range(6):
 		canvas.draw_rect(rc(p, s, -98.0 + float(k) * 3.0, -30.0, 1.5, 8.0), col.darkened(0.45), true)
 	# Livery stripe, mirror, lamps, bumpers.

@@ -12,6 +12,7 @@ extends RefCounted
 
 const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 const Scenery = preload("res://scripts/campus_scenery.gd")
 const OilPumpjack = preload("res://scripts/oil_pumpjack.gd")
 const Ground = preload("res://scripts/region_ground.gd")
@@ -756,8 +757,8 @@ static func draw_name_plate(canvas: CanvasItem, font: Font, text: String, top_ce
 	var r := Rect2(Vector2(roundf(top_center.x - w * 0.5), roundf(top_center.y - h - 6.0)), Vector2(roundf(w), h))
 	canvas.draw_rect(Rect2(r.position + Vector2(3.0, 3.0), r.size), Color(0.0, 0.0, 0.0, 0.35), true)
 	canvas.draw_rect(r, Color(0.03, 0.06, 0.08, 0.86 if highlighted else 0.62), true)
-	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 3.0)), accent if highlighted else accent.darkened(0.35), true)
-	canvas.draw_string(font, Vector2(r.position.x, r.end.y - (10.0 if highlighted else 8.0)), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, size_px, accent.lightened(0.25) if highlighted else Color(1.0, 1.0, 1.0, 0.9))
+	canvas.draw_rect(Rect2(r.position, Vector2(r.size.x, 3.0)), Night.lit(accent if highlighted else accent.darkened(0.35)), true)
+	canvas.draw_string(font, Vector2(r.position.x, r.end.y - (10.0 if highlighted else 8.0)), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, size_px, Night.lit(accent.lightened(0.25) if highlighted else Color(1.0, 1.0, 1.0, 0.9)))
 
 ## Stone entrance monument with the region's name. base = front edge.
 static func draw_monument(canvas: CanvasItem, font: Font, base: Vector2, text: String, accent: Color) -> void:
@@ -771,7 +772,7 @@ static func draw_monument(canvas: CanvasItem, font: Font, base: Vector2, text: S
 	canvas.draw_rect(body.grow(-3.0), Color("8a8579"), true)
 	canvas.draw_rect(Rect2(body.position + Vector2(3.0, 3.0), Vector2(body.size.x - 6.0, 3.0)), Color("a7a294"), true)
 	canvas.draw_rect(Rect2(Vector2(body.position.x + 10.0, body.end.y - 9.0), Vector2(body.size.x - 20.0, 3.0)), accent, true)
-	canvas.draw_string(font, Vector2(body.position.x, body.position.y + 29.0), text, HORIZONTAL_ALIGNMENT_CENTER, body.size.x, 18, Color("f4f1e6"))
+	canvas.draw_string(font, Vector2(body.position.x, body.position.y + 29.0), text, HORIZONTAL_ALIGNMENT_CENTER, body.size.x, 18, Night.lit(Color("f4f1e6"), 0.8))
 	for side: float in [-1.0, 1.0]:
 		var bx: float = p.x + side * (w * 0.5 + 22.0)
 		Scenery.draw_tree(canvas, scenery_texture(Scenery.KIND_SHRUB, 2), Vector2(bx, p.y))
@@ -904,8 +905,8 @@ static func draw_flare(canvas: CanvasItem, base: Vector2, phase: float) -> void:
 	canvas.draw_rect(Rect2(p + Vector2(-6.0, -100.0), Vector2(12.0, 5.0)), Color("3a3633"), true)
 	var flick := 0.75 + 0.25 * sin(t * 13.0 + phase) + 0.1 * sin(t * 29.0 + phase * 2.0)
 	var top := p + Vector2(0.0, -100.0)
-	canvas.draw_colored_polygon(PackedVector2Array([top + Vector2(-8.0, 0.0), top + Vector2(8.0, 0.0), top + Vector2(3.0 + sin(t * 5.0 + phase) * 3.0, -34.0 * flick), top + Vector2(-2.0, -22.0 * flick)]), Color(1.0, 0.55, 0.12, 0.9))
-	canvas.draw_colored_polygon(PackedVector2Array([top + Vector2(-4.0, 0.0), top + Vector2(4.0, 0.0), top + Vector2(1.0 + sin(t * 7.0 + phase) * 2.0, -20.0 * flick)]), Color(1.0, 0.9, 0.45, 0.95))
+	canvas.draw_colored_polygon(PackedVector2Array([top + Vector2(-8.0, 0.0), top + Vector2(8.0, 0.0), top + Vector2(3.0 + sin(t * 5.0 + phase) * 3.0, -34.0 * flick), top + Vector2(-2.0, -22.0 * flick)]), Night.lit(Color(1.0, 0.55, 0.12, 0.9)))
+	canvas.draw_colored_polygon(PackedVector2Array([top + Vector2(-4.0, 0.0), top + Vector2(4.0, 0.0), top + Vector2(1.0 + sin(t * 7.0 + phase) * 2.0, -20.0 * flick)]), Night.lit(Color(1.0, 0.9, 0.45, 0.95)))
 	canvas.draw_circle(top + Vector2(0.0, -12.0), 18.0, Color(1.0, 0.6, 0.2, 0.10))
 
 ## Snow drift: a soft white mound with a blue shadow side.

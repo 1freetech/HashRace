@@ -103,8 +103,14 @@ unchanged.
   the night tint does not dim them. The lit rooms are painted by
   `tools/generate_facility_night_sheet.py` from the same drawing code as the
   buildings, and `Godot/scripts/facility_night.gd` picks which are lit. The garden lamps on each
-  building's grounds are in `Godot/scripts/city_grounds.gd`. Region maps are
-  drawn on their own layer and stay in daylight.
+  building's grounds are in `Godot/scripts/city_grounds.gd`.
+- **The region maps have the same day and night.** The clock stands still while
+  you are out in a region, so a region keeps the light of the hour you left
+  HQ City at. END TURN moves the date by whole days and not the hour, and the
+  hour comes along when you drive on to the next region. Street lamps, windows,
+  neon, screens, vehicles, cranes, flares and your own sites shine;
+  `Godot/scripts/region_night.gd` says what shines on each kind of scenery. The
+  pictures in the all-maps view are daylight.
 
 Each settlement is shaped by these curves over its exact hours. With ALWAYS, no
 heat and no curtailment, the factors are exactly 1, so the day-averaged

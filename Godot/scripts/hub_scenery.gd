@@ -14,6 +14,7 @@ extends RefCounted
 const Corner = preload("res://scripts/corner_catalog.gd")
 const RidgeScenery = preload("res://scripts/ridge_scenery.gd")
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 
 const KINDS: Array = ["butte", "cactus", "sage", "rock", "tumbleweed", "stake", "billboard", "gas_station", "diner",
 	"auction_tent", "coyote", "data_center", "dish", "test_rig", "smr", "greenhouse", "genset", "tech_sign"]
@@ -573,7 +574,7 @@ static func draw_gas_station(canvas: CanvasItem, base: Vector2, w: float, title:
 		canvas.draw_rect(r, Color("161a18"), true)
 		var price := "3.49" if row == 0 else "4.19"
 		var flicker := 1.0 if fmod(t + float(row), 7.0) > 0.12 else 0.4
-		canvas.draw_string(font, r.position + Vector2(6.0, 13.0), price, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.36, 0.2, flicker))
+		canvas.draw_string(font, r.position + Vector2(6.0, 13.0), price, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Night.lit(Color(1.0, 0.36, 0.2, flicker)))
 
 ## A chrome-trimmed roadside diner: stucco walls, a long window band with
 ## booths inside, a striped awning over the door, a rooftop cooler and the
@@ -661,8 +662,8 @@ static func draw_diner(canvas: CanvasItem, base: Vector2, w: float, title: Strin
 	canvas.draw_rect(sign, Color("1a2a30"), true)
 	var lit := fmod(t, 3.0) < 2.6
 	var neon := Color("ff5a8a") if lit else Color("7a3a4a")
-	canvas.draw_rect(sign.grow(-2.0), neon, false, 2.0)
-	canvas.draw_string(font, sign.position + Vector2(12.0, 20.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("7ff0ff") if lit else Color("3a6a70"))
+	canvas.draw_rect(sign.grow(-2.0), Night.lit(neon) if lit else neon, false, 2.0)
+	canvas.draw_string(font, sign.position + Vector2(12.0, 20.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Night.lit(Color("7ff0ff")) if lit else Color("3a6a70"))
 	if lit:
 		canvas.draw_rect(sign.grow(4.0), Color(1.0, 0.35, 0.55, 0.12), true)
 
@@ -870,7 +871,7 @@ static func draw_test_rig(canvas: CanvasItem, base: Vector2, w: float, title: St
 			canvas.draw_rect(unit, Color("3a4148"), true)
 			canvas.draw_rect(Rect2(unit.position + Vector2(2.0, 3.0), Vector2(6.0, 4.0)), Color("1a1f24"), true)
 			var hh := _hash(c, r, int(t * 3.0))
-			canvas.draw_rect(Rect2(unit.position + Vector2(12.0, 3.0), Vector2(2.0, 2.0)), Color("64ff8c") if hh % 4 != 0 else Color("ffb347"), true)
+			canvas.draw_rect(Rect2(unit.position + Vector2(12.0, 3.0), Vector2(2.0, 2.0)), Night.lit(Color("64ff8c") if hh % 4 != 0 else Color("ffb347")), true)
 	canvas.draw_rect(glass, Color("9fb3b8"), false, 2.0)
 	canvas.draw_line(glass.position + Vector2(10.0, 4.0), glass.position + Vector2(30.0, 40.0), Color(1.0, 1.0, 1.0, 0.18), 3.0)
 	# Bench and laptop in front.
@@ -887,7 +888,7 @@ static func draw_test_rig(canvas: CanvasItem, base: Vector2, w: float, title: St
 		canvas.draw_rect(Rect2(Vector2(px, sign.end.y), Vector2(2.0, 12.0)), STEEL_DARK, true)
 	canvas.draw_rect(sign, Color("0d1a24"), true)
 	canvas.draw_rect(Rect2(sign.position, Vector2(4.0, sign.size.y)), Color("52e7ff"), true)
-	canvas.draw_string(font, sign.position + Vector2(9.0, 13.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("dffaff"))
+	canvas.draw_string(font, sign.position + Vector2(9.0, 13.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Night.lit(Color("dffaff")))
 
 ## A small modular reactor: the round containment with its white dome and a
 ## beacon, the turbine hall beside it with stepped roof and louvres, a vent
