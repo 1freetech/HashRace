@@ -1110,7 +1110,7 @@ static func draw_oil_tanks(canvas: CanvasItem, base: Vector2, n: int, font: Font
 	canvas.draw_rect(Rect2(Vector2(x0, p.y - 24.0), Vector2(w, 4.0)), Color("85704f"), true)
 	var plate := Rect2(Vector2(p.x - 100.0, p.y - 22.0), Vector2(200.0, 16.0))
 	canvas.draw_rect(plate, Color("f2efe6"), true)
-	canvas.draw_string(font, plate.position + Vector2(0.0, 12.0), "LEASE 14  â€¢  TANK BATTERY", HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 9, Color("2b2f33"))
+	canvas.draw_string(font, plate.position + Vector2(0.0, 12.0), "LEASE 14  •  TANK BATTERY", HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 9, Color("2b2f33"))
 
 ## A crude tanker truck side on: cab, chrome cylinder tank with ribs,
 ## ladder and hose reel. Also drives the highway (moving).

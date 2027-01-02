@@ -8,6 +8,7 @@ extends RefCounted
 # above everything, so region_map.gd draws them last with draw_wires().
 
 const BuildingParts = preload("res://scripts/building_parts.gd")
+const Night = preload("res://scripts/region_night.gd")
 const VehicleParts = preload("res://scripts/vehicle_parts.gd")
 const VehicleScale = preload("res://scripts/vehicle_scale.gd")
 const CarModels = preload("res://scripts/car_models.gd")
@@ -447,7 +448,7 @@ static func draw_control_house(canvas: CanvasItem, base: Vector2, w: float, h: f
 	BuildingParts.contact_shadow(canvas, x0, wall.end.x, p.y, 7.0)
 	var sign := Rect2(Vector2(x0 + 62.0, p.y - 46.0), Vector2(w - 84.0, 18.0))
 	canvas.draw_rect(sign, Color("1b2328"), true)
-	canvas.draw_string(font, Vector2(sign.position.x, sign.position.y + 13.0), title, HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Color("f7d154"))
+	canvas.draw_string(font, Vector2(sign.position.x, sign.position.y + 13.0), title, HORIZONTAL_ALIGNMENT_CENTER, sign.size.x, 12, Night.lit(Color("f7d154"), 0.7))
 	canvas.draw_rect(Rect2(Vector2(x0 - 2.0, p.y - 3.0), Vector2(w + 4.0, 4.0)), Color("8f918a"), true)
 
 static func draw_lightning_mast(canvas: CanvasItem, base: Vector2, h: float) -> void:
@@ -784,14 +785,14 @@ static func draw_board(canvas: CanvasItem, base: Vector2, w: float, h: float, ti
 	canvas.draw_rect(Rect2(r.position + Vector2(5.0, 6.0), r.size), Color(0.0, 0.0, 0.0, 0.3), true)
 	canvas.draw_rect(r.grow(4.0), Color("2b2f33"), true)
 	canvas.draw_rect(r, Color("0b1014"), true)
-	canvas.draw_rect(Rect2(r.position, Vector2(w, 16.0)), accent, true)
+	canvas.draw_rect(Rect2(r.position, Vector2(w, 16.0)), Night.lit(accent, 0.8), true)
 	canvas.draw_string(font, Vector2(r.position.x + 8.0, r.position.y + 12.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 11, Color("0b1014"))
 	var y := r.position.y + 18.0
 	for raw in lines:
 		var ln: Dictionary = raw
 		var size := int(ln.get("size", 12))
 		y += float(size) + 4.0
-		canvas.draw_string(font, Vector2(r.position.x + 8.0, y), String(ln.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, w - 16.0, size, Color(ln.get("color", Color("ffb347"))))
+		canvas.draw_string(font, Vector2(r.position.x + 8.0, y), String(ln.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, w - 16.0, size, Night.lit(Color(ln.get("color", Color("ffb347")))))
 	var sy := r.position.y + 17.0
 	while sy < r.end.y:
 		canvas.draw_rect(Rect2(Vector2(r.position.x, sy), Vector2(w, 1.0)), Color(0.0, 0.0, 0.0, 0.28), true)
@@ -872,8 +873,8 @@ static func draw_plate(canvas: CanvasItem, base: Vector2, title: String, line: S
 	canvas.draw_rect(Rect2(r.position + Vector2(3.0, 4.0), r.size), Color(0.0, 0.0, 0.0, 0.3), true)
 	canvas.draw_rect(r, Color("1b2328"), true)
 	canvas.draw_rect(Rect2(r.position, Vector2(6.0, r.size.y)), accent, true)
-	canvas.draw_string(font, r.position + Vector2(14.0, 17.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 14, Color("f2f0e6"))
-	canvas.draw_string(font, r.position + Vector2(14.0, 33.0), line, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 11, accent.lightened(0.2))
+	canvas.draw_string(font, r.position + Vector2(14.0, 17.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 14, Night.lit(Color("f2f0e6"), 0.75))
+	canvas.draw_string(font, r.position + Vector2(14.0, 33.0), line, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 11, Night.lit(accent.lightened(0.2), 0.75))
 
 # ---------------------------------------------------------------------------
 # County Hall (a custom building, drawn into its facility rect)
@@ -1037,11 +1038,31 @@ static func draw_county_hall(canvas: CanvasItem, dest: Rect2, t: float, font: Fo
 		var lp := Vector2(cx + side * 154.0, f)
 		canvas.draw_rect(Rect2(lp + Vector2(-2.0, -54.0), Vector2(4.0, 54.0)), Color("2b2f33"), true)
 		canvas.draw_rect(Rect2(lp + Vector2(-7.0, -66.0), Vector2(14.0, 14.0)), Color("2b2f33"), true)
-		canvas.draw_rect(Rect2(lp + Vector2(-5.0, -64.0), Vector2(10.0, 10.0)), Color("ffe9a0"), true)
+		canvas.draw_rect(Rect2(lp + Vector2(-5.0, -64.0), Vector2(10.0, 10.0)), Night.lit(Color("ffe9a0")), true)
 		canvas.draw_circle(lp + Vector2(0.0, -59.0), 16.0, Color(1.0, 0.9, 0.6, 0.12 * BuildingParts.lamp_glow(t, side)))
 	# v0.208 Portico shade between the columns and the building's shadow.
 	BuildingParts.eave_shadow(canvas, cx - 124.0, cx + 124.0, f - 186.0, 12.0)
 	BuildingParts.contact_shadow(canvas, l, r, f, 10.0)
+	if Night.on():
+		_county_hall_night(canvas, cx, f, l, r, base_y, lan, clock)
+
+## The hall after dark: flood lights up its stone and its dome, the lantern on
+## top, the clock, the glow between the columns and the lamps on the steps.
+static func _county_hall_night(canvas: CanvasItem, cx: float, f: float, l: float, r: float, dome_y: float, lan: Rect2, clock: Vector2) -> void:
+	for x: float in [4.0, 12.0]:
+		canvas.draw_rect(Rect2(lan.position + Vector2(x, 6.0), Vector2(4.0, 10.0)), Night.over(Color("fff0b8")), true)
+	Night.lamp(lan.get_center(), 46.0, Night.LAMP, 0.85)
+	Night.halo(Vector2(cx, dome_y - 30.0), Vector2(230.0, 170.0), Color(0.55, 1.0, 0.82), 0.34)
+	canvas.draw_circle(clock, 10.0, Night.over(Color("fff6d8"), 0.72))
+	canvas.draw_line(clock, clock + Vector2(0.0, -7.0), Color("1b1d1f"), 1.0)
+	canvas.draw_line(clock, clock + Vector2(4.0, 3.0), Color("1b1d1f"), 2.0)
+	Night.glow(clock, 24.0, Night.LAMP, 0.7)
+	for side: float in [-1.0, 1.0]:
+		Night.lamp(Vector2(cx + side * 154.0, f - 59.0), 46.0, Night.LAMP, 0.95)
+		Night.pool(Vector2(cx + side * 154.0, f + 4.0), Vector2(200.0, 80.0), Night.LAMP, 0.55)
+		Night.halo(Vector2(l + 32.0 if side < 0.0 else r - 32.0, f - 110.0), Vector2(140.0, 260.0), Night.LAMP, 0.30)
+	Night.halo(Vector2(cx, f - 110.0), Vector2(320.0, 230.0), Night.WARM, 0.46)
+	Night.pool(Vector2(cx, f + 6.0), Vector2(380.0, 110.0), Night.WARM, 0.55)
 
 # ---------------------------------------------------------------------------
 # Road vehicles

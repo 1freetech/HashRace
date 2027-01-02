@@ -24,6 +24,7 @@ extends RefCounted
 
 const Sites = preload("res://scripts/site_modules.gd")
 const FacilitySheet = preload("res://scripts/facility_building_sheet.gd")
+const Night = preload("res://scripts/region_night.gd")
 const FACILITY_TEX: Texture2D = preload("res://art/buildings/facility_buildings_sheet.svg")
 const HALL_TEX: Texture2D = preload("res://art/buildings/modular_mining_hall_atlas.png")
 const BOX_TEX: Texture2D = preload("res://art/energy/dry_cooler_atlas.png")
@@ -422,6 +423,8 @@ static func draw_item(canvas: CanvasItem, it: Dictionary, font: Font, t: float) 
 			_draw_substation(canvas, r, foot, s, int(it.get("level", 0)), t)
 		"laydown":
 			_draw_laydown(canvas, r, foot, s, String(it.get("variant", "drums")))
+	if Night.on():
+		Night.site_item(canvas, it, t, {"hall25": SRC_HALL_25, "hall100": SRC_HALL_100}.get(String(it["kind"]), SRC_HALL_500))
 
 static func _draw_laydown(canvas: CanvasItem, r: Rect2, foot: float, s: float, variant: String) -> void:
 	match variant:
@@ -508,7 +511,9 @@ static func _box(canvas: CanvasItem, top_left: Vector2, s: float, hydro: bool) -
 
 static func _led(canvas: CanvasItem, p: Vector2, t: float, salt: float) -> void:
 	var on := fmod(t * 1.3 + salt * 0.013, 1.0) < 0.62
-	canvas.draw_rect(Rect2(p.round(), Vector2(4.0, 4.0)), Color("39ff75") if on else Color("0b6e43"), true)
+	canvas.draw_rect(Rect2(p.round(), Vector2(4.0, 4.0)), Night.lit(Color("39ff75")) if on else Color("0b6e43"), true)
+	if on:
+		Night.glow(p + Vector2(2.0, 2.0), 9.0, Night.GREEN, 0.8)
 
 ## A single box: a flatbed crane sets it on its pad during the build.
 static func _draw_unit_box(canvas: CanvasItem, r: Rect2, foot: float, s: float, prog: float, hydro: bool, t: float) -> void:
@@ -565,6 +570,7 @@ static func _draw_pod(canvas: CanvasItem, r: Rect2, foot: float, s: float, prog:
 			for c in range(cols):
 				if index < shown:
 					_box(canvas, Vector2(r.position.x + float(c) * (bs.x + roundf(3.0 * s)), line_foot - bs.y - float(level) * stack), s, true)
+					Night.box(canvas, Vector2(r.position.x + float(c) * (bs.x + roundf(3.0 * s)), line_foot - bs.y - float(level) * stack), s, true)
 				index += 1
 		if prog >= 1.0:
 			_led(canvas, Vector2(kx + kw * 0.5, line_foot - kh * 0.55), t, kx + float(line) * 17.0)
@@ -841,10 +847,11 @@ static func draw_site_sign(canvas: CanvasItem, font: Font, base: Vector2, title:
 		canvas.draw_rect(Rect2(Vector2(px, board.end.y), Vector2(4.0, base.y - board.end.y)), Color("6b4f36"), true)
 	canvas.draw_rect(Rect2(board.position + Vector2(4.0, 5.0), board.size), Color(0.0, 0.0, 0.0, 0.3), true)
 	canvas.draw_rect(board, Color("1b2328"), true)
-	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 4.0)), accent, true)
+	canvas.draw_rect(Rect2(board.position, Vector2(board.size.x, 4.0)), Night.lit(accent, 0.9), true)
+	Night.sign_glow(board, Night.LAMP, 0.18)
 	canvas.draw_rect(board, accent if highlighted else accent.darkened(0.4), false, 2.0)
-	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 23.0), title, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 18, accent.lightened(0.2) if highlighted else Color("f2f0e6"))
-	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 40.0), line, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 13, Color("c9d2d6"))
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 23.0), title, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 18, Night.lit(accent.lightened(0.2) if highlighted else Color("f2f0e6"), 0.9))
+	canvas.draw_string(font, Vector2(board.position.x, board.position.y + 40.0), line, HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 13, Night.lit(Color("c9d2d6"), 0.9))
 
 ## Survey stake with an orange ribbon (unclaimed land corners).
 static func draw_stake(canvas: CanvasItem, base: Vector2, t: float) -> void:

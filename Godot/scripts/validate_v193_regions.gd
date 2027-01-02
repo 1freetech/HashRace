@@ -399,6 +399,74 @@ func _check_water() -> bool:
     layer.free()
     return true
 
+## A region map at this hour of the company's clock.
+func _region_at(world: Node, region_id: String, hour: float, speed: int = 1) -> Node:
+    (world.get("player") as Dictionary)["clock_day"] = floorf(float(world.get("elapsed_campaign_days"))) + 1.0 + hour / 24.0
+    world.set("clock_speed", speed)
+    set_meta("hashrace_region_id", region_id)
+    set_meta("hashrace_region_world", world)
+    var region := (load("res://scenes/region.tscn") as PackedScene).instantiate()
+    root.add_child(region)
+    await process_frame
+    await process_frame
+    return region
+
+## After dark (region_night.gd): a region has the light of the hour you left
+## HQ City at, its lamps and windows shine, and by day nothing has changed.
+func _check_night(world: Node) -> bool:
+    var night = load("res://scripts/region_night.gd")
+    var region := await _region_at(world, "south", 12.0)
+    if region.get("sky") != null or region.get("night_lights") != null or night.lit(Color.RED) != Color.RED:
+        _fail("a region must look as it always did at noon")
+        return false
+    region.queue_free()
+    for region_id: String in ["neoncore", "east", "west", "southwest"]:
+        region = await _region_at(world, region_id, 21.5)
+        var lamps: Node = region.get("night_lights")
+        if region.get("sky") == null or lamps == null or float(region.get("sky_night")) < 1.0:
+            _fail("%s must be dark at half past nine in the evening" % region_id)
+            return false
+        region.set("rep_pos", Vector2(region.get("map_size")) * 0.5)
+        region.call("queue_redraw")
+        await process_frame
+        await process_frame
+        if (lamps.get("lights") as Array).size() < 10:
+            _fail("only %d lights shine in %s at night" % [(lamps.get("lights") as Array).size(), region_id])
+            return false
+        if night.level != 0.0 or not (night.lights as Array).is_empty():
+            _fail("the night of %s must not reach anything drawn after it" % region_id)
+            return false
+        # A turn is whole days: the date moves on, the hour does not.
+        (world.get("player") as Dictionary)["clock_day"] = float(world.get("elapsed_campaign_days")) + 31.0
+        await process_frame
+        if absf(float(region.get("sky_hour")) - 21.5) > 0.01:
+            _fail("the hour in a region must not jump when a turn ends")
+            return false
+        region.queue_free()
+    # The hour comes along to the next region, once.
+    set_meta("hashrace_region_hour", 21.5)
+    region = await _region_at(world, "south", 12.0)
+    if absf(float(region.get("sky_hour")) - 21.5) > 0.01 or has_meta("hashrace_region_hour"):
+        _fail("driving on to the next region must keep the hour")
+        return false
+    region.queue_free()
+    # At a day a second and faster HQ City stays in daylight, and so do these.
+    region = await _region_at(world, "south", 21.5, 3)
+    if region.get("sky") != null:
+        _fail("fast clock speeds must stay in daylight")
+        return false
+    region.queue_free()
+    # Lamps behind something solid are hidden, the others are not.
+    night.begin(1.0, Color(0.5, 0.5, 0.7), 21)
+    night.lamp(Vector2(100.0, 100.0))
+    night.lamp(Vector2(400.0, 100.0))
+    night.hide(Rect2(60.0, 60.0, 80.0, 80.0))
+    var left: Array = (night.finish() as Array).filter(func(l: Dictionary) -> bool: return (l["color"] as Color).a > 0.0)
+    if left.is_empty() or left.any(func(l: Dictionary) -> bool: return Vector2(l["pos"]).x < 200.0):
+        _fail("a lamp must disappear behind what stands in front of it, and only that one")
+        return false
+    return true
+
 func _run() -> void:
     if not _check_ground() or not _check_water():
         return
@@ -542,6 +610,10 @@ func _run() -> void:
 
     var lots_ok := await _check_lots(world)
     if not lots_ok:
+        return
+
+    var night_ok := await _check_night(world)
+    if not night_ok:
         return
 
     print("HASH RACE V193 REGIONS PASS: calendar 2027-2140, block-height halvings, Day-Year turns with early stops, 1 MW-10 GW sites, region scene, HQ-matched walk with alternating side steps, open lots and businesses that grow in place.")

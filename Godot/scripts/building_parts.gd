@@ -9,8 +9,12 @@ extends RefCounted
 # downpipes, wall-pack lamps that glow at night, bollards, vents, condenser
 # units, cameras, framed windows with sills and reflections, and signs.
 
+const Night = preload("res://scripts/region_night.gd")
+
 const WARM := Color(1.0, 0.9, 0.62)
 const STEEL_DARK := Color("4f565c")
+## Glass with no sky in it.
+const NIGHT_GLASS := Color("3a4d5e")
 const BOLLARD := Color("e0b12a")
 
 ## How lit the night lamps are: t is the board clock in seconds; lamps glow
@@ -21,6 +25,8 @@ static func lamp_glow(t: float, seed: float = 0.0) -> float:
 ## A vertical wash over a wall: light from the sky at the top, a touch of
 ## shade toward the ground. Drawn over the wall colour.
 static func wall_wash(canvas: CanvasItem, r: Rect2, top_a: float = 0.10, bottom_a: float = 0.16) -> void:
+	if Night.level >= 1.0:
+		return  # no light from the sky
 	var poly := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
 	var cols := PackedColorArray([Color(1.0, 1.0, 1.0, top_a), Color(1.0, 1.0, 1.0, top_a * 0.6), Color(0.0, 0.0, 0.0, bottom_a), Color(0.0, 0.0, 0.0, bottom_a * 0.8)])
 	canvas.draw_polygon(poly, cols)
@@ -40,6 +46,8 @@ static func eave_shadow(canvas: CanvasItem, x0: float, x1: float, y: float, dept
 
 ## Faint rain streaks running down from a roof edge.
 static func grime(canvas: CanvasItem, x0: float, x1: float, y: float, h: float, sd: int) -> void:
+	if Night.level >= 1.0:
+		return  # too faint to see in the dark
 	var x := x0 + 6.0
 	var k := 0
 	while x < x1 - 4.0:
@@ -70,7 +78,10 @@ static func wall_lamp(canvas: CanvasItem, c: Vector2, t: float, reach: float = 3
 	canvas.draw_polygon(pool, cols)
 	canvas.draw_rect(Rect2(c + Vector2(-5.0, -4.0), Vector2(10.0, 6.0)), Color("3a3f44"), true)
 	canvas.draw_rect(Rect2(c + Vector2(-5.0, -4.0), Vector2(10.0, 1.0)), Color("6d7478"), true)
-	canvas.draw_rect(Rect2(c + Vector2(-4.0, 1.0), Vector2(8.0, 2.0)), Color(1.0, 0.95, 0.75, g), true)
+	canvas.draw_rect(Rect2(c + Vector2(-4.0, 1.0), Vector2(8.0, 2.0)), Night.lit(Color(1.0, 0.95, 0.75, g)), true)
+	if Night.on():
+		Night.glow(c + Vector2(0.0, 2.0), 15.0, WARM, 0.85)
+		Night.glow(c + Vector2(0.0, reach * 0.6), reach * 1.1, WARM, 0.42)
 
 ## A yellow steel bollard with a reflective band, standing at x on ground y.
 static func bollard(canvas: CanvasItem, x: float, y: float, h: float = 18.0) -> void:
@@ -130,15 +141,20 @@ static func window(canvas: CanvasItem, r: Rect2, frame: Color, lit: float = 0.0,
 	var poly := PackedVector2Array([g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)])
 	var top := Color("8fb3c6").lerp(WARM, lit * 0.7)
 	var bot := Color("2c3e4a").lerp(Color("c89a52"), lit * 0.6)
-	canvas.draw_polygon(poly, PackedColorArray([top, top.darkened(0.1), bot, bot]))
+	if Night.level < 1.0:
+		canvas.draw_polygon(poly, PackedColorArray([top, top.darkened(0.1), bot, bot]))
+	if Night.on():
+		Night.room(canvas, g, int(g.position.x) * 31 + int(g.position.y), -1.0, -1, true, NIGHT_GLASS if Night.level >= 1.0 else Color(0, 0, 0, 0))
 	for k in range(1, panes):
 		var px := roundf(g.position.x + g.size.x * float(k) / float(panes))
 		canvas.draw_rect(Rect2(Vector2(px - 1.0, g.position.y), Vector2(2.0, g.size.y)), frame, true)
-	var s0 := g.position.x + g.size.x * 0.18
-	var streak := PackedVector2Array([Vector2(s0, g.position.y), Vector2(s0 + 6.0, g.position.y), Vector2(s0 - 4.0, g.end.y), Vector2(s0 - 10.0, g.end.y)])
-	var clip := Geometry2D.intersect_polygons(streak, poly)
-	for c in clip:
-		canvas.draw_colored_polygon(c, Color(1.0, 1.0, 1.0, 0.18))
+	# After dark there is nothing bright outside to mirror.
+	if Night.level < 1.0:
+		var s0 := g.position.x + g.size.x * 0.18
+		var streak := PackedVector2Array([Vector2(s0, g.position.y), Vector2(s0 + 6.0, g.position.y), Vector2(s0 - 4.0, g.end.y), Vector2(s0 - 10.0, g.end.y)])
+		var clip := Geometry2D.intersect_polygons(streak, poly)
+		for c in clip:
+			canvas.draw_colored_polygon(c, Color(1.0, 1.0, 1.0, 0.18))
 	canvas.draw_rect(Rect2(Vector2(g.position.x - 4.0, g.end.y + 2.0), Vector2(g.size.x + 8.0, 3.0)), frame.lightened(0.25), true)
 	canvas.draw_rect(Rect2(Vector2(g.position.x - 4.0, g.end.y + 5.0), Vector2(g.size.x + 8.0, 1.0)), Color(0.0, 0.0, 0.0, 0.2), true)
 
@@ -159,11 +175,15 @@ static func stack(canvas: CanvasItem, x: float, y: float, h: float, col: Color =
 
 ## v0.208 A pane of glass with no frame: sky at the top shading to the dark
 ## room behind, a bright top edge and a diagonal reflection. lit (0..1) warms
-## it as an office with the lights on.
-static func pane(canvas: CanvasItem, r: Rect2, lit: float = 0.0, sky: Color = Color("8fb3c6"), room: Color = Color("27384a")) -> void:
+## it as an office with the lights on. indoors: there is a room behind it that
+## can be lit after dark (not a windscreen).
+static func pane(canvas: CanvasItem, r: Rect2, lit: float = 0.0, sky: Color = Color("8fb3c6"), room: Color = Color("27384a"), indoors: bool = true) -> void:
 	if r.size.x <= 0.0 or r.size.y <= 0.0:
 		return
 	var poly := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	if indoors and Night.level >= 1.0:
+		_night_pane(canvas, r)
+		return
 	var top := sky.lerp(WARM, lit * 0.7)
 	var bot := room.lerp(Color("c89a52"), lit * 0.6)
 	canvas.draw_polygon(poly, PackedColorArray([top, top.darkened(0.08), bot, bot.lightened(0.04)]))
@@ -173,6 +193,18 @@ static func pane(canvas: CanvasItem, r: Rect2, lit: float = 0.0, sky: Color = Co
 	var streak := PackedVector2Array([Vector2(s0, r.position.y), Vector2(s0 + r.size.x * 0.22 + 2.0, r.position.y), Vector2(s0 + r.size.x * 0.22 + 2.0 - sl, r.end.y), Vector2(s0 - sl, r.end.y)])
 	for c in Geometry2D.intersect_polygons(streak, poly):
 		canvas.draw_colored_polygon(c, Color(1.0, 1.0, 1.0, 0.16))
+	if indoors and Night.on():
+		_night_pane(canvas, r)
+
+static func _night_pane(canvas: CanvasItem, r: Rect2) -> void:
+	var glass := NIGHT_GLASS if Night.level >= 1.0 else Color(0, 0, 0, 0)
+	if r.size.x > 60.0:
+		# A long band of glass: one big hall behind it.
+		if glass.a > 0.0:
+			canvas.draw_rect(r, glass, true)
+		Night.shop(canvas, r, Color("ffdf9c"), 0.66)
+	else:
+		Night.room(canvas, r, int(r.position.x) * 31 + int(r.position.y), -1.0, -1, true, glass)
 
 ## A round-headed (arched) pane: the half circle and the rect below it.
 static func arched_pane(canvas: CanvasItem, c: Vector2, radius: float, h: float, lit: float = 0.0) -> void:
@@ -187,6 +219,15 @@ static func arched_pane(canvas: CanvasItem, c: Vector2, radius: float, h: float,
 		var f := clampf((v.y - (c.y - radius)) / maxf(1.0, h + radius), 0.0, 1.0)
 		cols.append(Color("8fb3c6").lerp(WARM, lit * 0.7).lerp(Color("27384a").lerp(Color("c89a52"), lit * 0.6), f))
 	canvas.draw_polygon(poly, cols)
+	if Night.on():
+		# The arch first, then the room under it.
+		var h_key := int(c.x) * 31 + int(c.y)
+		if Night.room(canvas, Rect2(c + Vector2(-radius, 0.0), Vector2(radius * 2.0, h)), h_key, -1.0, 0):
+			var arch := PackedVector2Array()
+			for i in range(13):
+				var a := PI + PI * float(i) / 12.0
+				arch.append(c + Vector2(cos(a), sin(a)) * radius)
+			canvas.draw_colored_polygon(arch, Night.over(Night.ROOMS[0][0]))
 	canvas.draw_line(c + Vector2(-radius * 0.2, -radius * 0.7), c + Vector2(-radius * 0.6, h * 0.6), Color(1.0, 1.0, 1.0, 0.18), maxf(1.0, radius * 0.3))
 
 ## A pitched roof's shingle or slate courses: rows of tabs across a
